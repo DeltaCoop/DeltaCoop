@@ -1,0 +1,34 @@
+# === Copyrighted game content — NEVER commit ===
+# DELTARUNE is owned by Toby Fox / 8-4. Do not place original game data,
+# extracted assets, decompiled code dumps, or save files into this repo.
+*.win
+data.win
+*.ogg
+*.wav
+*.png
+*.ini
+filech*
+dr.ini
+/game_dump/
+/extracted/
+/original/
+
+# === Vendored tooling (large binaries, fetched separately) ===
+/UndertaleModTool/
+/tools/bin/
+
+# === Build & scratch artifacts ===
+/builds/
+/backups/
+*.log
+*.tmp
+
+# === OS / editor ===
+Thumbs.db
+desktop.ini
+.vs/
+.vscode/
+*.user
+
+# === Keep empty tracked dirs ===
+!.gitkeep
