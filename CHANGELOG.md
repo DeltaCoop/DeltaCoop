@@ -5,6 +5,24 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-16 — Lobby menu (Step A), invitations (Step B), saves research (Step C)
+- **Step A — in-game lobby menu (F2).** Host/join is chosen in the game, not on the
+  command line; both players run the same launcher. New sidecar `steammenu` mode hosts/
+  joins a Steam lobby on runtime request; game<->sidecar gains CREATE/JOIN/SETREADY +
+  a lobby-state push (id as a decimal STRING — a 64-bit Steam id exceeds GM precision).
+  Peer protocol v4 adds persona names + readiness. Host auto-copies the lobby id to the
+  clipboard. Verified by running: clipboard works; a real lobby is hosted from the menu;
+  the menu + player list render without crashing. Not verified: two-machine join, keypresses.
+- **Step B — invitations.** Verified by running that the Steam overlay cannot work from
+  the sidecar (`IsOverlayEnabled()=False`). Implemented the overlay-free fallback: online-
+  friends list in the menu + invite by SteamID (`InviteUserToLobby`) + auto-join on an
+  accepted invite. `docs/phase1/STEAM_INVITES.md` documents the AppID-480 limits. Not
+  verified: a real invite/accept across two accounts.
+- **Step C — research only (no code):** `docs/phase1/SAVES_AND_PARTY.md` — verified save
+  format/field order, party roster in `global.char[0..2]` (Susie=2/Ralsei=3 as
+  `obj_caterpillarchara` followers), and a proposed memory-only host->guest slot transfer
+  that never writes to the guest's disk. No save was read or written.
+
 ### 2026-11-16 — Phase 1: remote-player visual fixes (confirmed by decompilation)
 - Added a read-only `decompile` mode to `tools/patcher` (Underanalyzer) and used it to
   confirm each fix against the real game before changing anything:
