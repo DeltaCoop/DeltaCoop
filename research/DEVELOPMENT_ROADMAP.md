@@ -3,8 +3,7 @@
 Detailed engineering roadmap. Companion to top-level `ROADMAP.md` (which is the
 summary). This doc adds tasks, exit criteria, and complexity estimates.
 
-Complexity scale (relative effort): �â—‹â—‹ small · â—â—â—‹ medium · â—â—â— large.
-(Rendered plainly below as S / M / L.)
+Complexity scale (relative effort): **S** small · **M** medium · **L** large.
 
 ---
 
