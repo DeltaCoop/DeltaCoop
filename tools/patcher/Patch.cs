@@ -9,86 +9,177 @@ namespace DeltaCoop.Patcher;
 /// </summary>
 public static class Patch
 {
-    // Guarded spawner appended to obj_mainchara's Create event: creates the
-    // persistent net manager exactly once, wherever the local player exists.
-    private const string SpawnerGml =
-        "if (instance_number(obj_mp_net) == 0) instance_create_depth(0, 0, 0, obj_mp_net);";
-
-    private const string SpawnTargetEvent = "gml_Object_obj_mainchara_Create_0";
-
-    public static int Apply(string inPath, string outPath, string gmlRoot)
+    /// <summary>
+    /// Build a modded data.win: import the mod's GML (global scripts + object events),
+    /// apply its hooks to existing game code, set object properties, save and verify.
+    ///
+    /// Mod layout under <paramref name="modRoot"/>:
+    ///   common/    applied to every chapter          (*.gml, *.hooks, objects.txt)
+    ///   chapterN/  chapter-specific additions/overrides
+    ///   launcher/  applied to the root (chapter select) data.win only
+    /// *.gml files are named after the code entry they define (gml_GlobalScript_x,
+    /// gml_Object_obj_x_Step_0, ...). Hook syntax is documented in docs/BUILD.md.
+    /// </summary>
+    public static int Apply(string inPath, string outPath, string modRoot, string target, string? saveDirName)
     {
         Console.WriteLine($"[patcher] loading {inPath}");
         UndertaleData data;
         using (var fs = new FileStream(inPath, FileMode.Open, FileAccess.Read))
             data = UndertaleIO.Read(fs);
-        Console.WriteLine($"[patcher] loaded. objects={data.GameObjects.Count} code={data.Code.Count} rooms={data.Rooms.Count}");
+        Console.WriteLine($"[patcher] loaded '{data.GeneralInfo.Name?.Content}'. objects={data.GameObjects.Count} code={data.Code.Count} rooms={data.Rooms.Count}");
 
-        var group = new CodeImportGroup(data)
-        {
-            AutoCreateAssets = true,
-            MainThreadAction = a => a(),   // headless: run inline
-        };
+        int chapter = target.StartsWith("chapter") ? int.Parse(target.AsSpan(7)) : 0;
+        var dirs = new List<string>();
+        if (chapter > 0) dirs.Add(Path.Combine(modRoot, "common"));
+        dirs.Add(Path.Combine(modRoot, target));
+        dirs = dirs.Where(Directory.Exists).ToList();
+        if (dirs.Count == 0) throw new Exception($"no mod sources for target '{target}' under {modRoot}");
 
-        // 1) Import all object event GML (auto-creates objects + events by name).
-        string[] files = Directory.GetFiles(gmlRoot, "gml_*.gml", SearchOption.AllDirectories);
-        Array.Sort(files, StringComparer.Ordinal);
-        if (files.Length == 0) throw new Exception("no gml_*.gml files found under " + gmlRoot);
-        foreach (string f in files)
-        {
-            string name = Path.GetFileNameWithoutExtension(f);
-            string code = File.ReadAllText(f);
-            group.QueueReplace(name, code);
-            Console.WriteLine($"[patcher] queued {name}");
-        }
+        var group = new CodeImportGroup(data) { AutoCreateAssets = true, MainThreadAction = a => a() };
+        var glob = new UndertaleModLib.Decompiler.GlobalDecompileContext(data);
 
-        // 2) Append the spawner to a boot controller (obj_gamecontroller Create,
-        //    created in ROOM_INITIALIZE at startup) so networking inits at boot and
-        //    persists everywhere. Fall back to obj_mainchara if not present.
-        string[] spawnCandidates =
-        {
-            "gml_Object_obj_gamecontroller_Create_0",   // boot, preferred
-            SpawnTargetEvent,                            // obj_mainchara Create
-            "gml_Object_obj_mainchara_Step_0",
-        };
-        string? spawnTarget = null;
-        foreach (var c in spawnCandidates)
-            if (data.Code.ByName(c) is not null) { spawnTarget = c; break; }
+        // 1) GML files (later dirs override earlier ones by name).
+        var gml = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var d in dirs)
+            foreach (var f in Directory.GetFiles(d, "gml_*.gml", SearchOption.AllDirectories))
+                gml[Path.GetFileNameWithoutExtension(f)] = File.ReadAllText(f);
+        foreach (var kv in gml) group.QueueReplace(kv.Key, kv.Value);
+        Console.WriteLine($"[patcher] queued {gml.Count} code entries");
 
-        if (spawnTarget is not null)
-        {
-            group.QueueAppend(spawnTarget, SpawnerGml);
-            Console.WriteLine($"[patcher] queued spawner append to {spawnTarget}");
-        }
-        else
-        {
-            Console.WriteLine("[patcher] WARNING: obj_mainchara Create/Step not found; " +
-                "net manager will not auto-spawn. Place obj_mp_net manually or adjust target.");
-        }
+        // 2) Hooks into existing game code.
+        int hooks = 0;
+        foreach (var d in dirs)
+            foreach (var f in Directory.GetFiles(d, "*.hooks", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
+                hooks += ApplyHooks(data, glob, group, f, chapter);
+        Console.WriteLine($"[patcher] queued {hooks} hooks");
 
-        // 3) Compile + apply everything.
         Console.WriteLine("[patcher] importing (compiling GML)...");
         group.Import();
         Console.WriteLine("[patcher] import OK");
 
-        // 4) Mark the net manager persistent.
-        var netObj = data.GameObjects.ByName("obj_mp_net");
-        if (netObj is null) throw new Exception("obj_mp_net was not created by import");
-        netObj.Persistent = true;
-        Console.WriteLine("[patcher] obj_mp_net.Persistent = true");
+        // 3) Object properties.
+        foreach (var d in dirs)
+        {
+            string of = Path.Combine(d, "objects.txt");
+            if (!File.Exists(of)) continue;
+            foreach (var raw in File.ReadAllLines(of))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith('#')) continue;
+                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var obj = data.GameObjects.ByName(parts[0]) ?? throw new Exception($"objects.txt: '{parts[0]}' was not created by the import");
+                foreach (var kvp in parts.Skip(1))
+                {
+                    var kv = kvp.Split('=');
+                    switch (kv[0])
+                    {
+                        case "persistent": obj.Persistent = kv[1] == "1"; break;
+                        case "visible": obj.Visible = kv[1] == "1"; break;
+                        case "depth": obj.Depth = int.Parse(kv[1]); break;
+                        default: throw new Exception($"objects.txt: unknown property '{kv[0]}'");
+                    }
+                }
+            }
+        }
 
-        var remoteObj = data.GameObjects.ByName("obj_mp_remote");
-        if (remoteObj is null) throw new Exception("obj_mp_remote was not created by import");
+        // 4) Optional: a separate save area (development/test builds only), so test
+        //    runs can never touch the player's real saves.
+        if (!string.IsNullOrEmpty(saveDirName))
+        {
+            data.GeneralInfo.Name = data.Strings.MakeString(saveDirName);
+            Console.WriteLine($"[patcher] save area renamed to '{saveDirName}' (dev build)");
+        }
 
-        // 5) Save.
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
-        Console.WriteLine($"[patcher] saving {outPath}");
         using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write))
             UndertaleIO.Write(fs, data);
-        Console.WriteLine("[patcher] saved");
+        Console.WriteLine($"[patcher] saved {outPath}");
 
-        // 6) Verify by reloading the written file.
-        return Verify(outPath);
+        // 5) Verify: reload and make sure every code entry we defined exists and is non-empty.
+        UndertaleData check;
+        using (var fs = new FileStream(outPath, FileMode.Open, FileAccess.Read))
+            check = UndertaleIO.Read(fs);
+        bool ok = true;
+        foreach (var name in gml.Keys)
+        {
+            var c = check.Code.ByName(name);
+            if (c is null || c.Length == 0) { Console.Error.WriteLine($"[verify] MISSING/EMPTY {name}"); ok = false; }
+        }
+        Console.WriteLine(ok ? $"[verify] PASS - {gml.Count} entries + {hooks} hooks ({target})" : "[verify] FAIL");
+        return ok ? 0 : 3;
+    }
+
+    // Hook file: blocks introduced by a directive line.
+    //   [chapters 1 2]            limit the following blocks to these chapters ("all" resets)
+    //   [append <entry>] ...      add code at the end of an existing entry
+    //   [prepend <entry>] ...     add code at the start
+    //   [replace <entry>] find... [with] replacement...   exact text replace in the decompiled entry
+    //   [regex <entry>] pattern   [with] replacement
+    //   prefix "optional " makes a block a no-op when the entry or text does not exist
+    //   [end] closes a block; lines starting with ';;' are comments.
+    private static int ApplyHooks(UndertaleData data, UndertaleModLib.Decompiler.GlobalDecompileContext glob, CodeImportGroup group, string file, int chapter)
+    {
+        int count = 0; bool active = true;
+        var lines = File.ReadAllLines(file);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.Length == 0 || line.StartsWith(";;")) continue;
+            if (!line.StartsWith('[')) throw new Exception($"{Path.GetFileName(file)}:{i + 1}: expected a [directive], got '{line}'");
+            string dir = line.Trim('[', ']');
+            if (dir.StartsWith("chapters"))
+            {
+                var which = dir.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).ToArray();
+                active = which.Contains("all") || which.Contains(chapter.ToString());
+                continue;
+            }
+            bool optional = dir.StartsWith("optional ");
+            if (optional) dir = dir[9..];
+            var dp = dir.Split(' ', 2);
+            string kind = dp[0], entry = dp.Length > 1 ? dp[1].Trim() : "";
+            var a = new List<string>(); var b = new List<string>(); var cur = a; bool closed = false;
+            for (i++; i < lines.Length; i++)
+            {
+                string t = lines[i].Trim();
+                if (t == "[end]") { closed = true; break; }
+                if (t == "[with]") { cur = b; continue; }
+                if (t.StartsWith(";;")) continue;
+                cur.Add(lines[i]);
+            }
+            if (!closed) throw new Exception($"{Path.GetFileName(file)}: block [{dir}] is missing [end]");
+            if (!active) continue;
+            string where = $"{Path.GetFileName(file)} [{kind} {entry}]";
+            var code = data.Code.ByName(entry);
+            if (code is null)
+            {
+                if (optional) { Console.WriteLine($"[hook] skipped (no such entry): {where}"); continue; }
+                throw new Exception($"{where}: code entry not found in this data.win");
+            }
+            string A = string.Join("\n", a), B = string.Join("\n", b);
+            switch (kind)
+            {
+                case "append": group.QueueAppend(entry, A); break;
+                case "prepend": group.QueuePrepend(entry, A); break;
+                case "replace":
+                case "regex":
+                {
+                    string src = new Underanalyzer.Decompiler.DecompileContext(glob, code, data.ToolInfo.DecompilerSettings).DecompileToString();
+                    string find = A.Trim();
+                    bool found = kind == "regex" ? System.Text.RegularExpressions.Regex.IsMatch(src, find) : src.Contains(find);
+                    if (!found)
+                    {
+                        if (optional) { Console.WriteLine($"[hook] skipped (text not found): {where}"); continue; }
+                        throw new Exception($"{where}: text to replace was not found:\n{find}");
+                    }
+                    if (kind == "regex") group.QueueRegexFindReplace(entry, find, B.Trim(), true);
+                    else group.QueueFindReplace(entry, find, B.Trim(), true);
+                    break;
+                }
+                default: throw new Exception($"{where}: unknown directive");
+            }
+            count++;
+        }
+        return count;
     }
 
     /// <summary>
@@ -189,47 +280,5 @@ public static class Patch
             foreach (var ly in room.Layers)
                 Console.WriteLine($"    - layer '{ly.LayerName?.Content}' type={ly.LayerType} instances={(ly.InstancesData?.Instances?.Count ?? 0)}");
         return 0;
-    }
-
-    private static int Verify(string path)
-    {
-        Console.WriteLine("[verify] reloading written file...");
-        UndertaleData data;
-        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read))
-            data = UndertaleIO.Read(fs);
-
-        var net = data.GameObjects.ByName("obj_mp_net");
-        var remote = data.GameObjects.ByName("obj_mp_remote");
-        string[] expectCode =
-        {
-            "gml_Object_obj_mp_net_Create_0",
-            "gml_Object_obj_mp_net_Step_0",
-            "gml_Object_obj_mp_net_Other_68",
-            "gml_Object_obj_mp_net_Draw_64",
-            "gml_Object_obj_mp_net_Destroy_0",
-            "gml_Object_obj_mp_remote_Create_0",
-            "gml_Object_obj_mp_remote_Step_0",
-            "gml_Object_obj_mp_remote_Draw_0",
-        };
-
-        bool ok = true;
-        if (net is null) { Console.Error.WriteLine("[verify] MISSING obj_mp_net"); ok = false; }
-        else Console.WriteLine($"[verify] obj_mp_net present (persistent={net.Persistent})");
-        if (remote is null) { Console.Error.WriteLine("[verify] MISSING obj_mp_remote"); ok = false; }
-        else Console.WriteLine("[verify] obj_mp_remote present");
-
-        foreach (var c in expectCode)
-        {
-            var entry = data.Code.ByName(c);
-            if (entry is null) { Console.Error.WriteLine($"[verify] MISSING code {c}"); ok = false; }
-            else Console.WriteLine($"[verify] code {c}: {entry.Length} bytes compiled");
-        }
-
-        // Confirm the spawner made it into obj_mainchara (best-effort; bytecode present).
-        var mc = data.Code.ByName("gml_Object_obj_mainchara_Create_0");
-        if (mc is not null) Console.WriteLine($"[verify] obj_mainchara Create present ({mc.Length} bytes)");
-
-        Console.WriteLine(ok ? "[verify] PASS — patched data.win is structurally valid" : "[verify] FAIL");
-        return ok ? 0 : 3;
     }
 }

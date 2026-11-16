@@ -53,19 +53,21 @@ static int Run(string[] args)
 
     string inPath  = GetArg(args, "--in", "");
     string outPath = GetArg(args, "--out", "");
-    string gmlRoot = GetArg(args, "--gml", "");
+    string modRoot = GetArg(args, "--mod", "");
+    string target  = GetArg(args, "--target", "");
 
-    if (inPath == "" || outPath == "" || gmlRoot == "")
+    if (inPath == "" || outPath == "" || modRoot == "" || target == "")
     {
-        Console.Error.WriteLine("usage: DeltaCoopPatcher --in <data.win> --out <data.win> --gml <dir> [--umt <dir>]");
+        Console.Error.WriteLine("usage: DeltaCoopPatcher --in <data.win> --out <data.win> --mod <src/game> --target <launcher|chapterN> [--savedir <name>] [--umt <dir>]");
         return 2;
     }
     if (!File.Exists(inPath)) throw new FileNotFoundException("input data.win not found", inPath);
-    if (!Directory.Exists(gmlRoot)) throw new DirectoryNotFoundException("gml root not found: " + gmlRoot);
+    if (!Directory.Exists(modRoot)) throw new DirectoryNotFoundException("mod root not found: " + modRoot);
     if (Path.GetFullPath(inPath).Equals(Path.GetFullPath(outPath), StringComparison.OrdinalIgnoreCase))
         throw new Exception("refusing to overwrite the input in place; choose a different --out");
 
-    return Patch.Apply(inPath, outPath, gmlRoot);
+    string save = GetArg(args, "--savedir", "");
+    return Patch.Apply(inPath, outPath, modRoot, target, save == "" ? null : save);
 }
 
 static string GetArg(string[] a, string key, string def)

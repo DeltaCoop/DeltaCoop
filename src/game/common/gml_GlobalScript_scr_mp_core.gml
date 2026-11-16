@@ -1,0 +1,369 @@
+/// DeltaCoop — core: controller lifecycle, sidecar link, session/lobby view.
+/// One persistent obj_mp_net instance calls these from its events. Everything is a
+/// no-op for gameplay until a multiplayer session is active (mp_active()), so the
+/// single-player game is untouched. Architecture: docs/ARCHITECTURE.md
+
+// ---------------------------------------------------------------- lifecycle
+
+function mp_init()
+{
+    global.mp_version      = "0.6.0";
+    global.mp_api_version  = 1;
+    global.mp_chapter      = variable_global_exists("chapter") ? global.chapter : 1;
+    global.mp_local_id     = 0;
+    global.mp_remotes      = ds_map_create();          // pid -> obj_mp_remote instance
+    global.mp_friends      = [];
+    global.mp_menu_open    = false;
+    global.mp_hud_visible  = false;
+    global.mp_toast        = "";
+    global.mp_toast_timer  = 0;
+    global.mp_dbg          = (environment_get_variable("DELTACOOP_DEBUG") == "1");
+    mp_lobby_reset();
+
+    // sidecar link (loopback UDP). Port: env DELTACOOP_PORT, else 27060.
+    global.mp_port = 27060;
+    var envp = environment_get_variable("DELTACOOP_PORT");
+    if (is_string(envp) && string_length(envp) > 0) global.mp_port = real(envp);
+    global.mp_socket      = network_create_socket(network_socket_udp);
+    global.mp_buf         = buffer_create(256, buffer_grow, 1);
+    global.mp_linked      = false;                     // heard from the sidecar at least once
+    global.mp_hello_timer = 0;
+    global.mp_send_accum  = 0;
+
+    mp_chars_init();
+    mp_world_init();
+    mp_api_init();
+    mp_test_init();
+    mp_log("init: chapter " + string(global.mp_chapter) + ", sidecar port " + string(global.mp_port));
+}
+
+function mp_lobby_reset()
+{
+    global.mp_lobby = {
+        id: "", role: 0, phase: 0, self: 0, chapter: 0, slot: -1, charmask: 14, partymask: 2,
+        kris_equip: false, started: false, nonce: 0, label: "", status: "", backend: "", members: []
+    };
+}
+
+function mp_step_begin()
+{
+    // (Re)announce ourselves until the sidecar answers; it may start after the game.
+    global.mp_hello_timer -= 1;
+    if (global.mp_hello_timer <= 0 && !global.mp_linked)
+    {
+        global.mp_hello_timer = 30;
+        var b = mp_link_begin(0x01);
+        buffer_write(b, buffer_u8, 2);                 // local protocol version
+        buffer_write(b, buffer_u8, 1);                 // context: chapter
+        buffer_write(b, buffer_u8, global.mp_chapter);
+        mp_link_send();
+    }
+}
+
+function mp_step()
+{
+    mp_ui_step();
+    mp_test_step();
+    if (!mp_active()) exit;
+    mp_chars_step();
+    mp_send_local_state();
+}
+
+function mp_step_end()
+{
+    if (global.mp_toast_timer > 0) global.mp_toast_timer -= 1;
+    if (!mp_active()) exit;
+    mp_chars_step_end();
+    mp_world_step_end();
+}
+
+function mp_cleanup()
+{
+    if (global.mp_socket >= 0) network_destroy(global.mp_socket);
+    if (buffer_exists(global.mp_buf)) buffer_delete(global.mp_buf);
+    ds_map_destroy(global.mp_remotes);
+}
+
+// ---------------------------------------------------------------- session queries
+
+/// A multiplayer game is running (lobby started and we have a player id).
+function mp_active()
+{
+    return global.mp_lobby.started && global.mp_local_id != 0;
+}
+
+/// True for the host, and also when no session is active (solo = its own authority).
+function mp_is_host()
+{
+    return !mp_active() || global.mp_lobby.role == 1;
+}
+
+function mp_member(pid)
+{
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+        if (m[i].pid == pid) return m[i];
+    return undefined;
+}
+
+/// Character id (1 Kris, 2 Susie, 3 Ralsei, 4 Noelle) a player owns; 0 = none.
+function mp_char_of(pid)
+{
+    var m = mp_member(pid);
+    if (is_undefined(m)) return 0;
+    return m.char;
+}
+
+/// Player id that owns a character; 0 = nobody (the game's own AI drives it).
+function mp_owner_of(ch)
+{
+    if (ch == 0) return 0;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+        if (m[i].char == ch && m[i].online) return m[i].pid;
+    return 0;
+}
+
+function mp_my_char()
+{
+    if (!mp_active()) return 1;
+    var c = mp_char_of(global.mp_local_id);
+    return (c == 0) ? 1 : c;
+}
+
+function mp_char_name(ch)
+{
+    switch (ch)
+    {
+        case 1: return "Kris";
+        case 2: return "Susie";
+        case 3: return "Ralsei";
+        case 4: return "Noelle";
+    }
+    return "---";
+}
+
+function mp_player_name(pid)
+{
+    var m = mp_member(pid);
+    if (is_undefined(m) || m.name == "") return "P" + string(pid);
+    return m.name;
+}
+
+// ---------------------------------------------------------------- sidecar link
+
+function mp_link_begin(op)
+{
+    var b = global.mp_buf;
+    buffer_seek(b, buffer_seek_start, 0);
+    buffer_write(b, buffer_u8, op);
+    return b;
+}
+
+function mp_link_send()
+{
+    network_send_udp(global.mp_socket, "127.0.0.1", global.mp_port, global.mp_buf, buffer_tell(global.mp_buf));
+}
+
+function mp_link_cmd(op)                 { mp_link_begin(op); mp_link_send(); }
+function mp_link_cmd_u8(op, v)           { var b = mp_link_begin(op); buffer_write(b, buffer_u8, v); mp_link_send(); }
+function mp_link_cmd_str(op, s)          { var b = mp_link_begin(op); buffer_write(b, buffer_string, s); mp_link_send(); }
+
+function mp_lobby_create()               { mp_link_cmd(0x03); }
+function mp_lobby_join(idstr)            { mp_link_cmd_str(0x04, idstr); }
+function mp_lobby_ready(r)               { mp_link_cmd_u8(0x05, r); }
+function mp_lobby_invite(idstr)          { mp_link_cmd_str(0x06, idstr); }
+function mp_lobby_pick(ch)               { mp_link_cmd_u8(0x08, ch); }
+function mp_lobby_start()                { mp_link_cmd(0x0A); }
+function mp_lobby_leave()                { mp_link_cmd(0x0B); }
+function mp_lobby_config(chapter, slot, charmask, partymask, kris_equip, label)
+{
+    var b = mp_link_begin(0x09);
+    buffer_write(b, buffer_u8, chapter);
+    buffer_write(b, buffer_s8, slot);
+    buffer_write(b, buffer_u8, charmask);
+    buffer_write(b, buffer_u8, partymask);
+    buffer_write(b, buffer_u8, kris_equip);
+    buffer_write(b, buffer_string, label);
+    mp_link_send();
+}
+
+/// Start a game message of the given type; write the payload to the returned buffer,
+/// then call mp_msg_send(reliable, target). target: 0 = all others, 255 = host, else pid.
+function mp_msg_begin(type)
+{
+    var b = mp_link_begin(0x0C);
+    buffer_write(b, buffer_u8, 1);
+    buffer_write(b, buffer_u8, 0);
+    buffer_write(b, buffer_u8, type);
+    return b;
+}
+
+function mp_msg_send(reliable, target)
+{
+    buffer_poke(global.mp_buf, 1, buffer_u8, reliable);
+    buffer_poke(global.mp_buf, 2, buffer_u8, target);
+    mp_link_send();
+}
+
+/// Local player -> sidecar, 20 Hz. The local player is this machine's obj_mainchara.
+function mp_send_local_state()
+{
+    global.mp_send_accum += 1;
+    if (global.mp_send_accum < 1.5) exit;             // 30 fps game -> 20 Hz
+    global.mp_send_accum -= 1.5;
+    if (!instance_exists(obj_mainchara)) exit;
+    var p = obj_mainchara.id;
+    var hp = 0;
+    if (variable_global_exists("hp") && is_array(global.hp) && array_length(global.hp) > 1 && is_real(global.hp[1])) hp = global.hp[1];
+    var b = mp_link_begin(0x02);
+    buffer_write(b, buffer_f32, p.x);
+    buffer_write(b, buffer_f32, p.y);
+    buffer_write(b, buffer_u16, room);
+    buffer_write(b, buffer_u8, clamp(global.facing, 0, 3));
+    buffer_write(b, buffer_u8, (p.visible && p.image_alpha > 0) ? 1 : 0);   // "move" byte now carries visibility
+    buffer_write(b, buffer_u16, max(0, p.sprite_index));
+    buffer_write(b, buffer_f32, p.image_index);
+    buffer_write(b, buffer_f32, p.image_xscale);
+    buffer_write(b, buffer_f32, p.image_yscale);
+    buffer_write(b, buffer_u16, clamp(hp, 0, 65535));
+    mp_link_send();
+}
+
+/// Async Networking event: everything the sidecar tells us.
+function mp_async()
+{
+    if (ds_map_find_value(async_load, "type") != network_type_data) exit;
+    if (ds_map_find_value(async_load, "id") != global.mp_socket) exit;
+    var buf  = ds_map_find_value(async_load, "buffer");
+    var size = ds_map_find_value(async_load, "size");
+    if (size < 1) exit;
+    buffer_seek(buf, buffer_seek_start, 0);
+    global.mp_linked = true;
+    var op = buffer_read(buf, buffer_u8);
+    switch (op)
+    {
+        case 0x81:
+            global.mp_local_id = buffer_read(buf, buffer_u8);
+            mp_log("we are P" + string(global.mp_local_id));
+            break;
+
+        case 0x82: mp_remote_upsert(buf); break;
+
+        case 0x83:
+            mp_remote_remove(buffer_read(buf, buffer_u8));
+            break;
+
+        case 0x84: mp_lobby_read(buf); break;
+
+        case 0x85:
+            var fcount = buffer_read(buf, buffer_u8);
+            var flist = [];
+            for (var j = 0; j < fcount; j++)
+            {
+                var fid = buffer_read(buf, buffer_string);
+                var fname = buffer_read(buf, buffer_string);
+                array_push(flist, { id: fid, name: fname });
+            }
+            global.mp_friends = flist;
+            break;
+
+        case 0x86:
+            var from = buffer_read(buf, buffer_u8);
+            var type = buffer_read(buf, buffer_u8);
+            mp_on_msg(from, type, buf, size);
+            break;
+
+        case 0x87:
+            var ppid = buffer_read(buf, buffer_u8);
+            var joined = buffer_read(buf, buffer_u8);
+            mp_on_peer(ppid, joined);
+            break;
+    }
+}
+
+function mp_lobby_read(buf)
+{
+    var was_active = mp_active();
+    var old_nonce = global.mp_lobby.nonce;
+    var l = {};
+    l.id        = buffer_read(buf, buffer_string);     // decimal STRING: a 64-bit id exceeds GM precision
+    l.role      = buffer_read(buf, buffer_u8);
+    l.phase     = buffer_read(buf, buffer_u8);
+    l.self      = buffer_read(buf, buffer_u8);
+    l.chapter   = buffer_read(buf, buffer_u8);
+    l.slot      = buffer_read(buf, buffer_s8);
+    l.charmask  = buffer_read(buf, buffer_u8);
+    l.partymask = buffer_read(buf, buffer_u8);
+    var fl      = buffer_read(buf, buffer_u8);
+    l.kris_equip = (fl & 1) != 0;
+    l.started   = (fl & 2) != 0;
+    l.nonce     = buffer_read(buf, buffer_u8);
+    l.label     = buffer_read(buf, buffer_string);
+    l.status    = buffer_read(buf, buffer_string);
+    l.backend   = buffer_read(buf, buffer_string);
+    var n = buffer_read(buf, buffer_u8);
+    l.members = [];
+    for (var i = 0; i < n; i++)
+    {
+        var m = {};
+        m.pid = buffer_read(buf, buffer_u8);
+        m.char = buffer_read(buf, buffer_u8);
+        var mf = buffer_read(buf, buffer_u8);
+        m.ready = (mf & 1) != 0;
+        m.online = (mf & 2) != 0;
+        m.name = buffer_read(buf, buffer_string);
+        array_push(l.members, m);
+    }
+    global.mp_lobby = l;
+    if (l.self != 0) global.mp_local_id = l.self;
+    if (l.role == 0) global.mp_local_id = 0;
+    var now_active = mp_active();
+    if (now_active && (!was_active || old_nonce != l.nonce)) mp_on_session_start();
+    if (!now_active && was_active) mp_on_session_end();
+}
+
+function mp_on_session_start()
+{
+    mp_log("session ACTIVE: we are P" + string(global.mp_local_id) + " as " + mp_char_name(mp_my_char()) + (mp_is_host() ? " (host)" : ""));
+    mp_world_session_start();
+    mp_api_fire("session_start", global.mp_local_id);
+}
+
+function mp_on_session_end()
+{
+    mp_log("session ended");
+    with (obj_mp_remote) instance_destroy();
+    ds_map_clear(global.mp_remotes);
+    mp_chars_restore();
+    mp_api_fire("session_end", global.mp_local_id);
+}
+
+function mp_on_peer(pid, joined)
+{
+    mp_log("P" + string(pid) + (joined ? " joined" : " left"));
+    if (joined) mp_toast_show(mp_player_name(pid) + " joined");
+    else        mp_toast_show(mp_player_name(pid) + " left");
+    if (joined && mp_active() && mp_is_host()) mp_world_send_snapshot(pid);
+    mp_api_fire(joined ? "player_joined" : "player_left", pid);
+}
+
+// ---------------------------------------------------------------- diagnostics
+
+function mp_log(s)
+{
+    show_debug_message("[DeltaCoop] " + s);
+    if (global.mp_dbg)
+    {
+        var f = file_text_open_append("deltacoop_" + string(global.mp_port) + ".log");
+        file_text_write_string(f, string(current_time) + " " + s);
+        file_text_writeln(f);
+        file_text_close(f);
+    }
+}
+
+function mp_toast_show(s)
+{
+    global.mp_toast = s;
+    global.mp_toast_timer = 120;
+}
