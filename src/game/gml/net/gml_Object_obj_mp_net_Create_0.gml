@@ -30,7 +30,8 @@ if (is_string(envp) && string_length(envp) > 0) {
 // --- local protocol opcodes (must match GameBridge.cs) ---
 MP_G_HELLO   = 0x01;  MP_G_STATE    = 0x02;
 MP_G_CREATE  = 0x03;  MP_G_JOIN     = 0x04;  MP_G_SETREADY = 0x05;
-MP_S_WELCOME = 0x81;  MP_S_UPSERT   = 0x82;  MP_S_REMOVE   = 0x83;  MP_S_LOBBY = 0x84;
+MP_G_INVITE  = 0x06;  MP_G_REFRESHFR= 0x07;
+MP_S_WELCOME = 0x81;  MP_S_UPSERT   = 0x82;  MP_S_REMOVE   = 0x83;  MP_S_LOBBY = 0x84;  MP_S_FRIENDS = 0x85;
 MP_LOCAL_PROTO = 1;
 
 // --- lobby menu state (driven by the sidecar's steammenu mode) ---
@@ -42,12 +43,14 @@ global.mp_self_ready  = 0;
 global.mp_self_id     = 0;
 global.mp_self_name   = "";
 global.mp_players     = [];            // array of structs {pid, online, ready, name}
+global.mp_friends     = [];            // array of structs {id(string), name, online} (host only)
 global.mp_status_msg  = "";            // transient feedback line
 
 // one-shot requests the Step event forwards to the sidecar, then clears
 global.mp_req_create  = false;
 global.mp_req_join    = "";            // "" = none; otherwise a pasted lobby id
 global.mp_req_ready   = -1;            // -1 none, 0/1 set
+global.mp_req_invite  = "";            // "" = none; otherwise a friend SteamID (string)
 mp_lobby_copied       = false;         // host: copied the id to clipboard once
 
 // --- boot telemetry: write progress markers to the save dir so a headless

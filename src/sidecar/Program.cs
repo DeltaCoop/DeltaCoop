@@ -46,6 +46,7 @@ switch (args[0])
     case "steamhost": return RunSteam(Role.Host, args);
     case "steamjoin": return RunSteam(Role.Client, args);
     case "steammenu": return RunSteamMenu(args);
+    case "steamprobe": return RunSteamProbe();
     default:
         Console.Error.WriteLine($"unknown command '{args[0]}' (try --help)");
         return 2;
@@ -268,6 +269,44 @@ static int RunSteam(Role role, string[] args)
     }
 }
 
+// Research probe (Step B): does the Steam overlay work from this separate sidecar
+// process, and can we enumerate friends + invite by SteamID without the overlay?
+static int RunSteamProbe()
+{
+    using var mgr = new DeltaCoop.Sidecar.Steam.SteamManager { OnLog = m => Console.WriteLine("[steam] " + m) };
+    if (!mgr.Init()) return 3;
+
+    bool overlayEnabled = Steamworks.SteamUtils.IsOverlayEnabled();
+    Console.WriteLine($"[probe] IsOverlayEnabled() = {overlayEnabled}  (false => the overlay cannot render in this process)");
+
+    // Create a lobby and TRY to open the overlay invite dialog from the sidecar.
+    mgr.HostLobby();
+    var swp = System.Diagnostics.Stopwatch.StartNew();
+    while (mgr.Lobby == Steamworks.CSteamID.Nil && swp.Elapsed.TotalSeconds < 5) { mgr.RunCallbacks(); Thread.Sleep(50); }
+    if (mgr.Lobby != Steamworks.CSteamID.Nil)
+    {
+        Console.WriteLine($"[probe] lobby {mgr.Lobby.m_SteamID}; calling ActivateGameOverlayInviteDialog...");
+        Steamworks.SteamFriends.ActivateGameOverlayInviteDialog(mgr.Lobby);
+        for (int i = 0; i < 20; i++) { mgr.RunCallbacks(); Thread.Sleep(50); }
+        Console.WriteLine("[probe] called. If no overlay window appeared, the overlay does not work from the sidecar.");
+    }
+    else Console.WriteLine("[probe] lobby not created in time.");
+
+    // Enumerate friends (this does NOT need the overlay).
+    int fc = Steamworks.SteamFriends.GetFriendCount(Steamworks.EFriendFlags.k_EFriendFlagImmediate);
+    Console.WriteLine($"[probe] friend count (immediate) = {fc}");
+    int shown = 0;
+    for (int i = 0; i < fc && shown < 8; i++)
+    {
+        var fid = Steamworks.SteamFriends.GetFriendByIndex(i, Steamworks.EFriendFlags.k_EFriendFlagImmediate);
+        var st = Steamworks.SteamFriends.GetFriendPersonaState(fid);
+        Console.WriteLine($"[probe]   friend: {Steamworks.SteamFriends.GetFriendPersonaName(fid)}  state={st}  id={fid.m_SteamID}");
+        shown++;
+    }
+    Console.WriteLine("[probe] InviteUserToLobby(lobby, friendId) is available and does NOT require the overlay.");
+    return 0;
+}
+
 // Steam P2P where the IN-GAME lobby menu drives everything: the sidecar inits Steam,
 // connects to the game, and waits for the game to ask it to CREATE or JOIN a lobby.
 // The role (host/client) is decided at runtime, not on the command line.
@@ -290,7 +329,7 @@ static int RunSteamMenu(string[] args)
     Role? role = null;
     string lobbyIdStr = "";
     bool welcomed = false, gameSeen = false; int stateLogged = 0;
-    double lastUpsert = 0, lastHello = 0, lastLobbyPush = 0;
+    double lastUpsert = 0, lastHello = 0, lastLobbyPush = 0, lastFriendsPush = 0;
 
     void Wire(NetSession s)
     {
@@ -323,13 +362,21 @@ static int RunSteamMenu(string[] args)
         // --- menu commands: decide the role once ---
         if (role is null)
         {
-            if (bridge.TakeCreateLobby()) { role = Role.Host; mgr.HostLobby(); log.Info("menu: HOST requested"); }
+            var invited = mgr.TakePendingJoin();  // accepted a Steam invite
+            if (invited != Steamworks.CSteamID.Nil)
+            { role = Role.Client; mgr.JoinLobby(invited.m_SteamID); log.Info($"menu: JOIN via accepted invite, lobby {invited.m_SteamID}"); }
+            else if (bridge.TakeCreateLobby()) { role = Role.Host; mgr.HostLobby(); log.Info("menu: HOST requested"); }
             else if (bridge.TryTakeJoin(out var jid))
             {
                 if (ulong.TryParse(jid.Trim(), out var lid) && lid != 0) { role = Role.Client; mgr.JoinLobby(lid); log.Info($"menu: JOIN lobby {lid} requested"); }
                 else log.Warn($"menu: ignoring invalid lobby id '{jid}'");
             }
         }
+
+        // Invite a friend to our lobby by SteamID (host only; no overlay needed).
+        if (bridge.TryTakeInvite(out var fidStr) && role == Role.Host && ulong.TryParse(fidStr.Trim(), out var fid))
+            mgr.InviteToLobby(new Steamworks.CSteamID(fid));
+        bridge.TakeRefreshFriends();  // friends are pushed periodically regardless
 
         // Host: create the session as soon as the lobby exists.
         if (role == Role.Host && session is null && mgr.LobbyReady)
@@ -384,6 +431,16 @@ static int RunSteamMenu(string[] args)
                     members.Add(new(kv.Key, kv.Value.Online, kv.Value.Ready, kv.Value.Name));
 
             bridge.SendLobbyState(lobbyIdStr, roleb, phase, selfReady, selfId, mgr.LocalName, members);
+        }
+
+        // Host: push the online-friends list so the menu can invite by click (~1 Hz).
+        if (role == Role.Host && bridge.GameConnected && t - lastFriendsPush >= 1.0)
+        {
+            lastFriendsPush = t;
+            var fr = mgr.GetOnlineFriends(12)
+                .Select(f => new GameBridge.Friend(f.id.m_SteamID.ToString(), f.name, f.online))
+                .ToList();
+            bridge.SendFriends(fr);
         }
 
         Thread.Sleep(1);

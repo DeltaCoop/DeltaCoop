@@ -31,8 +31,9 @@ namespace DeltaCoop.Sidecar.GameLink;
 /// </summary>
 public sealed class GameBridge : IDisposable
 {
-    public const byte GHello = 0x01, GState = 0x02, GCreateLobby = 0x03, GJoinLobby = 0x04, GSetReady = 0x05;
-    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84;
+    public const byte GHello = 0x01, GState = 0x02, GCreateLobby = 0x03, GJoinLobby = 0x04, GSetReady = 0x05,
+                      GInvite = 0x06, GRefreshFriends = 0x07;
+    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85;
     public const byte LocalProtoVersion = 1;
 
     private readonly UdpClient _udp;
@@ -45,9 +46,13 @@ public sealed class GameBridge : IDisposable
     private bool _createReq;
     private string? _joinReq;
     private bool _readyReq, _readyPending;
+    private string? _inviteReq;
+    private bool _refreshReq;
     public bool TakeCreateLobby() { bool v = _createReq; _createReq = false; return v; }
     public bool TryTakeJoin(out string lobbyId) { lobbyId = _joinReq ?? ""; bool v = _joinReq is not null; _joinReq = null; return v; }
     public bool TryTakeReady(out bool ready) { ready = _readyReq; bool v = _readyPending; _readyPending = false; return v; }
+    public bool TryTakeInvite(out string friendId) { friendId = _inviteReq ?? ""; bool v = _inviteReq is not null; _inviteReq = null; return v; }
+    public bool TakeRefreshFriends() { bool v = _refreshReq; _refreshReq = false; return v; }
 
     public GameBridge(int listenPort)
     {
@@ -85,6 +90,10 @@ public sealed class GameBridge : IDisposable
                     case GSetReady:
                         try { _readyReq = r.U8() != 0; _readyPending = true; } catch (FormatException) { }
                         break;
+                    case GInvite:
+                        try { _inviteReq = r.CStr(); } catch (FormatException) { }
+                        break;
+                    case GRefreshFriends: _refreshReq = true; break;
                     case GState:
                         try
                         {
@@ -126,6 +135,15 @@ public sealed class GameBridge : IDisposable
         w.U8((byte)members.Count);
         foreach (var m in members)
         { w.U8(m.Pid); w.U8(m.Online ? (byte)1 : (byte)0); w.U8(m.Ready ? (byte)1 : (byte)0); w.CStr(m.Name ?? ""); }
+    });
+
+    public readonly record struct Friend(string IdDecimal, string Name, bool Online);
+
+    public void SendFriends(IReadOnlyList<Friend> friends) => SendToGame(w =>
+    {
+        w.U8(SFriends);
+        w.U8((byte)Math.Min(friends.Count, 255));
+        foreach (var f in friends) { w.CStr(f.IdDecimal ?? ""); w.CStr(f.Name ?? ""); w.U8(f.Online ? (byte)1 : (byte)0); }
     });
 
     private void SendToGame(Action<ByteWriter> body)

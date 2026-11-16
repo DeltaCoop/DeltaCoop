@@ -33,7 +33,7 @@ if (global.mp_hud_visible) {
 // ---------------- lobby menu (F2) ----------------
 if (global.mp_menu_open) {
     var pw = 360 * s;
-    var ph = 230 * s;
+    var ph = (global.mp_role == 1) ? (400 * s) : (230 * s);
     var px = (gw * 0.5) - (pw * 0.5);
     var py = 36 * s;
     var lh2 = 16 * s;
@@ -81,6 +81,21 @@ if (global.mp_menu_open) {
         var nm   = (string(pl.name) == "") ? "player" : string(pl.name);
         draw_text_transformed(tx, ty, mark + "  P" + string(pl.pid) + "  " + nm + onl, s, s, 0);
         ty += lh2;
+    }
+
+    // Host: friends you can invite (press the number key). No Steam overlay needed.
+    if (global.mp_role == 1) {
+        ty += 4 * s;
+        draw_set_color(c_orange);
+        draw_text_transformed(tx, ty, "Invite a friend (press its number):", s, s, 0); ty += lh2;
+        draw_set_color(c_white);
+        var flist = global.mp_friends;
+        var fn = min(array_length(flist), 9);
+        if (fn == 0) { draw_text_transformed(tx, ty, "  (no online friends found)", s, s, 0); ty += lh2; }
+        for (var i = 0; i < fn; i++) {
+            draw_text_transformed(tx, ty, string(i + 1) + ") " + string(flist[i].name), s, s, 0);
+            ty += lh2;
+        }
     }
 
     ty = py + ph - (lh2 * 2);

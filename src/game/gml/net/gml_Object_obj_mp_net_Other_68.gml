@@ -81,4 +81,16 @@ case MP_S_LOBBY:
     }
     global.mp_players = plist;
     break;
+
+case MP_S_FRIENDS:
+    var fcount = buffer_read(buf, buffer_u8);
+    var flist = [];
+    for (var j = 0; j < fcount; j++) {
+        var fid    = buffer_read(buf, buffer_string);   // SteamID as decimal string
+        var fname  = buffer_read(buf, buffer_string);
+        var fonl   = buffer_read(buf, buffer_u8);
+        array_push(flist, { id: fid, name: fname, online: fonl });
+    }
+    global.mp_friends = flist;
+    break;
 }

@@ -15,8 +15,13 @@ namespace DeltaCoop.Sidecar.Steam;
 public sealed class SteamManager : IDisposable
 {
     private Callback<P2PSessionRequest_t>? _cbP2P;
+    private Callback<GameLobbyJoinRequested_t>? _cbJoinReq;
     private CallResult<LobbyCreated_t>? _crCreate;
     private CallResult<LobbyEnter_t>? _crEnter;
+
+    /// <summary>Set when the user accepts a Steam invite; the menu runtime auto-joins it.</summary>
+    public CSteamID PendingJoinLobby { get; private set; } = CSteamID.Nil;
+    public CSteamID TakePendingJoin() { var v = PendingJoinLobby; PendingJoinLobby = CSteamID.Nil; return v; }
 
     public bool Initialized { get; private set; }
     public bool IsHost { get; private set; }
@@ -45,8 +50,40 @@ public sealed class SteamManager : IDisposable
             SteamNetworking.AcceptP2PSessionWithUser(r.m_steamIDRemote);
             if (Peer == CSteamID.Nil) { Peer = r.m_steamIDRemote; OnLog?.Invoke($"P2P session from {r.m_steamIDRemote} accepted"); }
         });
+        // A friend accepting our Steam invite (or launching with +connect_lobby) raises this.
+        _cbJoinReq = Callback<GameLobbyJoinRequested_t>.Create(r =>
+        {
+            PendingJoinLobby = r.m_steamIDLobby;
+            OnLog?.Invoke($"invite accepted -> join lobby {r.m_steamIDLobby.m_SteamID}");
+        });
         OnLog?.Invoke($"Steam initialized as {SteamFriends.GetPersonaName()} ({SteamUser.GetSteamID()})");
         return true;
+    }
+
+    /// <summary>Online friends (Steamworks, no overlay needed), most-available first.</summary>
+    public List<(CSteamID id, string name, bool online)> GetOnlineFriends(int max = 12)
+    {
+        var list = new List<(CSteamID, string, bool)>();
+        if (!Initialized) return list;
+        int fc = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
+        for (int i = 0; i < fc; i++)
+        {
+            var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
+            var st = SteamFriends.GetFriendPersonaState(fid);
+            if (st == EPersonaState.k_EPersonaStateOffline) continue;
+            list.Add((fid, SteamFriends.GetFriendPersonaName(fid), true));
+            if (list.Count >= max) break;
+        }
+        return list;
+    }
+
+    /// <summary>Invite a friend to our lobby by SteamID (no overlay required).</summary>
+    public bool InviteToLobby(CSteamID friend)
+    {
+        if (Lobby == CSteamID.Nil) return false;
+        bool ok = SteamMatchmaking.InviteUserToLobby(Lobby, friend);
+        OnLog?.Invoke($"InviteUserToLobby({friend.m_SteamID}) -> {ok}");
+        return ok;
     }
 
     public void HostLobby(int maxMembers = 3)

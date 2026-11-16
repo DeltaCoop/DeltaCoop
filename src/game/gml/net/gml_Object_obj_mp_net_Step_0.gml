@@ -31,6 +31,18 @@ if (global.mp_menu_open) {
     if (keyboard_check_pressed(ord("R")) && global.mp_role != 0) {
         global.mp_req_ready = (global.mp_self_ready != 0) ? 0 : 1;
     }
+    // Host: press a number key (1-9) to invite that friend from the list.
+    if (global.mp_role == 1) {
+        for (var k = 1; k <= 9; k++) {
+            if (keyboard_check_pressed(ord(string(k)))) {
+                var idx = k - 1;
+                if (idx < array_length(global.mp_friends)) {
+                    global.mp_req_invite = global.mp_friends[idx].id;
+                    global.mp_status_msg = "invited " + string(global.mp_friends[idx].name);
+                }
+            }
+        }
+    }
 }
 
 // Host: auto-copy the lobby id to the clipboard once it is created.
@@ -73,6 +85,13 @@ if (global.mp_req_ready != -1) {
     buffer_write(mp_sendbuf, buffer_u8, global.mp_req_ready);
     network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
     global.mp_req_ready = -1;
+}
+if (global.mp_req_invite != "") {
+    buffer_seek(mp_sendbuf, buffer_seek_start, 0);
+    buffer_write(mp_sendbuf, buffer_u8, MP_G_INVITE);
+    buffer_write(mp_sendbuf, buffer_string, global.mp_req_invite);
+    network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
+    global.mp_req_invite = "";
 }
 
 // --- PoC debug warp into an overworld room (see Create) ---
