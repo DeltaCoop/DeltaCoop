@@ -1,0 +1,129 @@
+using DeltaCoop.Sidecar.Diagnostics;
+using DeltaCoop.Sidecar.GameLink;
+using DeltaCoop.Sidecar.Protocol;
+using DeltaCoop.Sidecar.Session;
+using DeltaCoop.Sidecar.Transport;
+using System.Diagnostics;
+
+// DeltaCoop Phase 1 sidecar.
+//   selftest [profile] [--long]   offline sync validation (no game, no Steam)
+//   host  --peer-port P --game-port G                    run host bridge (UDP peer transport)
+//   join  --host HOST --peer-port P --game-port G         run client bridge (UDP peer transport)
+// Steam P2P transport replaces UDP in a later step (same ITransport).
+
+if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+{
+    Console.WriteLine("""
+    DeltaCoop sidecar (Phase 1 PoC)
+      selftest [perfect|lan|goodwan|poorwan|all] [--long]
+                               run offline sync self-test (default: all, 12s each)
+      host --peer-port <p> --game-port <g>
+                               host: UDP peer link on <p>, game bridge on 127.0.0.1:<g>
+      join --host <addr> --peer-port <p> --game-port <g>
+                               client: connect to host <addr>:<p>, game bridge on :<g>
+    """);
+    return 0;
+}
+
+switch (args[0])
+{
+    case "selftest": return RunSelfTest(args);
+    case "host":     return RunRuntime(Role.Host, args);
+    case "join":     return RunRuntime(Role.Client, args);
+    default:
+        Console.Error.WriteLine($"unknown command '{args[0]}' (try --help)");
+        return 2;
+}
+
+static int RunSelfTest(string[] args)
+{
+    bool longRun = args.Contains("--long");
+    double dur = longRun ? 600 : 12;
+    string which = args.Length > 1 && !args[1].StartsWith("--") ? args[1].ToLowerInvariant() : "all";
+
+    var profiles = new List<(string name, LinkProfile p)>();
+    void Add(string n, LinkProfile p) => profiles.Add((n, p));
+    switch (which)
+    {
+        case "perfect": Add("perfect", LinkProfile.Perfect); break;
+        case "lan":     Add("lan", LinkProfile.Lan); break;
+        case "goodwan": Add("goodwan", LinkProfile.GoodWan); break;
+        case "poorwan": Add("poorwan", LinkProfile.PoorWan); break;
+        default:
+            Add("perfect", LinkProfile.Perfect); Add("lan", LinkProfile.Lan);
+            Add("goodwan", LinkProfile.GoodWan); Add("poorwan", LinkProfile.PoorWan); break;
+    }
+
+    Console.WriteLine($"=== DeltaCoop sync self-test ({dur:F0}s/profile) ===\n");
+    bool allPass = true;
+    foreach (var (name, prof) in profiles)
+    {
+        var sw = Stopwatch.StartNew();
+        var r = SelfTest.Run(prof, name, dur);
+        sw.Stop();
+        allPass &= r.Passed;
+        Console.WriteLine($"[{name}]  {(r.Passed ? "PASS" : "FAIL")}   (sim {dur:F0}s in {sw.ElapsedMilliseconds}ms wall)");
+        Console.WriteLine($"    update rate recvd : {r.MeasuredUpdateHz,6:F1} Hz   (target 20)");
+        Console.WriteLine($"    measured RTT      : {r.MeasuredRttMs,6:F0} ms");
+        Console.WriteLine($"    visual lag error  : {r.MeanVisualLagErrorPx,6:F1} px  (incl. latency+100ms interp)");
+        Console.WriteLine($"    max frame jump    : {r.MaxTrackingJumpPx,6:F1} px  (smoothness; teleport if high)");
+        Console.WriteLine($"    disconnect detect : {r.DisconnectDetectSeconds,6:F2} s");
+        Console.WriteLine($"    version reject    : {(r.VersionRejectWorks ? "ok" : "FAILED")}");
+        Console.WriteLine($"    packets A s/r/rej : {r.ASent}/{r.ARecv}/{r.ARej}   B s/r: {r.BSent}/{r.BRecv}");
+        if (!r.Passed) foreach (var f in r.Failures) Console.WriteLine($"      - FAIL: {f}");
+        Console.WriteLine();
+    }
+    Console.WriteLine(allPass ? "ALL PROFILES PASSED" : "SOME PROFILES FAILED");
+    return allPass ? 0 : 1;
+}
+
+static int RunRuntime(Role role, string[] args)
+{
+    int peerPort = IntArg(args, "--peer-port", role == Role.Host ? 27050 : 0);
+    int gamePort = IntArg(args, "--game-port", role == Role.Host ? 27060 : 27061);
+    string hostAddr = StrArg(args, "--host", "127.0.0.1");
+
+    var logDir = Path.Combine(AppContext.BaseDirectory, "logs");
+    var log = new Log($"sidecar-{role}", Path.Combine(logDir, $"sidecar_{role}_{DateTime.Now:yyyyMMdd_HHmmss}.log"));
+    log.Info($"starting role={role} peerPort={peerPort} gamePort={gamePort} host={hostAddr}");
+    log.Warn("UDP peer transport (loopback/LAN). Steam P2P transport is a later step.");
+
+    var sw = Stopwatch.StartNew();
+    Func<double> now = () => sw.Elapsed.TotalSeconds;
+
+    ITransport transport = role == Role.Host ? UdpTransport.Host(peerPort) : UdpTransport.Client(hostAddr, peerPort);
+    log.Info($"peer transport: {transport.Description}");
+
+    using var bridge = new GameBridge(gamePort);
+    var cfg = new SessionConfig();
+    var session = new NetSession(role, transport, cfg, now);
+    session.OnLog = m => log.Info(m);
+    session.OnPeerJoined = id => { log.Info($"peer {id} joined"); };
+    session.OnPeerLeft = (id, reason) => { log.Warn($"peer {id} left: {reason}"); bridge.SendRemove(id); };
+    session.Start();
+
+    bool welcomed = false;
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; session.SendBye(DisconnectReason.UserQuit); Environment.Exit(0); };
+    log.Info("running. Ctrl+C to quit.");
+
+    while (true)
+    {
+        if (bridge.Pump() && bridge.HasLocal) session.SubmitLocalState(bridge.LatestLocal);
+        session.Update();
+
+        if (!welcomed && session.Connected && role == Role.Client) { bridge.SendWelcome(session.LocalId); welcomed = true; }
+        if (role == Role.Host && bridge.GameConnected) bridge.SendWelcome(session.LocalId);
+
+        foreach (var kv in session.Remotes)
+            if (session.TryGetRemoteRender(kv.Key, out var st, out bool online))
+                bridge.SendUpsert(kv.Key, online, st);
+
+        Thread.Sleep(2); // ~500 Hz service loop; network cadence is rate-limited inside the session
+    }
+}
+
+static int IntArg(string[] a, string key, int def)
+{ int i = Array.IndexOf(a, key); return i >= 0 && i + 1 < a.Length && int.TryParse(a[i + 1], out var v) ? v : def; }
+
+static string StrArg(string[] a, string key, string def)
+{ int i = Array.IndexOf(a, key); return i >= 0 && i + 1 < a.Length ? a[i + 1] : def; }

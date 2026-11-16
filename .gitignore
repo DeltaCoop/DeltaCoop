@@ -23,6 +23,11 @@ dr.ini
 *.log
 *.tmp
 
+# === .NET build output ===
+[Bb]in/
+[Oo]bj/
+logs/
+
 # === OS / editor ===
 Thumbs.db
 desktop.ini

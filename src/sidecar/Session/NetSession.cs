@@ -1,0 +1,245 @@
+using DeltaCoop.Sidecar.Protocol;
+using DeltaCoop.Sidecar.Transport;
+
+namespace DeltaCoop.Sidecar.Session;
+
+public enum Role { Host, Client }
+
+public sealed class SessionConfig
+{
+    public double StateSendHz = 20;          // position snapshots per second
+    public double PingHz = 2;                 // RTT probes per second
+    public double TimeoutSeconds = 3.0;       // mark remote offline after this silence
+    public double InterpolationDelaySeconds = 0.10;
+    public byte MaxPlayers = 3;               // PoC uses 2; registry supports 3
+}
+
+/// <summary>A remote participant as seen locally.</summary>
+public sealed class RemotePlayer
+{
+    public byte Id;
+    public bool Online;
+    public double LastRecvTime;
+    public readonly SnapshotInterpolator Interp;
+    public int SnapshotsReceived;
+    public RemotePlayer(byte id, double interpDelay) { Id = id; Interp = new SnapshotInterpolator(interpDelay); }
+}
+
+/// <summary>
+/// Transport-agnostic multiplayer session for the PoC. Owns the player registry,
+/// handshake, RTT estimation, outbound local-state cadence, inbound snapshot
+/// routing, and timeout-based disconnect detection. Gameplay-agnostic.
+/// </summary>
+public sealed class NetSession
+{
+    private readonly ITransport _transport;
+    private readonly SessionConfig _cfg;
+    private readonly Func<double> _now;        // seconds
+    public Role Role { get; }
+
+    public byte LocalId { get; private set; }
+    public bool Connected { get; private set; }
+    public double RttMs { get; private set; } = -1;
+    private double _rttSmoothed = -1;
+
+    private readonly Dictionary<byte, RemotePlayer> _remotes = new();
+    private PlayerState _localState;
+    private bool _hasLocalState;
+
+    private ushort _seq;
+    private double _lastStateSend, _lastPing;
+    private byte _nextAssignId = 2;            // host assigns 2, then 3
+
+    // Diagnostics counters
+    public int PacketsSent { get; private set; }
+    public int PacketsReceived { get; private set; }
+    public int PacketsRejected { get; private set; }
+
+    public Action<string>? OnLog;
+    public Action<byte>? OnPeerJoined;
+    public Action<byte, DisconnectReason>? OnPeerLeft;
+
+    public NetSession(Role role, ITransport transport, SessionConfig cfg, Func<double> nowSeconds)
+    {
+        Role = role; _transport = transport; _cfg = cfg; _now = nowSeconds;
+        LocalId = role == Role.Host ? (byte)1 : (byte)0; // client id assigned on Welcome
+        if (role == Role.Host) { LocalId = 1; Connected = true; }
+    }
+
+    public IReadOnlyDictionary<byte, RemotePlayer> Remotes => _remotes;
+
+    /// <summary>Client: begin handshake. Host: no-op (waits for Hello).</summary>
+    public void Start()
+    {
+        if (Role == Role.Client)
+        {
+            Send(MsgType.Hello, w => { w.U16(Wire.ProtocolVersion); w.Str("player"); });
+            Log("client: sent HELLO");
+        }
+        else Log("host: listening for client HELLO");
+    }
+
+    /// <summary>Game feeds its latest local player state here each frame.</summary>
+    public void SubmitLocalState(in PlayerState s) { _localState = s; _hasLocalState = true; }
+
+    /// <summary>Latest interpolated view of a remote for rendering, if any.</summary>
+    public bool TryGetRemoteRender(byte id, out PlayerState s, out bool online)
+    {
+        s = default; online = false;
+        if (!_remotes.TryGetValue(id, out var r)) return false;
+        s = r.Interp.Sample(_now(), out bool has, out _);
+        online = r.Online;
+        return has;
+    }
+
+    public void Update()
+    {
+        double now = _now();
+        DrainInbound(now);
+
+        // Outbound cadence
+        if (_hasLocalState && (Role == Role.Client ? Connected : _remotes.Count > 0))
+        {
+            if (now - _lastStateSend >= 1.0 / _cfg.StateSendHz)
+            {
+                _lastStateSend = now;
+                var st = _localState; st.TickStamp = (uint)Math.Round(now * 1000);
+                Send(MsgType.PlayerState, w => st.Write(w));
+            }
+        }
+
+        if (Connected && now - _lastPing >= 1.0 / _cfg.PingHz)
+        {
+            _lastPing = now;
+            Send(MsgType.Ping, w => w.U32((uint)Math.Round(now * 1000)));
+        }
+
+        // Timeout detection
+        foreach (var r in _remotes.Values)
+        {
+            if (r.Online && now - r.LastRecvTime > _cfg.TimeoutSeconds)
+            {
+                r.Online = false;
+                Log($"remote {r.Id} TIMED OUT (no packet {_cfg.TimeoutSeconds}s)");
+                OnPeerLeft?.Invoke(r.Id, DisconnectReason.Timeout);
+            }
+        }
+    }
+
+    private void DrainInbound(double now)
+    {
+        while (_transport.TryReceive(out var data))
+        {
+            PacketsReceived++;
+            if (!Packet.TryReadHeader(data, out var h, out var version, out int off))
+            { PacketsRejected++; continue; }
+            if (version != Wire.ProtocolVersion)
+            {
+                PacketsRejected++;
+                if (h.Type == MsgType.Hello && Role == Role.Host)
+                    Send(MsgType.Reject, w => w.U8((byte)DisconnectReason.VersionMismatch));
+                Log($"rejected packet: version {version} != {Wire.ProtocolVersion}");
+                continue;
+            }
+
+            try { Dispatch(h, data.AsSpan(off), now); }
+            catch (FormatException) { PacketsRejected++; Log("rejected malformed packet body"); }
+        }
+    }
+
+    private void Dispatch(Header h, ReadOnlySpan<byte> body, double now)
+    {
+        var r = new ByteReader(body);
+        switch (h.Type)
+        {
+            case MsgType.Hello:
+            {
+                if (Role != Role.Host) return;
+                _ = r.U16(); // protocol (already checked)
+                _ = r.Str(); // name (unused in PoC)
+                if (_remotes.Count + 1 >= _cfg.MaxPlayers && !_remotes.ContainsKey(h.SenderId))
+                { Send(MsgType.Reject, w => w.U8((byte)DisconnectReason.SessionFull)); return; }
+                byte assigned = _nextAssignId++;
+                RegisterRemote(assigned, now);
+                Send(MsgType.Welcome, w => { w.U8(assigned); w.U32((uint)Math.Round(now * 1000)); });
+                Log($"host: accepted client as player {assigned}");
+                break;
+            }
+            case MsgType.Welcome:
+            {
+                if (Role != Role.Client) return;
+                LocalId = r.U8();
+                _ = r.U32(); // host clock (clock-sync hook)
+                Connected = true;
+                RegisterRemote(1, now); // the host is player 1
+                Log($"client: WELCOME, assigned id {LocalId}");
+                break;
+            }
+            case MsgType.Reject:
+            {
+                var reason = (DisconnectReason)r.U8();
+                Connected = false;
+                Log($"REJECTED by host: {reason}");
+                break;
+            }
+            case MsgType.PlayerState:
+            {
+                var st = PlayerState.Read(ref r);
+                var rp = GetOrAdd(h.SenderId, now);
+                rp.LastRecvTime = now;
+                if (!rp.Online) { rp.Online = true; OnPeerJoined?.Invoke(rp.Id); }
+                rp.Interp.Add(now, st);
+                rp.SnapshotsReceived++;
+                break;
+            }
+            case MsgType.Ping:
+            {
+                uint t = r.U32();
+                Send(MsgType.Pong, w => w.U32(t));
+                var rp = GetOrAdd(h.SenderId, now); rp.LastRecvTime = now;
+                break;
+            }
+            case MsgType.Pong:
+            {
+                uint echoed = r.U32();
+                double rtt = now * 1000 - echoed;
+                _rttSmoothed = _rttSmoothed < 0 ? rtt : _rttSmoothed * 0.8 + rtt * 0.2;
+                RttMs = _rttSmoothed;
+                var rp = GetOrAdd(h.SenderId, now); rp.LastRecvTime = now;
+                break;
+            }
+            case MsgType.Bye:
+            {
+                var reason = (DisconnectReason)r.U8();
+                if (_remotes.TryGetValue(h.SenderId, out var rp) && rp.Online)
+                { rp.Online = false; Log($"remote {h.SenderId} said BYE ({reason})"); OnPeerLeft?.Invoke(h.SenderId, reason); }
+                break;
+            }
+        }
+    }
+
+    public void SendBye(DisconnectReason reason) => Send(MsgType.Bye, w => w.U8((byte)reason));
+
+    private RemotePlayer RegisterRemote(byte id, double now)
+    {
+        var rp = GetOrAdd(id, now);
+        if (!rp.Online) { rp.Online = true; rp.LastRecvTime = now; OnPeerJoined?.Invoke(id); }
+        return rp;
+    }
+
+    private RemotePlayer GetOrAdd(byte id, double now)
+    {
+        if (!_remotes.TryGetValue(id, out var rp))
+        { rp = new RemotePlayer(id, _cfg.InterpolationDelaySeconds) { LastRecvTime = now }; _remotes[id] = rp; }
+        return rp;
+    }
+
+    private void Send(MsgType type, Action<ByteWriter> body)
+    {
+        var bytes = Packet.Write(type, LocalId, _seq++, body);
+        _transport.Send(bytes);
+        PacketsSent++;
+    }
+
+    private void Log(string m) => OnLog?.Invoke(m);
+}
