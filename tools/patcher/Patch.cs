@@ -241,6 +241,21 @@ public static class Patch
         return 0;
     }
 
+    /// <summary>Write asset name tables only (fast; no decompilation).</summary>
+    public static int Names(string inPath, string outDir)
+    {
+        UndertaleData data;
+        using (var fs = new FileStream(inPath, FileMode.Open, FileAccess.Read))
+            data = UndertaleIO.Read(fs);
+        Directory.CreateDirectory(outDir);
+        File.WriteAllLines(Path.Combine(outDir, "_objects.txt"), data.GameObjects.Select((o, i) => $"{i}	{o?.Name?.Content}"));
+        File.WriteAllLines(Path.Combine(outDir, "_rooms.txt"), data.Rooms.Select((o, i) => $"{i}	{o?.Name?.Content}"));
+        File.WriteAllLines(Path.Combine(outDir, "_sprites.txt"), data.Sprites.Select((o, i) => $"{i}	{o?.Name?.Content}"));
+        File.WriteAllLines(Path.Combine(outDir, "_code.txt"), data.Code.Where(c => c.ParentEntry is null).Select(c => c.Name.Content));
+        Console.WriteLine($"[names] {data.GeneralInfo.Name?.Content}: {data.Sprites.Count} sprites, {data.GameObjects.Count} objects -> {outDir}");
+        return 0;
+    }
+
     /// <summary>Decompile EVERY root code entry to <outDir>/&lt;name&gt;.gml (research; read-only).</summary>
     public static int DumpAll(string inPath, string outDir)
     {

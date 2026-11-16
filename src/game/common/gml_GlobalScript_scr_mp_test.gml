@@ -14,6 +14,7 @@
 ///   set:NAME:VALUE      global scalar          flag:I:V   global.flag[I] = V
 ///   item:I:V            global.item[I] = V     party:A:B:C  global.char = [A,B,C]
 ///   event:NAME:TEXT     mp_event_send          claim:KEY
+///   save:SLOT           scr_saveprocess(SLOT) (dev save area only!)
 ///   dump:TAG            write a state line     quit
 
 function mp_test_init()
@@ -137,6 +138,7 @@ function mp_test_step()
             case "claim":
                 mp_claim(c[1], function(won, winner) { mp_log("CLAIM result won=" + string(won) + " winner=P" + string(winner)); });
                 break;
+            case "save":  scr_saveprocess(real(c[1])); break;
             case "dump":  mp_test_dump(c[1]); break;
             case "quit":  game_end(); break;
         }

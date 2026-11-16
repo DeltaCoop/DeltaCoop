@@ -48,14 +48,15 @@ function mp_chars_init()
     // world 0 = Light World, 1 = Dark World.  facing: 0 down, 1 right, 2 up, 3 left.
     mp_skin_define(1, 0, ["spr_krisd"], ["spr_krisr"], ["spr_krisu"], ["spr_krisl"]);
     mp_skin_define(1, 1, ["spr_krisd_dark"], ["spr_krisr_dark"], ["spr_krisu_dark"], ["spr_krisl_dark"]);
-    mp_skin_define(2, 0, ["spr_susied", "spr_susie_walk_down_lw", "spr_susied_dark"], ["spr_susier", "spr_susie_walk_right_lw", "spr_susier_dark"],
-                         ["spr_susieu", "spr_susie_walk_up_lw", "spr_susieu_dark"], ["spr_susiel", "spr_susie_walk_left_lw", "spr_susiel_dark"]);
-    mp_skin_define(2, 1, ["spr_susied_dark", "spr_susie_walk_down_dw"], ["spr_susier_dark", "spr_susie_walk_right_dw"],
-                         ["spr_susieu_dark", "spr_susie_walk_up_dw"], ["spr_susiel_dark", "spr_susie_walk_left_dw"]);
-    mp_skin_define(3, 0, ["spr_ralsei_walk_down_lw", "spr_ralseid", "spr_ralsei_walk_down"], ["spr_ralsei_walk_right_lw", "spr_ralseir", "spr_ralsei_walk_right"],
-                         ["spr_ralsei_walk_up_lw", "spr_ralseiu", "spr_ralsei_walk_up"], ["spr_ralsei_walk_left_lw", "spr_ralseil", "spr_ralsei_walk_left"]);
-    mp_skin_define(3, 1, ["spr_ralseid", "spr_ralsei_walk_down"], ["spr_ralseir", "spr_ralsei_walk_right"],
-                         ["spr_ralseiu", "spr_ralsei_walk_up"], ["spr_ralseil", "spr_ralsei_walk_left"]);
+    // Chapter 2+ renamed the walking sprites (spr_<name>_walk_<dir>_dw/_lw); Chapter 1 has the old names.
+    mp_skin_define(2, 0, ["spr_susie_walk_down_lw", "spr_susied", "spr_susied_dark"], ["spr_susie_walk_right_lw", "spr_susier", "spr_susier_dark"],
+                         ["spr_susie_walk_up_lw", "spr_susieu", "spr_susieu_dark"], ["spr_susie_walk_left_lw", "spr_susiel", "spr_susiel_dark"]);
+    mp_skin_define(2, 1, ["spr_susie_walk_down_dw", "spr_susied_dark"], ["spr_susie_walk_right_dw", "spr_susier_dark"],
+                         ["spr_susie_walk_up_dw", "spr_susieu_dark"], ["spr_susie_walk_left_dw", "spr_susiel_dark"]);
+    mp_skin_define(3, 0, ["spr_ralsei_walk_down", "spr_ralseid"], ["spr_ralsei_walk_right", "spr_ralseir"],
+                         ["spr_ralsei_walk_up", "spr_ralseiu"], ["spr_ralsei_walk_left", "spr_ralseil"]);
+    mp_skin_define(3, 1, ["spr_ralsei_walk_down", "spr_ralseid"], ["spr_ralsei_walk_right", "spr_ralseir"],
+                         ["spr_ralsei_walk_up", "spr_ralseiu"], ["spr_ralsei_walk_left", "spr_ralseil"]);
     mp_skin_define(4, 0, ["spr_noelle_walk_down_lw", "spr_noelle_d"], ["spr_noelle_walk_right_lw", "spr_noelle_r"],
                          ["spr_noelle_walk_up_lw", "spr_noelle_ut"], ["spr_noelle_walk_left_lw", "spr_noelle_l"]);
     mp_skin_define(4, 1, ["spr_noelle_walk_down_dw"], ["spr_noelle_walk_right_dw"], ["spr_noelle_walk_up_dw"], ["spr_noelle_walk_left_dw"]);

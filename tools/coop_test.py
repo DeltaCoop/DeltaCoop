@@ -39,20 +39,36 @@ def find_deltarune():
     raise SystemExit("DELTARUNE install not found")
 
 
-def stage(tag, chapter, dr):
-    """Patched copy of one chapter in builds/dev/<tag> with its own save area."""
-    d = os.path.join(DEV, tag)
-    src = os.path.join(dr, f"chapter{chapter}_windows")
-    if not os.path.exists(os.path.join(d, "DELTARUNE.exe")):
-        shutil.copytree(src, d, dirs_exist_ok=True)
-        shutil.copy2(os.path.join(dr, "DELTARUNE.exe"), d)
-        open(os.path.join(d, "steam_appid.txt"), "w").write("1671210")
-    r = subprocess.run([PATCHER, "--in", os.path.join(src, "data.win"), "--out", os.path.join(d, "data.win"),
-                        "--mod", os.path.join(ROOT, "src", "game"), "--target", f"chapter{chapter}",
+def patch(src, dst, target, tag):
+    r = subprocess.run([PATCHER, "--in", src, "--out", dst, "--mod", os.path.join(ROOT, "src", "game"), "--target", target,
                         "--savedir", f"DELTARUNE_coop{tag}", "--umt", UMT], capture_output=True, text=True)
     if r.returncode != 0:
-        print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit("patch failed")
+        print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit(f"patch failed ({target})")
+
+
+def stage(tag, chapter, dr):
+    """A patched COPY of the game (launcher + one chapter) in builds/dev/<tag>, with its own save area."""
+    d = os.path.join(DEV, tag)
+    cdir = os.path.join(d, f"chapter{chapter}_windows")
+    csrc = os.path.join(dr, f"chapter{chapter}_windows")
+    if not os.path.exists(os.path.join(cdir, "lang")):
+        shutil.copytree(csrc, cdir, dirs_exist_ok=True)
+    for f in ("DELTARUNE.exe", "options.ini"):
+        if os.path.exists(os.path.join(dr, f)): shutil.copy2(os.path.join(dr, f), d)
+    open(os.path.join(d, "steam_appid.txt"), "w").write("1671210")
+    open(os.path.join(cdir, "steam_appid.txt"), "w").write("1671210")
+    patch(os.path.join(dr, "data.win"), os.path.join(d, "data.win"), "launcher", tag)
+    patch(os.path.join(csrc, "data.win"), os.path.join(cdir, "data.win"), f"chapter{chapter}", tag)
     return d
+
+
+def start_game(i, chapter, launcher, env):
+    exe = os.path.join(i["dir"], "DELTARUNE.exe")
+    if launcher:
+        return subprocess.Popen([exe], cwd=i["dir"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cdir = os.path.join(i["dir"], f"chapter{chapter}_windows")
+    return subprocess.Popen([exe, "-game", os.path.join(cdir, "data.win")], cwd=cdir, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 SCENARIOS = {
@@ -68,7 +84,25 @@ SCENARIOS = {
           "until:world;until:room:room_krisroom;wait:150;dump:G1;until:room:room_field_start;wait:90;dump:G2;"
           "set:gold:1234;item:0:9;set:plot:1;claim:chest1;walk:d:8;wait:100;dump:G3;warp:room_field1;wait:120;dump:G4;wait:600",
     ),
+    # full flow: chapter-select lobby (create/join, save + character selection, ready, start)
+    # -> both launch the chapter -> host auto-loads the chosen save -> guest gets it in memory.
+    "lobby": dict(
+        seconds=80, launcher=True,
+        LA="until:linked;wait:60;select;wait:30;open;create;until:phase:2;until:chapter:1;config:1:0;until:members:2;pick:1;until:allready;dump:LA;wait:30;start",
+        LB="until:linked;wait:90;select;wait:30;open;join:127.0.0.1:27050;until:members:2;pick:1;wait:30;pick:2;wait:20;ready;wait:20;dump:LB",
+        A="until:active;until:room:room_krisroom;wait:240;dump:C1;wait:900",
+        B="until:world;until:room:room_krisroom;wait:150;dump:C1;wait:900",
+    ),
 }
+
+
+def make_test_save(inst, chapter):
+    """A disposable save in the HOST's dev save area (never the real one)."""
+    env = dict(os.environ, DELTACOOP_PORT="27099", DELTACOOP_DEBUG="1",
+               DELTACOOP_TEST="wait:60;warp:room_krisroom;wait:30;set:plot:42;set:gold:321;save:0;wait:20;quit")
+    g = start_game(inst, chapter, False, env)
+    try: g.wait(timeout=40)
+    except subprocess.TimeoutExpired: g.kill()
 
 
 def dumps(path):
@@ -105,14 +139,24 @@ def main():
                                 cwd=os.path.dirname(SIDECAR))
         inst.append(dict(tag=tag, dir=d, log=log, side=side, gport=gport))
     time.sleep(1.0)
+    use_launcher = sc.get("launcher", False)
+    if use_launcher:
+        for i in inst:
+            save = os.path.join(LOCAL, f"DELTARUNE_coop{i['tag']}")
+            for f in os.listdir(save):
+                if f.startswith("filech") or f.startswith("deltacoop_lobby"): os.remove(os.path.join(save, f))
+        make_test_save(inst[0], chapter)
+        if os.path.exists(inst[0]["log"]): os.remove(inst[0]["log"])
     for i in inst:
         env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]], DELTACOOP_DEBUG="1")
-        i["game"] = subprocess.Popen([os.path.join(i["dir"], "DELTARUNE.exe")], cwd=i["dir"], env=env,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if use_launcher: env["DELTACOOP_LTEST"] = sc["L" + i["tag"]]
+        i["game"] = start_game(i, chapter, use_launcher, env)
         time.sleep(1.5)
     print(f"running scenario '{scen}' for {sc['seconds']}s ...")
     time.sleep(sc["seconds"])
-    crashed = [i["tag"] for i in inst if i["game"].poll() is not None]
+    crashed = [] if use_launcher else [i["tag"] for i in inst if i["game"].poll() is not None]
+    alive = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DELTARUNE.exe"], capture_output=True, text=True).stdout.count("DELTARUNE.exe")
+    subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)   # game_change re-spawns the runner
     for i in inst:
         for p in (i["game"], i["side"]):
             try: p.kill()
@@ -146,6 +190,20 @@ def main():
         wa = re.findall(r"CLAIM result won=(\d) winner=P(\d)", ta); wb = re.findall(r"CLAIM result won=(\d) winner=P(\d)", tb)
         ck("claim: exactly one winner, both agree", len(wa) == 1 and len(wb) == 1 and wa[0][1] == wb[0][1] and wa[0][0] != wb[0][0])
         ck("custom mod event delivered", "EVENT test from P1: hello-from-host" in tb)
+    if scen == "lobby":
+        LA, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopA", "deltacoop_lobby_27060.log"))
+        LB, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopB", "deltacoop_lobby_27061.log"))
+        print("--- lobby dumps ---"); print("LA |", LA.get("LA")); print("LB |", LB.get("LB"))
+        ck("two game processes alive at the end", alive == 2)
+        ck("lobby: host chose chapter 1 + its save file", "chapter=1" in (LA.get("LA") or "") and "slot=0" in (LA.get("LA") or "") and "File 1" in (LA.get("LA") or ""))
+        ck("lobby: guest could not take Kris, got Susie, is ready", "P1:1" in (LA.get("LA") or "") and "P2:2r" in (LA.get("LA") or ""))
+        ck("lobby: guest sees the same lobby", "chapter=1" in (LB.get("LB") or "") and "P2:2r" in (LB.get("LB") or ""))
+        ck("both launched the chapter and the session is active", field(A.get("C1"), "active") == "1" and field(B.get("C1"), "active") == "1")
+        ck("host auto-loaded the chosen save (plot 42, gold 321)", field(A.get("C1"), "plot") == "42" and field(A.get("C1"), "gold") == "321")
+        ck("guest got the host's save in memory (plot 42, gold 321)", field(B.get("C1"), "plot") == "42" and field(B.get("C1"), "gold") == "321")
+        ck("guest is in the host's room as Susie", field(B.get("C1"), "room") == "room_krisroom" and "susie" in (field(B.get("C1"), "spr") or ""))
+        gsave = os.path.join(LOCAL, "DELTARUNE_coopB")
+        ck("no save file was written on the guest's disk", not any(f.startswith("filech") for f in os.listdir(gsave)))
     print()
     for name, ok in checks: print(("PASS  " if ok else "FAIL  ") + name)
     bad = sum(1 for _, ok in checks if not ok)

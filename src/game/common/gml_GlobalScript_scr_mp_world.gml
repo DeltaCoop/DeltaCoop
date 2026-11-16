@@ -24,10 +24,11 @@ function mp_world_init()
     global.mp_track = [];
     // kind 0 = number/string, 1 = 1-D array, 2 = 2-D array. Names missing in a chapter are skipped.
     var scalars = ["plot", "gold", "xp", "lv", "maxtension", "lweapon", "larmor", "lxp", "llv", "lgold",
-                   "lhp", "lmaxhp", "lat", "ldf", "lwstrength", "ladef", "boltspeed", "grazeamt", "grazesize"];
+                   "lhp", "lmaxhp", "lat", "ldf", "lwstrength", "ladef", "boltspeed", "grazeamt", "grazesize",
+                   "truename", "lcharname"];
     for (var i = 0; i < array_length(scalars); i++) mp_track_add(scalars[i], 0);
     var arrays = ["char", "hp", "maxhp", "at", "df", "mag", "guts", "charweapon", "chararmor1", "chararmor2",
-                  "weaponstyle", "item", "keyitem", "weapon", "armor", "litem", "phone", "pocketitem"];
+                  "weaponstyle", "item", "keyitem", "weapon", "armor", "litem", "phone", "pocketitem", "othername"];
     for (var i = 0; i < array_length(arrays); i++) mp_track_add(arrays[i], 1);
     var arrays2 = ["itemat", "itemdf", "itemmag", "itembolts", "itemgrazeamt", "itemgrazesize", "itemboltspeed", "itemspecial", "spell"];
     for (var i = 0; i < array_length(arrays2); i++) mp_track_add(arrays2[i], 2);

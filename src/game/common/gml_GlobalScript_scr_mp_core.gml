@@ -18,6 +18,8 @@ function mp_init()
     global.mp_toast        = "";
     global.mp_toast_timer  = 0;
     global.mp_dbg          = (environment_get_variable("DELTACOOP_DEBUG") == "1");
+    global.mp_frames       = 0;
+    global.mp_autoload     = false;
     mp_lobby_reset();
 
     // sidecar link (loopback UDP). Port: env DELTACOOP_PORT, else 27060.
@@ -62,11 +64,30 @@ function mp_step_begin()
 
 function mp_step()
 {
+    global.mp_frames += 1;
     mp_ui_step();
     mp_test_step();
     if (!mp_active()) exit;
+    mp_host_autoload();
     mp_chars_step();
     mp_send_local_state();
+}
+
+/// The lobby chose one of the host's save files: when the chapter comes up with the
+/// session already started, the host loads that file through the game's own scr_load
+/// (guests never load a file - they receive the host's state in memory).
+function mp_host_autoload()
+{
+    if (!global.mp_autoload) exit;
+    if (instance_exists(obj_mainchara)) { global.mp_autoload = false; exit; }
+    if (global.mp_frames < 45) exit;
+    global.mp_autoload = false;
+    var slot = global.mp_lobby.slot;
+    var fname = "filech" + string(global.mp_chapter) + "_" + string(slot);
+    if (!file_exists(fname)) { mp_log("autoload: " + fname + " not found - starting without it"); exit; }
+    mp_log("autoload: host loads " + fname);
+    global.filechoice = slot;
+    scr_load();
 }
 
 function mp_step_end()
@@ -328,6 +349,9 @@ function mp_on_session_start()
 {
     mp_log("session ACTIVE: we are P" + string(global.mp_local_id) + " as " + mp_char_name(mp_my_char()) + (mp_is_host() ? " (host)" : ""));
     mp_world_session_start();
+    // Only when the chapter was launched by the lobby (the session is already running
+    // as the chapter boots) - never in the middle of a game.
+    global.mp_autoload = mp_is_host() && global.mp_lobby.slot >= 0 && global.mp_frames < 600 && !instance_exists(obj_mainchara);
     mp_api_fire("session_start", global.mp_local_id);
 }
 

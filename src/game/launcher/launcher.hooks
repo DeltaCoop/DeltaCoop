@@ -1,0 +1,31 @@
+;; DeltaCoop hooks into the chapter-select program (root data.win).
+
+;; The lobby controller lives next to the chapter-select controller.
+[append gml_Object_obj_CHAPTER_SELECT_Create_0]
+if (!instance_exists(obj_mpl))
+    instance_create(0, 0, obj_mpl);
+[end]
+
+;; A "Multiplayer" entry in the footer under the chapter list (between the version
+;; text and Quit / language).
+[replace gml_Object_obj_screen_select_footer_Create_0]
+_choices = [quit_choice, language_choice];
+[with]
+var mp_choice = instance_create(x + 150, y + 24, 6);
+        mp_choice.init(id, "Multiplayer", 99);
+        mp_choice.set_alpha(0);
+        mp_choice.y -= 40;
+        quit_choice.x = x + 345;
+        language_choice.x = x + 450;
+        _choices = [mp_choice, quit_choice, language_choice];
+[end]
+
+[regex gml_Object_obj_screen_select_footer_Create_0]
+switch \(arg1\)\s*\{
+[with]
+switch (arg1)
+    {
+        case 99:
+            mpl_open();
+            break;
+[end]

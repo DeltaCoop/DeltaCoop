@@ -84,6 +84,8 @@ public sealed class LobbyModel
     public string StartBlocker(byte hostPid)
     {
         if (Chapter == 0) return "no chapter selected";
+        // The story, camera and cutscenes are built around Kris: someone has to play them.
+        if (OwnerOf(CharId.Kris) == 0) return "someone must play Kris";
         foreach (var m in Members)
         {
             if (!m.Online) continue;
