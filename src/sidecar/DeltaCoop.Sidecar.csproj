@@ -11,11 +11,15 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Steamworks.NET" Version="2024.8.0" />
+  </ItemGroup>
+
   <!--
-    Phase 1 PoC sidecar. No external dependencies in the loopback milestone.
-    Steam support (Facepunch.Steamworks) is added as a SEPARATE step; when enabled
-    it will appear here as a <PackageReference Include="Facepunch.Steamworks" .../>
-    behind the DELTACOOP_STEAM compile constant so the loopback build stays dep-free.
+    Steam P2P via Steamworks.NET (ref'd above). The loopback/selftest/linktest paths
+    never call Steam, so steam_api64.dll is only needed at runtime for steamhost/
+    steamjoin. Native steam_api64.dll + steam_appid.txt are provided at deploy time
+    (gitignored) — see docs/phase1/STEAM_SETUP.md.
   -->
 
 </Project>

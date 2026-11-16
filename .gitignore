@@ -28,6 +28,11 @@ dr.ini
 [Oo]bj/
 logs/
 
+# === Steam redistributables (Valve's; never commit) ===
+steam_api64.dll
+steam_api.dll
+steam_appid.txt
+
 # === OS / editor ===
 Thumbs.db
 desktop.ini

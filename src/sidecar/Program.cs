@@ -1,6 +1,7 @@
 using DeltaCoop.Sidecar.Diagnostics;
 using DeltaCoop.Sidecar.GameLink;
 using DeltaCoop.Sidecar.Protocol;
+using DeltaCoop.Sidecar.Steam;
 using DeltaCoop.Sidecar.Session;
 using DeltaCoop.Sidecar.Transport;
 using System.Diagnostics;
@@ -22,16 +23,23 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
                                host: UDP peer link on <p>, game bridge on 127.0.0.1:<g>
       join --host <addr> --peer-port <p> --game-port <g>
                                client: connect to host <addr>:<p>, game bridge on :<g>
+      steamhost --game-port <g>
+                               host over Steam P2P: create a lobby, print its id
+      steamjoin --lobby <id> --game-port <g>
+                               client over Steam P2P: join lobby <id>
+                               (needs Steam running + steam_appid.txt + steam_api64.dll)
     """);
     return 0;
 }
 
 switch (args[0])
 {
-    case "selftest": return RunSelfTest(args);
-    case "linktest": return LinkTest.Run();
-    case "host":     return RunRuntime(Role.Host, args);
-    case "join":     return RunRuntime(Role.Client, args);
+    case "selftest":  return RunSelfTest(args);
+    case "linktest":  return LinkTest.Run();
+    case "host":      return RunRuntime(Role.Host, args);
+    case "join":      return RunRuntime(Role.Client, args);
+    case "steamhost": return RunSteam(Role.Host, args);
+    case "steamjoin": return RunSteam(Role.Client, args);
     default:
         Console.Error.WriteLine($"unknown command '{args[0]}' (try --help)");
         return 2;
@@ -141,6 +149,63 @@ static int RunRuntime(Role role, string[] args)
         }
 
         Thread.Sleep(1); // service loop; peer cadence rate-limited in the session, game cadence throttled above
+    }
+}
+
+static int RunSteam(Role role, string[] args)
+{
+    int gamePort = IntArg(args, "--game-port", role == Role.Host ? 27060 : 27061);
+    ulong lobbyId = 0;
+    { int i = Array.IndexOf(args, "--lobby"); if (i >= 0 && i + 1 < args.Length) ulong.TryParse(args[i + 1], out lobbyId); }
+    if (role == Role.Client && lobbyId == 0) { Console.Error.WriteLine("steamjoin needs --lobby <id>"); return 2; }
+
+    var logDir = Path.Combine(AppContext.BaseDirectory, "logs");
+    var log = new Log($"steam-{role}", Path.Combine(logDir, $"steam_{role}_{DateTime.Now:yyyyMMdd_HHmmss}.log"));
+
+    using var mgr = new SteamManager { OnLog = m => log.Info("[steam] " + m) };
+    if (!mgr.Init()) return 3;
+    if (role == Role.Host) mgr.HostLobby(); else mgr.JoinLobby(lobbyId);
+
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    Func<double> now = () => sw.Elapsed.TotalSeconds;
+    ITransport transport = new SteamP2PTransport(mgr);
+    using var bridge = new GameBridge(gamePort);
+    var cfg = new SessionConfig();
+    var session = new NetSession(role, transport, cfg, now);
+    session.OnLog = m => log.Info(m);
+    session.OnPeerLeft = (id, reason) => { log.Warn($"peer {id} left: {reason}"); bridge.SendRemove(id); };
+
+    bool started = false, welcomed = false;
+    double lastUpsert = 0, lastHello = 0;
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; session.SendBye(DisconnectReason.UserQuit); Environment.Exit(0); };
+    log.Info("running steam mode. Ctrl+C to quit.");
+
+    while (true)
+    {
+        double t = now();
+        mgr.RunCallbacks();
+
+        // Start the session once the peer is resolvable (client: lobby owner known;
+        // host: begins listening immediately). Resend HELLO until connected.
+        if (!started && (role == Role.Host || mgr.Peer != Steamworks.CSteamID.Nil))
+        { session.Start(); started = true; lastHello = t; }
+        if (started && role == Role.Client && !session.Connected && t - lastHello > 0.5)
+        { session.Start(); lastHello = t; }   // re-HELLO until welcomed
+
+        if (bridge.Pump() && bridge.HasLocal) session.SubmitLocalState(bridge.LatestLocal);
+        session.Update();
+
+        if (!welcomed && bridge.GameConnected && (role == Role.Host || session.Connected))
+        { bridge.SendWelcome(session.LocalId); welcomed = true; log.Info($"sent WELCOME to game (local id {session.LocalId})"); }
+
+        if (t - lastUpsert >= 1.0 / 60.0)
+        {
+            lastUpsert = t;
+            foreach (var kv in session.Remotes)
+                if (session.TryGetRemoteRender(kv.Key, out var st, out bool online))
+                    bridge.SendUpsert(kv.Key, online, st);
+        }
+        Thread.Sleep(1);
     }
 }
 

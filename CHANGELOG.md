@@ -5,6 +5,22 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-16 — Phase 1: PoC achieved + Steam transport implemented
+- **Two-instance PoC achieved (loopback):** two patched DELTARUNE processes + a
+  host/client sidecar each, both warped into `room_krisroom`, each rendering the
+  other player in-world (`obj_mp_remote`, HUD `remotes:1`, `P1` nametag). Verified
+  by screenshots + both sidecar logs (`GAME STATE recv pos=(246,97)`).
+- Fixes found by running: `global.hp` is an array (coerce state to numbers);
+  `network_send_udp` prepends a 12-byte GM header (strip in GameBridge).
+- Added a debug warp (`DELTACOOP_AUTOWARP` env / `M` key) into an overworld room.
+- **Steam P2P transport implemented** (`src/sidecar/Steam/SteamNet.cs`,
+  Steamworks.NET 2024.8.0): `SteamManager` (lobby create/join, peer resolution) +
+  `SteamP2PTransport : ITransport`; `steamhost`/`steamjoin` commands. **Steam init +
+  lobby creation validated live on AppID 480.** Two-machine P2P exchange still
+  needs a second machine. Gotcha documented: use a third-party redistributable
+  `steam_api64.dll` (Valve's game builds lack the flat API). See
+  `docs/phase1/STEAM_SETUP.md`.
+
 ### 2026-11-16 — Phase 1: Runtime validation (patch applied to a copy & run live)
 - Built a headless patcher (`tools/patcher`) and applied the MP patch to a COPY of
   Chapter 1; ran the real game from `builds/poc/smoke/` (full chapter payload).
