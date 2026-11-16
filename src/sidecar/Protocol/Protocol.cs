@@ -14,7 +14,11 @@ public static class Wire
     public const byte Magic1 = (byte)'C';
 
     /// <summary>Bump on ANY breaking change to message layout. Handshake rejects mismatches.</summary>
-    public const ushort ProtocolVersion = 1;
+    /// v2: HELLO carries a u64 client token (stable identity) so the host can assign
+    ///     the same player id to repeated HELLOs from the same client (idempotent join).
+    /// v3: PlayerState carries f32 image_xscale/image_yscale so the remote avatar is
+    ///     drawn at the correct size (obj_mainchara uses scale 2 in the dark world).
+    public const ushort ProtocolVersion = 3;
 
     public const int HeaderSize = 2 /*magic*/ + 2 /*version*/ + 1 /*type*/ + 1 /*flags*/ + 1 /*sender*/ + 2 /*seq*/;
 }
@@ -51,6 +55,7 @@ public sealed class ByteWriter
     public void U8(byte v)  { Ensure(1); _buf[_pos++] = v; }
     public void U16(ushort v) { Ensure(2); BinaryPrimitives.WriteUInt16LittleEndian(_buf.AsSpan(_pos), v); _pos += 2; }
     public void U32(uint v) { Ensure(4); BinaryPrimitives.WriteUInt32LittleEndian(_buf.AsSpan(_pos), v); _pos += 4; }
+    public void U64(ulong v){ Ensure(8); BinaryPrimitives.WriteUInt64LittleEndian(_buf.AsSpan(_pos), v); _pos += 8; }
     public void I32(int v)  { U32(unchecked((uint)v)); }
     public void F32(float v){ Ensure(4); BinaryPrimitives.WriteSingleLittleEndian(_buf.AsSpan(_pos), v); _pos += 4; }
     public void Str(string s)
@@ -77,6 +82,7 @@ public ref struct ByteReader
     public byte U8()  { Need(1); return _s[_pos++]; }
     public ushort U16(){ Need(2); var v = BinaryPrimitives.ReadUInt16LittleEndian(_s.Slice(_pos)); _pos += 2; return v; }
     public uint U32() { Need(4); var v = BinaryPrimitives.ReadUInt32LittleEndian(_s.Slice(_pos)); _pos += 4; return v; }
+    public ulong U64(){ Need(8); var v = BinaryPrimitives.ReadUInt64LittleEndian(_s.Slice(_pos)); _pos += 8; return v; }
     public int I32()  { return unchecked((int)U32()); }
     public float F32(){ Need(4); var v = BinaryPrimitives.ReadSingleLittleEndian(_s.Slice(_pos)); _pos += 4; return v; }
     public string Str()

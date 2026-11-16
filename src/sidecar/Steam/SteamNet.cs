@@ -20,6 +20,7 @@ public sealed class SteamManager : IDisposable
 
     public bool Initialized { get; private set; }
     public bool IsHost { get; private set; }
+    public CSteamID LocalSteamId { get; private set; } = CSteamID.Nil;
     public CSteamID Lobby { get; private set; } = CSteamID.Nil;
     public CSteamID Peer { get; private set; } = CSteamID.Nil;
     public bool LobbyReady { get; private set; }
@@ -34,6 +35,7 @@ public sealed class SteamManager : IDisposable
             return false;
         }
         Initialized = true;
+        LocalSteamId = SteamUser.GetSteamID();
         _cbP2P = Callback<P2PSessionRequest_t>.Create(r =>
         {
             // Accept any inbound session; lock the peer if we don't have one yet.

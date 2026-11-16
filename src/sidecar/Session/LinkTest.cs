@@ -146,7 +146,8 @@ public static class LinkTest
         {
             var w = new ByteWriter();
             w.U8(GameBridge.GState);
-            w.F32(x); w.F32(y); w.U16(1); w.U8(0); w.U8(1); w.U16(0); w.F32(0); w.U16(92);
+            // x, y, room, facing, move, sprite, image, xscale, yscale, hp
+            w.F32(x); w.F32(y); w.U16(1); w.U8(0); w.U8(1); w.U16(0); w.F32(0); w.F32(2); w.F32(2); w.U16(92);
             var b = w.ToArray(); _udp.Send(b, b.Length, _sidecar);
         }
 

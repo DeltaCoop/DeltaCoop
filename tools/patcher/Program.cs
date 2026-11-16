@@ -40,6 +40,14 @@ static int Run(string[] args)
     if (args.Length > 0 && args[0] == "inspect")
         return Patch.Inspect(GetArg(args, "--in", ""), GetArg(args, "--room", "ROOM_INITIALIZE"));
 
+    if (args.Length > 0 && args[0] == "decompile")
+    {
+        string code = GetArg(args, "--code", "");
+        string[] extra = code == "" ? Array.Empty<string>() : code.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string outDir = GetArg(args, "--out", "");
+        return Patch.Decompile(GetArg(args, "--in", ""), GetArg(args, "--obj", "obj_mainchara"), extra, outDir == "" ? null : outDir);
+    }
+
     string inPath  = GetArg(args, "--in", "");
     string outPath = GetArg(args, "--out", "");
     string gmlRoot = GetArg(args, "--gml", "");

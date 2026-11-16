@@ -30,6 +30,8 @@ case MP_S_UPSERT:
     var rmove   = buffer_read(buf, buffer_u8);
     var rsprite = buffer_read(buf, buffer_u16);
     var rimage  = buffer_read(buf, buffer_f32);
+    var rxscale = buffer_read(buf, buffer_f32);
+    var ryscale = buffer_read(buf, buffer_f32);
     var rhp     = buffer_read(buf, buffer_u16);
 
     // Only show remotes that are in the SAME room as us (PoC = one shared room).
@@ -43,6 +45,7 @@ case MP_S_UPSERT:
         inst.net_x = rx;  inst.net_y = ry;
         inst.target_facing = rface; inst.target_move = rmove;
         inst.net_sprite = rsprite;  inst.net_image = rimage;
+        inst.net_xscale = rxscale;  inst.net_yscale = ryscale;
         inst.net_hp = rhp;          inst.online = true;
         inst.last_update = current_time;
     } else {

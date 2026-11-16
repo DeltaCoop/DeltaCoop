@@ -4,6 +4,9 @@
 
 if (!global.mp_enabled) exit;
 
+// --- F3 toggles the diagnostics HUD (hidden by default). ---
+if (keyboard_check_pressed(vk_f3)) global.mp_hud_visible = !global.mp_hud_visible;
+
 // --- PoC debug warp into an overworld room (see Create) ---
 if (keyboard_check_pressed(ord("M"))) {
     var _rid = asset_get_index(mp_warp_room);
@@ -39,7 +42,14 @@ if (variable_global_exists("hp")) {
     else if (is_real(global.hp)) hp = global.hp;
 }
 
-// LOCAL_STATE: f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, u16 hp
+// obj_mainchara scales its sprite (image_xscale/yscale = 2 in the dark world,
+// 1 in the light world — confirmed by decompiling its Create event), so we send
+// the live scale and the remote applies it to draw at the correct size.
+var xscale = 1; var yscale = 1;
+if (is_real(p.image_xscale)) xscale = p.image_xscale;
+if (is_real(p.image_yscale)) yscale = p.image_yscale;
+
+// LOCAL_STATE: f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
 buffer_seek(mp_sendbuf, buffer_seek_start, 0);
 buffer_write(mp_sendbuf, buffer_u8,  MP_G_STATE);
 buffer_write(mp_sendbuf, buffer_f32, p.x);
@@ -49,5 +59,7 @@ buffer_write(mp_sendbuf, buffer_u8,  facing);
 buffer_write(mp_sendbuf, buffer_u8,  movestate);
 buffer_write(mp_sendbuf, buffer_u16, p.sprite_index);
 buffer_write(mp_sendbuf, buffer_f32, p.image_index);
+buffer_write(mp_sendbuf, buffer_f32, xscale);
+buffer_write(mp_sendbuf, buffer_f32, yscale);
 buffer_write(mp_sendbuf, buffer_u16, hp);
 network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));

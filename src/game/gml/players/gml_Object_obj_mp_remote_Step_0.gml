@@ -4,7 +4,15 @@
 
 x += (net_x - x) * smooth;
 y += (net_y - y) * smooth;
-depth = -y;
+
+// Depth exactly as DELTARUNE's scr_depth() computes it for obj_mainchara:
+//   depth = 100000 - (y*10 + sprite_height*10)
+// sprite_height is the sprite's native height scaled by image_yscale, so we
+// reproduce it from the networked sprite + scale. This makes remotes occlude
+// with scenery the same way the local player does (instead of drawing on top).
+var sh = 40;
+if (net_sprite != -1 && sprite_exists(net_sprite)) sh = sprite_get_height(net_sprite) * net_yscale;
+depth = 100000 - ((y * 10) + (sh * 10));
 
 // Advance animation locally when the remote is moving (keeps legs walking even
 // between upserts). image_index sync is approximate by design.

@@ -19,6 +19,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
       selftest [perfect|lan|goodwan|poorwan|all] [--long]
                                run offline sync self-test (default: all, 12s each)
       linktest                 real-UDP end-to-end test: 2 sidecars + 2 fake games
+      idemtest                 handshake test: repeated HELLO -> one player id
       host --peer-port <p> --game-port <g>
                                host: UDP peer link on <p>, game bridge on 127.0.0.1:<g>
       join --host <addr> --peer-port <p> --game-port <g>
@@ -36,6 +37,7 @@ switch (args[0])
 {
     case "selftest":  return RunSelfTest(args);
     case "linktest":  return LinkTest.Run();
+    case "idemtest":  return RunIdemTest();
     case "host":      return RunRuntime(Role.Host, args);
     case "join":      return RunRuntime(Role.Client, args);
     case "steamhost": return RunSteam(Role.Host, args);
@@ -43,6 +45,37 @@ switch (args[0])
     default:
         Console.Error.WriteLine($"unknown command '{args[0]}' (try --help)");
         return 2;
+}
+
+// Regression guard for the two-machine bug: repeated HELLOs from the SAME client
+// (the Steam client resends until WELCOME arrives) must all map to ONE player id,
+// not 2,3,4,... Drives a host+client session over the in-memory transport.
+static int RunIdemTest()
+{
+    double t = 0; Func<double> now = () => t;
+    var (ha, cb) = InMemoryTransport.CreatePair(now, LinkProfile.Perfect);
+    var cfg = new SessionConfig();
+    var host = new NetSession(Role.Host, ha, cfg, now, 0);
+    var client = new NetSession(Role.Client, cb, cfg, now, 0xDEADBEEFUL); // fixed stable token
+    int welcomeCount = 0;
+    host.OnLog = m => { if (m.Contains("accepted client")) welcomeCount++; };
+
+    for (int i = 0; i < 10; i++)   // client re-HELLOs 10 times
+    {
+        client.Start();
+        t += 0.01; host.Update();     // host drains HELLO, may WELCOME
+        t += 0.01; client.Update();   // client drains WELCOME
+    }
+
+    string ids = string.Join(",", host.Remotes.Keys);
+    bool pass = host.Remotes.Count == 1 && host.Remotes.ContainsKey(2) && client.LocalId == 2 && welcomeCount == 1;
+    Console.WriteLine("=== DeltaCoop idempotent-HELLO test ===");
+    Console.WriteLine($"  10 HELLOs from one client token");
+    Console.WriteLine($"  host remotes     : {host.Remotes.Count}  ids=[{ids}]   (expect 1, [2])");
+    Console.WriteLine($"  new-accepts      : {welcomeCount}                 (expect 1)");
+    Console.WriteLine($"  client local id  : {client.LocalId}                 (expect 2)");
+    Console.WriteLine(pass ? "IDEMPOTENT HELLO: PASS" : "IDEMPOTENT HELLO: FAIL");
+    return pass ? 0 : 1;
 }
 
 static int RunSelfTest(string[] args)
@@ -118,7 +151,7 @@ static int RunRuntime(Role role, string[] args)
 
     const double upsertHz = 60.0;           // game-bound update cadence
     double lastUpsert = 0;
-    bool gameSeen = false, stateSeen = false;
+    bool gameSeen = false; int stateLogged = 0;
     while (true)
     {
         double t = now();
@@ -127,7 +160,13 @@ static int RunRuntime(Role role, string[] args)
         if (gotState && bridge.HasLocal)
         {
             session.SubmitLocalState(bridge.LatestLocal);
-            if (!stateSeen) { stateSeen = true; var s = bridge.LatestLocal; log.Info($">>> GAME STATE recv: pos=({s.X:F0},{s.Y:F0}) room={s.RoomId} — runtime network_* WORKS"); }
+            if (stateLogged < 5)
+            {
+                stateLogged++; var s = bridge.LatestLocal;
+                log.Info($">>> GAME STATE recv #{stateLogged}: pos=({s.X:F0},{s.Y:F0}) room={s.RoomId}"
+                    + (stateLogged == 1 ? " — runtime network_* WORKS" : "")
+                    + (stateLogged == 5 ? " (positions should be changing as you move)" : ""));
+            }
         }
         session.Update();
 
@@ -171,11 +210,15 @@ static int RunSteam(Role role, string[] args)
     ITransport transport = new SteamP2PTransport(mgr);
     using var bridge = new GameBridge(gamePort);
     var cfg = new SessionConfig();
-    var session = new NetSession(role, transport, cfg, now);
+    // Client: use our SteamID as the stable join token so repeated HELLOs (resent
+    // until WELCOME arrives) are idempotent and get the SAME player id, not 2,3,4...
+    ulong token = role == Role.Client ? mgr.LocalSteamId.m_SteamID : 0;
+    var session = new NetSession(role, transport, cfg, now, token);
     session.OnLog = m => log.Info(m);
+    session.OnPeerJoined = id => log.Info($"peer {id} joined");
     session.OnPeerLeft = (id, reason) => { log.Warn($"peer {id} left: {reason}"); bridge.SendRemove(id); };
 
-    bool started = false, welcomed = false;
+    bool started = false, welcomed = false, gameSeen = false; int stateLogged = 0;
     double lastUpsert = 0, lastHello = 0;
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; session.SendBye(DisconnectReason.UserQuit); Environment.Exit(0); };
     log.Info("running steam mode. Ctrl+C to quit.");
@@ -192,7 +235,19 @@ static int RunSteam(Role role, string[] args)
         if (started && role == Role.Client && !session.Connected && t - lastHello > 0.5)
         { session.Start(); lastHello = t; }   // re-HELLO until welcomed
 
-        if (bridge.Pump() && bridge.HasLocal) session.SubmitLocalState(bridge.LatestLocal);
+        bool gotState = bridge.Pump();
+        if (!gameSeen && bridge.GameConnected) { gameSeen = true; log.Info(">>> GAME CONNECTED (first packet from DELTARUNE instance received)"); }
+        if (gotState && bridge.HasLocal)
+        {
+            session.SubmitLocalState(bridge.LatestLocal);
+            if (stateLogged < 5)
+            {
+                stateLogged++; var s = bridge.LatestLocal;
+                log.Info($">>> GAME STATE recv #{stateLogged}: pos=({s.X:F0},{s.Y:F0}) room={s.RoomId}"
+                    + (stateLogged == 1 ? " — runtime network_* WORKS" : "")
+                    + (stateLogged == 5 ? " (positions should be changing as you move)" : ""));
+            }
+        }
         session.Update();
 
         if (!welcomed && bridge.GameConnected && (role == Role.Host || session.Connected))

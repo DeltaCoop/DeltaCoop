@@ -5,6 +5,46 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-16 — Phase 1: remote-player visual fixes (confirmed by decompilation)
+- Added a read-only `decompile` mode to `tools/patcher` (Underanalyzer) and used it to
+  confirm each fix against the real game before changing anything:
+  - `obj_mainchara` Create sets `image_xscale/yscale = 2` **only in the dark world**
+    (`darkmode == global.darkzone`), default `1` otherwise, and draws via
+    `draw_sprite_ext(..., image_xscale, image_yscale, ...)`.
+  - `scr_depth()` = `depth = 100000 - ((y*10) + (sprite_height*10))`.
+- **Size:** `PlayerState` now carries `image_xscale/image_yscale` (protocol **v3**,
+  32-byte state); the game sends the live scale and `obj_mp_remote` draws at it, so
+  the remote is the correct size in both worlds (was half-size in the dark world).
+- **Depth:** `obj_mp_remote` now uses DELTARUNE's exact `scr_depth` formula (scaled
+  sprite height) instead of `depth = -y`, so remotes occlude with scenery like the
+  local player instead of drawing on top of everything.
+- **HUD:** hidden by default, toggled with **F3**; drawn relative to the current GUI
+  dimensions (scaled by `gui_height/480`) so it no longer depends on the GUI scale;
+  the `P<id>` nametag is offset by the scaled sprite height so it clears the sprite.
+- Runtime-verified on one patched instance: boots with no error, Create/Step/Async/
+  Draw-GUI all run, `GAME STATE recv #1..#5` confirms the new 32-byte state path.
+  NOT yet verified by running: the actual on-screen size/depth/nametag/F3/HUD-scale
+  and two-machine play (needs a second player + the dark world).
+- Friend package rebuilt & re-scanned (399 entries, no game files).
+
+### 2026-11-16 — Phase 1: handshake idempotency + friend-package robustness
+- **Fixed the first two-machine-test bug:** the host assigned a *new* player id to
+  every re-sent HELLO (the Steam client resends until WELCOME arrives), handing out
+  ids 2,3,…,14. HELLO now carries a stable **u64 client token** (the client's SteamID
+  over Steam); the host maps token→id so repeat HELLOs get the **same** id and a
+  re-WELCOME, never a new one. Protocol bumped to **v2**. New `idemtest` command
+  proves it (10 HELLOs → 1 id); `selftest`/`linktest` still pass.
+- Sidecar now logs the **first 5 `GAME STATE recv #n: pos=(x,y)` lines** in both UDP
+  and Steam modes (movement is visible as the positions change). Steam mode also now
+  logs `GAME CONNECTED` and `peer joined`.
+- `DeltaCoop-Start.ps1`: before each run it **stops leftover `DeltaCoopSidecar.exe`
+  and the work-folder game copy** (never the friend's normally-launched DELTARUNE),
+  gives a clear error if `work\` is locked, and writes **timestamped** sidecar logs
+  (`work\logs\sidecar_<role>_<stamp>.{out,err}.log`) so runs no longer overwrite each
+  other.
+- Friend package rebuilt (`builds/friend/DeltaCoop-Friend.zip`); re-verified the zip
+  contains **no game files** (399 entries).
+
 ### 2026-11-16 — Phase 1: PoC achieved + Steam transport implemented
 - **Two-instance PoC achieved (loopback):** two patched DELTARUNE processes + a
   host/client sidecar each, both warped into `room_krisroom`, each rendering the

@@ -50,6 +50,12 @@ public sealed class NetSession
     private double _lastStateSend, _lastPing;
     private byte _nextAssignId = 2;            // host assigns 2, then 3
 
+    // Stable identity of THIS node, sent in HELLO (client) so the host can make the
+    // join idempotent. For Steam this is the SteamID; otherwise a random per-process
+    // value. Host side: maps a client token -> the id it was first assigned.
+    private readonly ulong _localToken;
+    private readonly Dictionary<ulong, byte> _idByToken = new();
+
     // Diagnostics counters
     public int PacketsSent { get; private set; }
     public int PacketsReceived { get; private set; }
@@ -59,9 +65,11 @@ public sealed class NetSession
     public Action<byte>? OnPeerJoined;
     public Action<byte, DisconnectReason>? OnPeerLeft;
 
-    public NetSession(Role role, ITransport transport, SessionConfig cfg, Func<double> nowSeconds)
+    public NetSession(Role role, ITransport transport, SessionConfig cfg, Func<double> nowSeconds, ulong localToken = 0)
     {
         Role = role; _transport = transport; _cfg = cfg; _now = nowSeconds;
+        // A non-zero stable token identifies the client across retries. 0 => generate one.
+        _localToken = localToken != 0 ? localToken : unchecked((ulong)Random.Shared.NextInt64() | 1UL);
         LocalId = role == Role.Host ? (byte)1 : (byte)0; // client id assigned on Welcome
         if (role == Role.Host) { LocalId = 1; Connected = true; }
     }
@@ -73,7 +81,7 @@ public sealed class NetSession
     {
         if (Role == Role.Client)
         {
-            Send(MsgType.Hello, w => { w.U16(Wire.ProtocolVersion); w.Str("player"); });
+            Send(MsgType.Hello, w => { w.U16(Wire.ProtocolVersion); w.U64(_localToken); w.Str("player"); });
             Log("client: sent HELLO");
         }
         else Log("host: listening for client HELLO");
@@ -155,14 +163,28 @@ public sealed class NetSession
             case MsgType.Hello:
             {
                 if (Role != Role.Host) return;
-                _ = r.U16(); // protocol (already checked)
-                _ = r.Str(); // name (unused in PoC)
-                if (_remotes.Count + 1 >= _cfg.MaxPlayers && !_remotes.ContainsKey(h.SenderId))
-                { Send(MsgType.Reject, w => w.U8((byte)DisconnectReason.SessionFull)); return; }
+                _ = r.U16();              // protocol (already checked against header)
+                ulong token = r.U64();    // stable client identity
+                _ = r.Str();              // name (unused in PoC)
+
+                // Idempotent: a repeat HELLO from the same client gets the SAME id.
+                if (_idByToken.TryGetValue(token, out byte existing))
+                {
+                    RegisterRemote(existing, now);   // refresh liveness (no new id)
+                    Send(MsgType.Welcome, w => { w.U8(existing); w.U32((uint)Math.Round(now * 1000)); });
+                    Log($"host: repeat HELLO (token {token:X}) -> re-WELCOME existing player {existing}");
+                    break;
+                }
+
+                // New client. Capacity is counted by DISTINCT assigned clients (+1 host).
+                if (_idByToken.Count + 2 > _cfg.MaxPlayers)
+                { Send(MsgType.Reject, w => w.U8((byte)DisconnectReason.SessionFull)); Log($"host: rejected token {token:X} (session full)"); return; }
+
                 byte assigned = _nextAssignId++;
+                _idByToken[token] = assigned;
                 RegisterRemote(assigned, now);
                 Send(MsgType.Welcome, w => { w.U8(assigned); w.U32((uint)Math.Round(now * 1000)); });
-                Log($"host: accepted client as player {assigned}");
+                Log($"host: accepted client (token {token:X}) as player {assigned}");
                 break;
             }
             case MsgType.Welcome:

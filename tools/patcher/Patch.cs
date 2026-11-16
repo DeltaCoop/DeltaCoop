@@ -91,6 +91,50 @@ public static class Patch
         return Verify(outPath);
     }
 
+    /// <summary>
+    /// Decompile every event code entry of a game object to GML (and optionally named
+    /// scripts). Read-only — used to confirm how the real game sets things before we
+    /// mirror them in the mod. Prints to stdout; also writes <outDir>/&lt;name&gt;.gml if given.
+    /// </summary>
+    public static int Decompile(string inPath, string objName, string[] extraCode, string? outDir)
+    {
+        if (!File.Exists(inPath)) throw new FileNotFoundException("input not found", inPath);
+        UndertaleData data;
+        using (var fs = new FileStream(inPath, FileMode.Open, FileAccess.Read))
+            data = UndertaleIO.Read(fs);
+
+        var glob = new UndertaleModLib.Decompiler.GlobalDecompileContext(data);
+        var settings = data.ToolInfo.DecompilerSettings;
+
+        var names = new List<string>();
+        var obj = data.GameObjects.ByName(objName);
+        if (obj is not null)
+        {
+            foreach (var evList in obj.Events)
+                foreach (var ev in evList)
+                    foreach (var act in ev.Actions)
+                        if (act.CodeId?.Name?.Content is string n) names.Add(n);
+        }
+        else Console.Error.WriteLine($"[decompile] object '{objName}' not found; only extra code (if any)");
+        foreach (var e in extraCode) names.Add(e);
+
+        if (names.Count == 0) { Console.Error.WriteLine("[decompile] nothing to decompile"); return 2; }
+        if (outDir is not null) Directory.CreateDirectory(outDir);
+
+        foreach (var name in names)
+        {
+            var code = data.Code.ByName(name);
+            if (code is null) { Console.WriteLine($"// MISSING {name}"); continue; }
+            string gml;
+            try { gml = new Underanalyzer.Decompiler.DecompileContext(glob, code, settings).DecompileToString(); }
+            catch (Exception ex) { gml = "// DECOMPILE FAILED: " + ex.Message; }
+            Console.WriteLine($"\n// ======== {name} ({code.Length} bytes) ========");
+            Console.WriteLine(gml);
+            if (outDir is not null) File.WriteAllText(Path.Combine(outDir, name + ".gml"), gml);
+        }
+        return 0;
+    }
+
     public static int Inspect(string inPath, string roomName)
     {
         if (!File.Exists(inPath)) throw new FileNotFoundException("input not found", inPath);

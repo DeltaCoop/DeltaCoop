@@ -11,6 +11,7 @@
 // --- config (sidecar game-link port). Defaults match sidecar host/join. ---
 global.mp_enabled   = true;
 global.mp_local_id  = 0;                 // assigned by sidecar WELCOME
+global.mp_hud_visible = false;           // diagnostics HUD hidden by default; F3 toggles
 global.mp_game_port = 27060;             // default (host). Per-instance override below.
 
 // Port resolution order (per-instance, so two instances on one PC differ):

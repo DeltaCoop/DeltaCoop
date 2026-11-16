@@ -14,10 +14,10 @@ namespace DeltaCoop.Sidecar.GameLink;
 /// LOCAL protocol (distinct from the peer Wire protocol), little-endian:
 ///   game -> sidecar:
 ///     0x01 HELLO   : u8 localProtoVer
-///     0x02 STATE   : f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, u16 hp
+///     0x02 STATE   : f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
 ///   sidecar -> game:
 ///     0x81 WELCOME : u8 localPlayerId
-///     0x82 UPSERT  : u8 pid, u8 online, f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, u16 hp
+///     0x82 UPSERT  : u8 pid, u8 online, f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
 ///     0x83 REMOVE  : u8 pid
 /// NOTE: runtime path — exercised with the patched game, NOT in the offline self-test.
 /// </summary>
@@ -68,7 +68,7 @@ public sealed class GameBridge : IDisposable
                             LatestLocal = new PlayerState
                             {
                                 X = r.F32(), Y = r.F32(), RoomId = r.U16(), Facing = r.U8(), MoveState = r.U8(),
-                                SpriteIndex = r.U16(), ImageIndex = r.F32(), Hp = r.U16()
+                                SpriteIndex = r.U16(), ImageIndex = r.F32(), XScale = r.F32(), YScale = r.F32(), Hp = r.U16()
                             };
                             HasLocal = true; gotState = true;
                         }
@@ -87,7 +87,7 @@ public sealed class GameBridge : IDisposable
     {
         w.U8(SUpsert); w.U8(pid); w.U8(online ? (byte)1 : (byte)0);
         w.F32(s.X); w.F32(s.Y); w.U16(s.RoomId); w.U8(s.Facing); w.U8(s.MoveState);
-        w.U16(s.SpriteIndex); w.F32(s.ImageIndex); w.U16(s.Hp);
+        w.U16(s.SpriteIndex); w.F32(s.ImageIndex); w.F32(s.XScale); w.F32(s.YScale); w.U16(s.Hp);
     });
 
     public void SendRemove(byte pid) => SendToGame(w => { w.U8(SRemove); w.U8(pid); });
