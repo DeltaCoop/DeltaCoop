@@ -1,0 +1,159 @@
+"""Two-instance integration test: real DELTARUNE processes + real sidecars on one PC.
+
+Each instance is a patched COPY of a chapter with its own dev save area
+(%LOCALAPPDATA%\\DELTARUNE_coopA / _coopB), so the player's real saves are never
+read or written. The sidecars use the UDP backend on loopback (no Steam needed).
+The games are driven by DELTACOOP_TEST scripts (see scr_mp_test) and dump their state
+to deltacoop_<port>.log, which this runner checks.
+
+    python tools/coop_test.py [scenario] [--keep] [--chapter N]
+"""
+import os, re, shutil, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEV = os.path.join(ROOT, "builds", "dev")
+PATCHER = os.path.join(ROOT, "tools", "patcher", "bin", "Release", "net10.0", "DeltaCoopPatcher.exe")
+SIDECAR = os.path.join(ROOT, "src", "sidecar", "bin", "Release", "net10.0", "DeltaCoopSidecar.exe")
+UMT = os.path.join(ROOT, "UndertaleModTool")
+LOCAL = os.environ["LOCALAPPDATA"]
+
+
+def find_deltarune():
+    import winreg
+    roots = []
+    for hive, key in ((winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam"), (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam")):
+        try:
+            with winreg.OpenKey(hive, key) as k:
+                for name in ("SteamPath", "InstallPath"):
+                    try: roots.append(winreg.QueryValueEx(k, name)[0])
+                    except OSError: pass
+        except OSError: pass
+    libs = list(roots)
+    for r in roots:
+        vdf = os.path.join(r, "steamapps", "libraryfolders.vdf")
+        if os.path.exists(vdf):
+            libs += [m.replace("\\\\", "\\") for m in re.findall(r'"path"\s*"([^"]+)"', open(vdf, encoding="utf-8", errors="ignore").read())]
+    for lib in libs:
+        d = os.path.join(lib, "steamapps", "common", "DELTARUNE")
+        if os.path.exists(os.path.join(d, "DELTARUNE.exe")): return d
+    raise SystemExit("DELTARUNE install not found")
+
+
+def stage(tag, chapter, dr):
+    """Patched copy of one chapter in builds/dev/<tag> with its own save area."""
+    d = os.path.join(DEV, tag)
+    src = os.path.join(dr, f"chapter{chapter}_windows")
+    if not os.path.exists(os.path.join(d, "DELTARUNE.exe")):
+        shutil.copytree(src, d, dirs_exist_ok=True)
+        shutil.copy2(os.path.join(dr, "DELTARUNE.exe"), d)
+        open(os.path.join(d, "steam_appid.txt"), "w").write("1671210")
+    r = subprocess.run([PATCHER, "--in", os.path.join(src, "data.win"), "--out", os.path.join(d, "data.win"),
+                        "--mod", os.path.join(ROOT, "src", "game"), "--target", f"chapter{chapter}",
+                        "--savedir", f"DELTARUNE_coop{tag}", "--umt", UMT], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit("patch failed")
+    return d
+
+
+SCENARIOS = {
+    # host walks/changes state, guest joins (taken character refused), world snapshot,
+    # shared state both ways, plot rule, claim, room follow both ways, equipment permission data.
+    "core": dict(
+        seconds=75,
+        A="until:linked;warp:room_krisroom;wait:30;set:plot:50;set:gold:100;host;until:members:2;pick:1;until:allready;start;"
+          "until:active;wait:150;dump:H1;walk:r:12;set:gold:777;flag:500:5;wait:120;dump:H2;"
+          "dark:1;party:1:2:3;warp:room_field_start;wait:240;dump:H3;claim:chest1;event:test:hello-from-host;"
+          "until:room:room_field1;wait:90;dump:H4;wait:600",
+        B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:1;wait:45;dump:G0;pick:2;until:char:2:2;ready;"
+          "until:world;until:room:room_krisroom;wait:150;dump:G1;until:room:room_field_start;wait:90;dump:G2;"
+          "set:gold:1234;item:0:9;set:plot:1;claim:chest1;walk:d:8;wait:100;dump:G3;warp:room_field1;wait:120;dump:G4;wait:600",
+    ),
+}
+
+
+def dumps(path):
+    out = {}
+    if not os.path.exists(path): return out, ""
+    text = open(path, encoding="utf-8", errors="ignore").read()
+    for line in text.splitlines():
+        m = re.search(r"DUMP (\S+) (.*)", line)
+        if m: out[m.group(1)] = m.group(2)
+    return out, text
+
+
+def field(d, name):
+    m = re.search(r"(?:^| )" + re.escape(name) + r"=(\S+)", d or "")
+    return m.group(1) if m else None
+
+
+def main():
+    scen = next((a for a in sys.argv[1:] if not a.startswith("--")), "core")
+    chapter = int(sys.argv[sys.argv.index("--chapter") + 1]) if "--chapter" in sys.argv else 1
+    sc = SCENARIOS[scen]
+    dr = find_deltarune()
+    subprocess.run(["taskkill", "/F", "/IM", "DeltaCoopSidecar.exe"], capture_output=True)
+    inst = []
+    for tag, gport, pport in (("A", 27060, 27050), ("B", 27061, 27051)):
+        d = stage(tag, chapter, dr)
+        save = os.path.join(LOCAL, f"DELTARUNE_coop{tag}")
+        os.makedirs(save, exist_ok=True)
+        log = os.path.join(save, f"deltacoop_{gport}.log")
+        if os.path.exists(log): os.remove(log)
+        slog = open(os.path.join(DEV, f"sidecar_{tag}.log"), "w")
+        side = subprocess.Popen([SIDECAR, "run", "--backend", "udp", "--peer-port", str(pport), "--game-port", str(gport),
+                                 "--name", "Host" if tag == "A" else "Guest"], stdout=slog, stderr=subprocess.STDOUT,
+                                cwd=os.path.dirname(SIDECAR))
+        inst.append(dict(tag=tag, dir=d, log=log, side=side, gport=gport))
+    time.sleep(1.0)
+    for i in inst:
+        env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]], DELTACOOP_DEBUG="1")
+        i["game"] = subprocess.Popen([os.path.join(i["dir"], "DELTARUNE.exe")], cwd=i["dir"], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.5)
+    print(f"running scenario '{scen}' for {sc['seconds']}s ...")
+    time.sleep(sc["seconds"])
+    crashed = [i["tag"] for i in inst if i["game"].poll() is not None]
+    for i in inst:
+        for p in (i["game"], i["side"]):
+            try: p.kill()
+            except OSError: pass
+    time.sleep(0.5)
+
+    A, ta = dumps(inst[0]["log"]); B, tb = dumps(inst[1]["log"])
+    print("\n--- host dumps ---");  [print(k, "|", v) for k, v in A.items() if k != "tick"]
+    print("--- guest dumps ---"); [print(k, "|", v) for k, v in B.items() if k != "tick"]
+
+    checks = []
+    def ck(name, ok): checks.append((name, bool(ok)))
+    ck("both games still running at the end", not crashed)
+    if scen == "core":
+        ck("guest could not take the host's character (Kris)", "P2:0" in (B.get("G0") or ""))
+        ck("guest owns Susie, host owns Kris", "P1:1" in (B.get("G1") or "") and "P2:2r" in (B.get("G1") or ""))
+        ck("guest received the host world (plot 50) in memory", field(B.get("G1"), "plot") == "50")
+        ck("guest was pulled into the host's room", field(B.get("G1"), "room") == "room_krisroom")
+        ck("guest's player object wears Susie's sprites", "susie" in (field(B.get("G1"), "spr") or ""))
+        ck("host sees the guest as Susie", "susie" in (re.search(r"remote\[P2\]=\S+ spr=(\S+)", A.get("H2") or "") or [None, ""])[1])
+        ck("guest sees the host as Kris", "kris" in (re.search(r"remote\[P1\]=\S+ spr=(\S+)", B.get("G1") or "") or [None, ""])[1])
+        ck("host change reached the guest (gold 777, flag 5)", field(B.get("G2"), "gold") == "777" and field(B.get("G2"), "flag500") == "5")
+        ck("party roster synced (1,2,3)", field(B.get("G2"), "party") == "1,2,3")
+        ck("guest followed the host into the Dark World room", field(B.get("G2"), "room") == "room_field_start" and field(B.get("G2"), "dark") == "1")
+        ck("remote player has Dark World scale 2 on the guest", "scale=2" in (re.search(r"remote\[P1\]=.*?scale=\S+", B.get("G2") or "") or [""])[0])
+        ck("remote player has Dark World scale 2 on the host", "scale=2" in (re.search(r"remote\[P2\]=.*?scale=\S+", A.get("H3") or "") or [""])[0])
+        ck("guest change reached the host (gold 1234, item 9)", field(A.get("H4"), "gold") == "1234" and field(A.get("H4"), "item0") == "9")
+        ck("plot cannot be moved backwards by a guest", field(A.get("H4"), "plot") == "50" and field(B.get("G4"), "plot") == "50")
+        ck("host followed the guest's room change", field(A.get("H4"), "room") == "room_field1")
+        ck("owned follower (Susie) hidden, unowned (Ralsei) visible", field(A.get("H3"), "followers") == "1v/1h")
+        wa = re.findall(r"CLAIM result won=(\d) winner=P(\d)", ta); wb = re.findall(r"CLAIM result won=(\d) winner=P(\d)", tb)
+        ck("claim: exactly one winner, both agree", len(wa) == 1 and len(wb) == 1 and wa[0][1] == wb[0][1] and wa[0][0] != wb[0][0])
+        ck("custom mod event delivered", "EVENT test from P1: hello-from-host" in tb)
+    print()
+    for name, ok in checks: print(("PASS  " if ok else "FAIL  ") + name)
+    bad = sum(1 for _, ok in checks if not ok)
+    print(f"\n{len(checks) - bad}/{len(checks)} checks passed")
+    if bad or "--keep" in sys.argv:
+        print("logs:", inst[0]["log"], inst[1]["log"], os.path.join(DEV, "sidecar_A.log"))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

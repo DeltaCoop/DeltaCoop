@@ -35,14 +35,29 @@ public static class Patch
         dirs = dirs.Where(Directory.Exists).ToList();
         if (dirs.Count == 0) throw new Exception($"no mod sources for target '{target}' under {modRoot}");
 
-        var group = new CodeImportGroup(data) { AutoCreateAssets = true, MainThreadAction = a => a() };
-        var glob = new UndertaleModLib.Decompiler.GlobalDecompileContext(data);
-
         // 1) GML files (later dirs override earlier ones by name).
         var gml = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var d in dirs)
             foreach (var f in Directory.GetFiles(d, "gml_*.gml", SearchOption.AllDirectories))
                 gml[Path.GetFileNameWithoutExtension(f)] = File.ReadAllText(f);
+        // The compiler resolves calls against functions that already exist in the data
+        // file, so sibling functions of a new script are unknown while it compiles.
+        // Pass 1 therefore imports every global script as empty stubs (same names and
+        // parameters); pass 2 below replaces them with the real bodies.
+        var stubs = new CodeImportGroup(data) { AutoCreateAssets = true, MainThreadAction = a => a() };
+        int stubCount = 0;
+        foreach (var kv in gml.Where(k => k.Key.StartsWith("gml_GlobalScript_")))
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(kv.Value, @"^function\s+(\w+)\s*\(([^)]*)\)", System.Text.RegularExpressions.RegexOptions.Multiline))
+            { sb.AppendLine("function " + m.Groups[1].Value + "(" + m.Groups[2].Value + ")"); sb.AppendLine("{"); sb.AppendLine("}"); stubCount++; }
+            stubs.QueueReplace(kv.Key, sb.ToString());
+        }
+        if (stubCount > 0) { stubs.Import(); Console.WriteLine($"[patcher] declared {stubCount} functions"); }
+
+        // Created only now, so its function tables include the declarations above.
+        var group = new CodeImportGroup(data) { AutoCreateAssets = true, MainThreadAction = a => a() };
+        var glob = new UndertaleModLib.Decompiler.GlobalDecompileContext(data);
         foreach (var kv in gml) group.QueueReplace(kv.Key, kv.Value);
         Console.WriteLine($"[patcher] queued {gml.Count} code entries");
 

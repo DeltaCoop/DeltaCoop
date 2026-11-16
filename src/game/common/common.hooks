@@ -1,0 +1,36 @@
+;; DeltaCoop hooks into DELTARUNE's own code (all chapters unless limited).
+;; Syntax: docs/BUILD.md
+
+;; The persistent multiplayer controller is created with the game controller at boot.
+[append gml_Object_obj_gamecontroller_Create_0]
+if (!instance_exists(obj_mp_net))
+    instance_create_depth(0, 0, -99999, obj_mp_net);
+[end]
+
+;; Scripted input for automated tests, right after the game samples the keyboard.
+[append gml_Object_obj_time_Step_1]
+if (instance_exists(obj_mp_net))
+    mp_after_input();
+[end]
+
+;; Guests never write save files during a session (their own saves stay untouched;
+;; shared progress is saved by the host).
+[regex gml_GlobalScript_scr_saveprocess]
+(function scr_saveprocess\([^)]*\)\s*\{)
+[with]
+$1
+    if (mp_save_blocked())
+        return;
+[end]
+
+;; Shared equipment may only be changed by the host (or Kris, if the host allows it).
+[optional replace gml_Object_obj_darkcontroller_Step_0]
+global.menuno = global.menucoord[0] + 1;
+[with]
+global.menuno = global.menucoord[0] + 1;
+            if (global.menuno == 2 && !mp_can_equip())
+            {
+                global.menuno = 0;
+                mp_equip_denied();
+            }
+[end]

@@ -89,6 +89,7 @@ function mp_cleanup()
 /// A multiplayer game is running (lobby started and we have a player id).
 function mp_active()
 {
+    if (!variable_global_exists("mp_lobby")) return false;
     return global.mp_lobby.started && global.mp_local_id != 0;
 }
 

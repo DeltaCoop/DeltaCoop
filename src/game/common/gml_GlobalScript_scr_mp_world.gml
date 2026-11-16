@@ -39,7 +39,7 @@ function mp_world_init()
     global.mp_shadow      = [];
     global.mp_flag_cursor = 0;
     global.mp_scan_phase  = 0;
-    global.mp_out         = [];                            // pending changes: [id, i, j, value]
+    global.mp_out         = [];                            // pending changes: [tid, i, j, value]
     global.mp_world_ready = false;                         // client: snapshot applied
     global.mp_snapreq_timer = 0;
     global.mp_follow      = undefined;                     // pending room follow
@@ -71,19 +71,19 @@ function mp_copy1(a)
 function mp_world_reshadow()
 {
     var t = global.mp_track;
-    for (var id = 0; id < array_length(t); id++)
+    for (var tid = 0; tid < array_length(t); tid++)
     {
-        var e = t[id];
-        if (!variable_global_exists(e.name)) { global.mp_shadow[id] = undefined; continue; }
+        var e = t[tid];
+        if (!variable_global_exists(e.name)) { global.mp_shadow[tid] = undefined; continue; }
         var v = variable_global_get(e.name);
-        if (e.kind == 0) global.mp_shadow[id] = v;
-        else if (e.kind == 1) global.mp_shadow[id] = is_array(v) ? mp_copy1(v) : undefined;
+        if (e.kind == 0) global.mp_shadow[tid] = v;
+        else if (e.kind == 1) global.mp_shadow[tid] = is_array(v) ? mp_copy1(v) : undefined;
         else
         {
-            if (!is_array(v)) { global.mp_shadow[id] = undefined; continue; }
+            if (!is_array(v)) { global.mp_shadow[tid] = undefined; continue; }
             var o = array_create(array_length(v), 0);
             for (var i = 0; i < array_length(v); i++) o[i] = is_array(v[i]) ? mp_copy1(v[i]) : [];
-            global.mp_shadow[id] = o;
+            global.mp_shadow[tid] = o;
         }
     }
     global.mp_out = [];
@@ -103,19 +103,19 @@ function mp_world_session_start()
 
 // ---------------------------------------------------------------- change detection
 
-function mp_world_scan_entry(id, lo, hi)
+function mp_world_scan_entry(tid, lo, hi)
 {
-    var e = global.mp_track[id];
+    var e = global.mp_track[tid];
     if (!variable_global_exists(e.name)) exit;
     var v = variable_global_get(e.name);
-    var sh = global.mp_shadow[id];
+    var sh = global.mp_shadow[tid];
     if (e.kind == 0)
     {
-        if (mp_neq(v, sh)) { global.mp_shadow[id] = v; array_push(global.mp_out, [id, 0, 0, v]); }
+        if (mp_neq(v, sh)) { global.mp_shadow[tid] = v; array_push(global.mp_out, [tid, 0, 0, v]); }
         exit;
     }
     if (!is_array(v)) exit;
-    if (!is_array(sh)) { sh = []; global.mp_shadow[id] = sh; }
+    if (!is_array(sh)) { sh = []; global.mp_shadow[tid] = sh; }
     if (e.kind == 1)
     {
         var n = min(array_length(v), hi);
@@ -125,10 +125,10 @@ function mp_world_scan_entry(id, lo, hi)
             if (i >= array_length(sh) || mp_neq(cur, sh[i]))
             {
                 array_set(sh, i, cur);
-                array_push(global.mp_out, [id, i, 0, cur]);
+                array_push(global.mp_out, [tid, i, 0, cur]);
             }
         }
-        global.mp_shadow[id] = sh;
+        global.mp_shadow[tid] = sh;
         exit;
     }
     for (var i = 0; i < array_length(v); i++)
@@ -143,12 +143,12 @@ function mp_world_scan_entry(id, lo, hi)
             if (j >= array_length(srow) || mp_neq(cur, srow[j]))
             {
                 array_set(srow, j, cur);
-                array_push(global.mp_out, [id, i, j, cur]);
+                array_push(global.mp_out, [tid, i, j, cur]);
             }
         }
         array_set(sh, i, srow);
     }
-    global.mp_shadow[id] = sh;
+    global.mp_shadow[tid] = sh;
 }
 
 function mp_world_scan()
@@ -157,7 +157,7 @@ function mp_world_scan()
     // Small state: every other frame. Flags (thousands): 1500 per frame, full pass ~0.25 s.
     global.mp_scan_phase = (global.mp_scan_phase + 1) mod 2;
     if (global.mp_scan_phase == 0)
-        for (var id = 0; id < n - 1; id++) mp_world_scan_entry(id, 0, 100000);
+        for (var tid = 0; tid < n - 1; tid++) mp_world_scan_entry(tid, 0, 100000);
     var lo = global.mp_flag_cursor;
     mp_world_scan_entry(global.mp_flag_id, lo, lo + 1500);
     global.mp_flag_cursor = lo + 1500;
@@ -207,14 +207,14 @@ function mp_world_flush()
 }
 
 /// Write one tracked value into the game's globals (and optionally the shadow).
-function mp_world_apply(id, i, j, val, to_shadow)
+function mp_world_apply(tid, i, j, val, to_shadow)
 {
-    var e = global.mp_track[id];
+    var e = global.mp_track[tid];
     if (!variable_global_exists(e.name)) exit;
     if (e.kind == 0)
     {
         variable_global_set(e.name, val);
-        if (to_shadow) global.mp_shadow[id] = val;
+        if (to_shadow) global.mp_shadow[tid] = val;
     }
     else if (e.kind == 1)
     {
@@ -224,10 +224,10 @@ function mp_world_apply(id, i, j, val, to_shadow)
         variable_global_set(e.name, a);
         if (to_shadow)
         {
-            if (!is_array(global.mp_shadow[id])) global.mp_shadow[id] = [];
-            var sh = global.mp_shadow[id];
+            if (!is_array(global.mp_shadow[tid])) global.mp_shadow[tid] = [];
+            var sh = global.mp_shadow[tid];
             array_set(sh, i, val);
-            global.mp_shadow[id] = sh;
+            global.mp_shadow[tid] = sh;
         }
     }
     else
@@ -240,21 +240,21 @@ function mp_world_apply(id, i, j, val, to_shadow)
         variable_global_set(e.name, a);
         if (to_shadow)
         {
-            if (!is_array(global.mp_shadow[id])) global.mp_shadow[id] = [];
-            var sh = global.mp_shadow[id];
+            if (!is_array(global.mp_shadow[tid])) global.mp_shadow[tid] = [];
+            var sh = global.mp_shadow[tid];
             if (i >= array_length(sh) || !is_array(sh[i])) array_set(sh, i, []);
             var srow = sh[i];
             array_set(srow, j, val);
             array_set(sh, i, srow);
-            global.mp_shadow[id] = sh;
+            global.mp_shadow[tid] = sh;
         }
     }
-    if (id == global.mp_char_id) mp_world_party_changed();
+    if (tid == global.mp_char_id) mp_world_party_changed();
 }
 
-function mp_world_current(id, i, j)
+function mp_world_current(tid, i, j)
 {
-    var e = global.mp_track[id];
+    var e = global.mp_track[tid];
     if (!variable_global_exists(e.name)) return 0;
     var v = variable_global_get(e.name);
     if (e.kind == 0) return v;
@@ -266,12 +266,12 @@ function mp_world_current(id, i, j)
 }
 
 /// Host rule set: may this client change be accepted?
-function mp_world_allow(from, id, i, j, val)
+function mp_world_allow(from, tid, i, j, val)
 {
     // Story progress never moves backwards through an ordinary update (a lagging
     // client must not rewind everyone). A snapshot can still set anything.
-    if (id == global.mp_plot_id && is_real(val) && val < global.plot) return false;
-    return mp_api_filter(from, global.mp_track[id].name, i, j, val);
+    if (tid == global.mp_plot_id && is_real(val) && val < global.plot) return false;
+    return mp_api_filter(from, global.mp_track[tid].name, i, j, val);
 }
 
 function mp_world_on_set(from, buf)
@@ -279,22 +279,22 @@ function mp_world_on_set(from, buf)
     var cnt = buffer_read(buf, buffer_u8);
     for (var k = 0; k < cnt; k++)
     {
-        var id = buffer_read(buf, buffer_u8);
+        var tid = buffer_read(buf, buffer_u8);
         var i = buffer_read(buf, buffer_u16);
         var j = buffer_read(buf, buffer_u8);
         var val = mp_r_val(buf);
-        if (id >= array_length(global.mp_track)) continue;
+        if (tid >= array_length(global.mp_track)) continue;
         if (mp_is_host())
         {
-            if (mp_world_allow(from, id, i, j, val)) mp_world_apply(id, i, j, val, true);
-            else val = mp_world_current(id, i, j);           // refused: tell everyone the truth
-            array_push(global.mp_out, [id, i, j, val]);       // host broadcast (the sender gets it back too)
+            if (mp_world_allow(from, tid, i, j, val)) mp_world_apply(tid, i, j, val, true);
+            else val = mp_world_current(tid, i, j);           // refused: tell everyone the truth
+            array_push(global.mp_out, [tid, i, j, val]);       // host broadcast (the sender gets it back too)
         }
         else if (from == 1)
         {
-            mp_world_apply(id, i, j, val, true);
+            mp_world_apply(tid, i, j, val, true);
         }
-        mp_api_fire("state_changed", global.mp_track[id].name);
+        mp_api_fire("state_changed", global.mp_track[tid].name);
     }
 }
 
@@ -333,15 +333,15 @@ function mp_world_send_snapshot(pid)
     buffer_write(b, buffer_u8, global.darkzone);
     buffer_write(b, buffer_u8, clamp(global.facing, 0, 3));
     buffer_write(b, buffer_u8, array_length(t));
-    for (var id = 0; id < array_length(t); id++)
+    for (var tid = 0; tid < array_length(t); tid++)
     {
-        var e = t[id];
+        var e = t[tid];
         var v = variable_global_exists(e.name) ? variable_global_get(e.name) : undefined;
         if (e.kind == 0) { mp_w_val(b, v); continue; }
         if (!is_array(v)) { buffer_write(b, buffer_u16, 0); continue; }
         if (e.kind == 1)
         {
-            if (id == global.mp_flag_id)
+            if (tid == global.mp_flag_id)
             {
                 // sparse: most flags are 0
                 var nz = 0;
@@ -382,9 +382,9 @@ function mp_world_on_snapshot(from, buf)
     var n = buffer_read(buf, buffer_u8);
     var t = global.mp_track;
     if (n != array_length(t)) { mp_log("snapshot layout mismatch (different mod build?)"); exit; }
-    for (var id = 0; id < n; id++)
+    for (var tid = 0; tid < n; tid++)
     {
-        var e = t[id];
+        var e = t[tid];
         var have = variable_global_exists(e.name);
         if (e.kind == 0)
         {
@@ -396,7 +396,7 @@ function mp_world_on_snapshot(from, buf)
         if (e.kind == 1)
         {
             var cnt = buffer_read(buf, buffer_u16);
-            if (id == global.mp_flag_id)
+            if (tid == global.mp_flag_id)
             {
                 if (is_array(a)) for (var i = 0; i < array_length(a); i++) array_set(a, i, 0);
                 for (var k = 0; k < cnt; k++)
