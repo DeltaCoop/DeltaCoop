@@ -123,8 +123,14 @@ static int RunRuntime(Role role, string[] args)
         }
         session.Update();
 
-        if (!welcomed && session.Connected && role == Role.Client) { bridge.SendWelcome(session.LocalId); welcomed = true; }
-        if (role == Role.Host && bridge.GameConnected) bridge.SendWelcome(session.LocalId);
+        // Tell the local game its player id once it (a) is connected to this
+        // sidecar and (b) for a client, has completed the peer handshake.
+        if (!welcomed && bridge.GameConnected && (role == Role.Host || session.Connected))
+        {
+            bridge.SendWelcome(session.LocalId);
+            welcomed = true;
+            log.Info($"sent WELCOME to game (local id {session.LocalId})");
+        }
 
         if (t - lastUpsert >= 1.0 / upsertHz)
         {

@@ -11,12 +11,17 @@
 // --- config (sidecar game-link port). Defaults match sidecar host/join. ---
 global.mp_enabled   = true;
 global.mp_local_id  = 0;                 // assigned by sidecar WELCOME
-global.mp_game_port = 27060;             // overridden by mp_config.txt if present
+global.mp_game_port = 27060;             // default (host). Per-instance override below.
 
-// Optional config file next to the save data: a single integer = game port.
-var cfgname = "mp_config.txt";
-if (file_exists(cfgname)) {
-    var f = file_text_open_read(cfgname);
+// Port resolution order (per-instance, so two instances on one PC differ):
+//   1) environment variable DELTACOOP_PORT   (set by the launcher per instance)
+//   2) mp_config.txt in the save dir         (GM file sandbox)
+//   3) default 27060
+var envp = environment_get_variable("DELTACOOP_PORT");
+if (is_string(envp) && string_length(envp) > 0) {
+    global.mp_game_port = real(envp);
+} else if (file_exists("mp_config.txt")) {
+    var f = file_text_open_read("mp_config.txt");
     if (!file_text_eof(f)) global.mp_game_port = real(file_text_read_string(f));
     file_text_close(f);
 }
