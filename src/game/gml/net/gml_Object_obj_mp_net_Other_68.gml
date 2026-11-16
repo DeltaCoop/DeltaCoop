@@ -1,13 +1,14 @@
 /// obj_mp_net — Async Networking (Other event 68)
 /// Receive sidecar -> game messages and drive remote player instances.
-/// [VALIDATION NEEDED] event number 68 = Async Networking in GM; confirm on the
-/// DELTARUNE runner. If unavailable, fall back to a polled recv via the sidecar.
+/// NOTE: this game's GML compiler does NOT support the [? ] ds_map accessor
+/// (it compiles to array access and fails at runtime), so we use the explicit
+/// ds_map_* functions throughout — matching DELTARUNE's own code style.
 
-if (async_load[? "type"] != network_type_data) exit;
-if (async_load[? "id"]   != mp_socket)        exit;
+if (ds_map_find_value(async_load, "type") != network_type_data) exit;
+if (ds_map_find_value(async_load, "id")   != mp_socket)        exit;
 
-var buf  = async_load[? "buffer"];
-var size = async_load[? "size"];
+var buf  = ds_map_find_value(async_load, "buffer");
+var size = ds_map_find_value(async_load, "size");
 buffer_seek(buf, buffer_seek_start, 0);
 if (size < 1) exit;
 
@@ -32,12 +33,12 @@ case MP_S_UPSERT:
     var rhp     = buffer_read(buf, buffer_u16);
 
     // Only show remotes that are in the SAME room as us (PoC = one shared room).
-    var inst = global.mp_remotes[? pid];
+    var inst = ds_map_find_value(global.mp_remotes, pid);
     if (rroom == room && online) {
         if (is_undefined(inst) || !instance_exists(inst)) {
             inst = instance_create_depth(rx, ry, 0, obj_mp_remote);
             inst.pid = pid;
-            global.mp_remotes[? pid] = inst;
+            ds_map_replace(global.mp_remotes, pid, inst);
         }
         inst.net_x = rx;  inst.net_y = ry;
         inst.target_facing = rface; inst.target_move = rmove;
@@ -53,7 +54,7 @@ case MP_S_UPSERT:
 
 case MP_S_REMOVE:
     var dpid = buffer_read(buf, buffer_u8);
-    var di = global.mp_remotes[? dpid];
+    var di = ds_map_find_value(global.mp_remotes, dpid);
     if (!is_undefined(di) && instance_exists(di)) instance_destroy(di);
     ds_map_delete(global.mp_remotes, dpid);
     break;

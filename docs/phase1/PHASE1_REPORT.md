@@ -5,10 +5,18 @@
 own characters, seeing each other move smoothly with independent cameras, stable
 for 10+ minutes.
 
-**Status: PARTIAL — foundations built and the sync layer validated; the two-client
-end-to-end demonstration is NOT yet achieved.** Per instruction, success is **not**
-claimed. Remaining gates are patch approval, the Steam transport, and a second
-machine.
+**Status: SUBSTANTIALLY VALIDATED — the patch was applied to a copy and run live;
+the game-side networking works in-game. The final two-instance "see each other
+move" demo is the one remaining piece.** Per instruction, full success is **not**
+claimed until two clients demonstrate synchronized movement.
+
+**Runtime validation achieved (2026-11-16, see `RUNTIME_VALIDATION.md`):** patched
+DELTARUNE boots and runs; `obj_mp_net` spawns at boot; `network_create_socket` /
+`network_send_udp` execute at runtime; the sidecar received the game's packet
+(`GAME CONNECTED`); the Async Networking event works (HUD shows `local id:1` after
+receiving `WELCOME`); the PoC HUD renders over the running game. The Phase-0/1
+critical unknown (does GM `network_*` + Async work in a UMT-patched DELTARUNE) is
+**resolved: yes.** Two GML bugs were found and fixed by actually running it.
 
 ## 2. What was decided (Step 1)
 - **Transport: C# sidecar** (your choice), transport-agnostic protocol.

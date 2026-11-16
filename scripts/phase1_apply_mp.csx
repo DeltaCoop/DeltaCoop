@@ -53,27 +53,20 @@ var netObj = Data.GameObjects.ByName("obj_mp_net");
 if (netObj == null) throw new Exception("obj_mp_net was not created by import");
 netObj.Persistent = true;
 
-// --- place obj_mp_net into a test room ---
-// Default target: the first room in the room order. CHANGE THIS to a known
-// playable room (e.g. a Chapter 1 overworld room) after inspecting room names
-// in UMT. Because obj_mp_net is persistent, placing it in an early room is enough.
-string TEST_ROOM = ""; // "" => use Data.Rooms[0]; otherwise set a room name.
-UndertaleRoom room = (TEST_ROOM == "") ? Data.Rooms[0] : Data.Rooms.ByName(TEST_ROOM);
-if (room == null) throw new Exception("Target room not found: " + TEST_ROOM);
-
-bool already = false;
-foreach (var go in room.GameObjects) if (go.ObjectDefinition == netObj) { already = true; break; }
-if (!already)
+// --- spawn obj_mp_net at boot (VALIDATED approach) ---
+// Append a guarded spawner to obj_gamecontroller's Create event. That object is
+// created in ROOM_INITIALIZE at startup, so networking initializes once at boot
+// and, being persistent, survives every room change. This avoids fragile GMS2.3
+// room-layer editing. Verified working in-game (see docs/phase1/RUNTIME_VALIDATION.md).
+string spawner = "if (instance_number(obj_mp_net) == 0) instance_create_depth(0, 0, 0, obj_mp_net);";
+if (Data.Code.ByName("gml_Object_obj_gamecontroller_Create_0") != null)
 {
-    var inst = new UndertaleRoom.GameObject
-    {
-        X = 0, Y = 0,
-        ObjectDefinition = netObj,
-        InstanceID = Data.GeneralInfo.LastObj++,
-    };
-    room.GameObjects.Add(inst);
-    ScriptMessage("placed obj_mp_net in room: " + room.Name.Content);
+    var g2 = new UndertaleModLib.Compiler.CodeImportGroup(Data) { AutoCreateAssets = false, MainThreadAction = MainThreadAction };
+    g2.QueueAppend("gml_Object_obj_gamecontroller_Create_0", spawner);
+    g2.Import();
+    ScriptMessage("appended boot spawner to obj_gamecontroller Create");
 }
+else throw new Exception("obj_gamecontroller Create not found; adjust spawn target.");
 
 ChangeSelection(netObj);
 ScriptMessage($"DeltaCoop Phase 1 patch done. Imported {imported} code entries.\n" +

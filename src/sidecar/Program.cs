@@ -110,10 +110,17 @@ static int RunRuntime(Role role, string[] args)
 
     const double upsertHz = 60.0;           // game-bound update cadence
     double lastUpsert = 0;
+    bool gameSeen = false, stateSeen = false;
     while (true)
     {
         double t = now();
-        if (bridge.Pump() && bridge.HasLocal) session.SubmitLocalState(bridge.LatestLocal);
+        bool gotState = bridge.Pump();
+        if (!gameSeen && bridge.GameConnected) { gameSeen = true; log.Info(">>> GAME CONNECTED (first packet from DELTARUNE instance received)"); }
+        if (gotState && bridge.HasLocal)
+        {
+            session.SubmitLocalState(bridge.LatestLocal);
+            if (!stateSeen) { stateSeen = true; var s = bridge.LatestLocal; log.Info($">>> GAME STATE recv: pos=({s.X:F0},{s.Y:F0}) room={s.RoomId} — runtime network_* WORKS"); }
+        }
         session.Update();
 
         if (!welcomed && session.Connected && role == Role.Client) { bridge.SendWelcome(session.LocalId); welcomed = true; }

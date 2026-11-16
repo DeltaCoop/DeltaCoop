@@ -42,10 +42,18 @@ public static class Patch
             Console.WriteLine($"[patcher] queued {name}");
         }
 
-        // 2) Append the spawner to obj_mainchara Create (fallback: Step) if present.
+        // 2) Append the spawner to a boot controller (obj_gamecontroller Create,
+        //    created in ROOM_INITIALIZE at startup) so networking inits at boot and
+        //    persists everywhere. Fall back to obj_mainchara if not present.
+        string[] spawnCandidates =
+        {
+            "gml_Object_obj_gamecontroller_Create_0",   // boot, preferred
+            SpawnTargetEvent,                            // obj_mainchara Create
+            "gml_Object_obj_mainchara_Step_0",
+        };
         string? spawnTarget = null;
-        if (data.Code.ByName(SpawnTargetEvent) is not null) spawnTarget = SpawnTargetEvent;
-        else if (data.Code.ByName("gml_Object_obj_mainchara_Step_0") is not null) spawnTarget = "gml_Object_obj_mainchara_Step_0";
+        foreach (var c in spawnCandidates)
+            if (data.Code.ByName(c) is not null) { spawnTarget = c; break; }
 
         if (spawnTarget is not null)
         {
@@ -81,6 +89,26 @@ public static class Patch
 
         // 6) Verify by reloading the written file.
         return Verify(outPath);
+    }
+
+    public static int Inspect(string inPath, string roomName)
+    {
+        if (!File.Exists(inPath)) throw new FileNotFoundException("input not found", inPath);
+        UndertaleData data;
+        using (var fs = new FileStream(inPath, FileMode.Open, FileAccess.Read))
+            data = UndertaleIO.Read(fs);
+
+        Console.WriteLine($"rooms={data.Rooms.Count}; room[0]={data.Rooms[0].Name?.Content}");
+        var room = data.Rooms.ByName(roomName) ?? data.Rooms[0];
+        Console.WriteLine($"inspecting room '{room.Name?.Content}' (persistent={room.Persistent})");
+        Console.WriteLine($"  flat GameObjects: {room.GameObjects.Count}");
+        foreach (var go in room.GameObjects)
+            Console.WriteLine($"    - {go.ObjectDefinition?.Name?.Content} @ ({go.X},{go.Y}) createCode={(go.CreationCode?.Name?.Content ?? "-")}");
+        Console.WriteLine($"  layers: {room.Layers?.Count ?? 0}");
+        if (room.Layers != null)
+            foreach (var ly in room.Layers)
+                Console.WriteLine($"    - layer '{ly.LayerName?.Content}' type={ly.LayerType} instances={(ly.InstancesData?.Instances?.Count ?? 0)}");
+        return 0;
     }
 
     private static int Verify(string path)

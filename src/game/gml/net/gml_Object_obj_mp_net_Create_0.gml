@@ -26,11 +26,19 @@ MP_G_HELLO  = 0x01;  MP_G_STATE  = 0x02;
 MP_S_WELCOME= 0x81;  MP_S_UPSERT = 0x82;  MP_S_REMOVE = 0x83;
 MP_LOCAL_PROTO = 1;
 
+// --- boot telemetry: write progress markers to the save dir so a headless
+//     launch is observable (read %LOCALAPPDATA%\DELTARUNE\deltacoop_boot.txt).
+//     Remove for release. ---
+var _bf = file_text_open_write("deltacoop_boot.txt");
+file_text_write_string(_bf, "1 create_entered port=" + string(global.mp_game_port)); file_text_writeln(_bf);
+
 // --- remote registry: pid -> obj_mp_remote instance ---
 global.mp_remotes = ds_map_create();
+file_text_write_string(_bf, "2 dsmap_ok"); file_text_writeln(_bf);
 
 // --- UDP socket + reusable send buffer ---
 mp_socket  = network_create_socket(network_socket_udp);
+file_text_write_string(_bf, "3 socket=" + string(mp_socket)); file_text_writeln(_bf);
 mp_sendbuf = buffer_create(64, buffer_grow, 1);
 
 send_rate   = 1/20;      // 20 Hz local state to sidecar
@@ -40,6 +48,8 @@ send_accum  = 0;
 buffer_seek(mp_sendbuf, buffer_seek_start, 0);
 buffer_write(mp_sendbuf, buffer_u8, MP_G_HELLO);
 buffer_write(mp_sendbuf, buffer_u8, MP_LOCAL_PROTO);
-network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
+var _sent = network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
+file_text_write_string(_bf, "4 hello_sent ret=" + string(_sent)); file_text_writeln(_bf);
+file_text_close(_bf);
 
 show_debug_message("[DeltaCoop] obj_mp_net up, sidecar port " + string(global.mp_game_port));

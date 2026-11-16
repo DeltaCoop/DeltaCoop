@@ -5,6 +5,22 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-16 — Phase 1: Runtime validation (patch applied to a copy & run live)
+- Built a headless patcher (`tools/patcher`) and applied the MP patch to a COPY of
+  Chapter 1; ran the real game from `builds/poc/smoke/` (full chapter payload).
+- **Validated in-game:** patched DELTARUNE boots and runs; `obj_mp_net` spawns at
+  boot via `obj_gamecontroller`; `network_create_socket`/`network_send_udp` execute
+  at runtime; sidecar received the game packet (`GAME CONNECTED`); Async Networking
+  event works (HUD shows `local id:1` after `WELCOME`); PoC HUD renders live. The
+  critical unknown (GM `network_*`/Async in a patched build) is resolved: **yes**.
+- **Fixed two bugs found by running it:** (1) run folder needs full chapter assets
+  (`lang/` etc.) or DELTARUNE's localization init crashes; (2) this game's GML
+  compiler doesn't support the `[? ]` ds_map accessor — switched to
+  `ds_map_find_value`/`ds_map_replace`.
+- Spawn point changed to `obj_gamecontroller` Create (boot, persistent).
+- Still outstanding: two instances in a gameplay room seeing each other; Steam
+  transport; second machine. See `docs/phase1/RUNTIME_VALIDATION.md`.
+
 ### 2026-11-16 — Phase 1: Proof-of-Concept foundations
 - **Step 1 (uncertainties resolved):** MSVC C++ Build Tools + .NET 10 SDK present;
   Facepunch.Steamworks (NuGet) avoids the gated SDK download; sidecar path needs

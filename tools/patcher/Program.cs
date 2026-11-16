@@ -37,6 +37,9 @@ catch (Exception e)
 
 static int Run(string[] args)
 {
+    if (args.Length > 0 && args[0] == "inspect")
+        return Patch.Inspect(GetArg(args, "--in", ""), GetArg(args, "--room", "ROOM_INITIALIZE"));
+
     string inPath  = GetArg(args, "--in", "");
     string outPath = GetArg(args, "--out", "");
     string gmlRoot = GetArg(args, "--gml", "");
