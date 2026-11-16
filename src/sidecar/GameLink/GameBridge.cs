@@ -50,9 +50,16 @@ public sealed class GameBridge : IDisposable
                 IPEndPoint? from = null;
                 var data = _udp.Receive(ref from);
                 _game = from;
-                if (data.Length < 1) continue;
-                var r = new ByteReader(data.AsSpan(1));
-                switch (data[0])
+                // GameMaker's network_send_udp prepends a 12-byte header
+                // (magic 0xDEADC0DE + size). Strip it; the game's own receive path
+                // is raw, so sidecar->game stays headerless.
+                int off = 0;
+                if (data.Length >= 12 && data[0] == 0xDE && data[1] == 0xC0 && data[2] == 0xAD && data[3] == 0xDE)
+                    off = 12;
+                if (data.Length < off + 1) continue;
+                byte op = data[off];
+                var r = new ByteReader(data.AsSpan(off + 1));
+                switch (op)
                 {
                     case GHello: /* u8 ver */ break;
                     case GState:

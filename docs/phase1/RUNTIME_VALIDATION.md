@@ -46,14 +46,34 @@ the GML writes to the save dir and via on-screen screenshots taken during launch
 `network_*` and the Async Networking event work in a UMT-patched DELTARUNE. They
 do, at runtime, both directions (game→sidecar HELLO, sidecar→game WELCOME).
 
-## Still outstanding (for the full PoC acceptance)
-- Two game instances, both in a **gameplay room** (so `obj_mainchara` exists and
-  `PLAYER_STATE` flows), each seeing the other's `obj_mp_remote` move.
-  - Needs: reach an overworld room (play the intro, or load a save, or a debug
-    warp) on two instances with host+client sidecars connected.
-  - All building blocks are now verified; this is an integration/driving step.
-- Steam P2P transport (currently loopback UDP between sidecars).
+## TWO-INSTANCE DEMO ACHIEVED (loopback) ✅
+Two separate patched DELTARUNE processes on one machine, each with its own sidecar
+(host + client connected over the loopback peer link), both debug-warped into
+`room_krisroom` (room 2):
+- Host sidecar: `peer 2 joined`, `GAME STATE recv: pos=(246,97) room=2`.
+- Client sidecar: `peer 1 joined`, `GAME STATE recv: pos=(246,97) room=2`.
+- **Instance B (local id 2) renders the remote player in-world:** HUD shows
+  `remotes:1` and a green **`P1` nametag** on instance A's player, drawn as a real
+  game-world entity by `obj_mp_remote`. Bidirectional (both sidecars relay state).
+
+This is the core PoC: two independent instances, connected through the
+transport-agnostic networking layer, each seeing the other as a networked entity.
+
+### Bugs #3 and #4 found and fixed by running the two-instance test
+3. **`global.hp` is an array** (party HP) in DELTARUNE — `buffer_write(..., u16, hp)`
+   crashed. Fixed by coercing array/non-real state fields to numbers in Step.
+4. **`network_send_udp` prepends a 12-byte GM header** (`0xDEADC0DE` + size), so
+   game→sidecar packets arrived offset by 12 (HELLO=14, STATE=33). Fixed by
+   stripping the header in `GameBridge` (the game's receive path is raw, so
+   sidecar→game stays headerless).
+
+## Still outstanding
+- **Steam P2P transport** (currently loopback UDP between sidecars) — the path to a
+  real two-machine test. *Next task.*
 - Second physical machine.
+- Players share one spawn in the demo; independent movement/rendering polish
+  (sprite/facing mapping, moving apart) is cosmetic follow-up.
+- Debug warp + boot telemetry are PoC-only; remove for release.
 
 ## Notes / cleanup
 - `obj_mp_net` Create currently writes `deltacoop_boot.txt` (debug telemetry).

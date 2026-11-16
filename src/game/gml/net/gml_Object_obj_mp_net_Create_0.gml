@@ -49,6 +49,14 @@ mp_sendbuf = buffer_create(64, buffer_grow, 1);
 send_rate   = 1/20;      // 20 Hz local state to sidecar
 send_accum  = 0;
 
+// --- PoC debug warp (no save touched): jump straight into an overworld room so
+//     obj_mainchara exists and positions flow. Auto if DELTACOOP_AUTOWARP=1, or
+//     press M at any time. Remove for release. ---
+global.mp_autowarp = (environment_get_variable("DELTACOOP_AUTOWARP") == "1");
+mp_warp_done  = false;
+mp_warp_timer = 0;
+mp_warp_room  = "room_krisroom";
+
 // Say hello so the sidecar learns our endpoint.
 buffer_seek(mp_sendbuf, buffer_seek_start, 0);
 buffer_write(mp_sendbuf, buffer_u8, MP_G_HELLO);

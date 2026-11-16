@@ -4,6 +4,19 @@
 
 if (!global.mp_enabled) exit;
 
+// --- PoC debug warp into an overworld room (see Create) ---
+if (keyboard_check_pressed(ord("M"))) {
+    var _rid = asset_get_index(mp_warp_room);
+    if (_rid >= 0) room_goto(_rid);
+}
+if (global.mp_autowarp && !mp_warp_done) {
+    mp_warp_timer += (delta_time / 1000000);
+    if (mp_warp_timer > 2.5) {
+        var _rid2 = asset_get_index(mp_warp_room);
+        if (_rid2 >= 0) { mp_warp_done = true; room_goto(_rid2); exit; }
+    }
+}
+
 send_accum += (delta_time / 1000000); // delta_time is microseconds
 if (send_accum < send_rate) exit;
 send_accum = 0;
@@ -12,14 +25,19 @@ send_accum = 0;
 if (!instance_exists(obj_mainchara)) exit;
 var p = instance_nearest(0, 0, obj_mainchara); // the (single) local mainchara
 
-// Map DELTARUNE facing to our enum if available; fall back to 0.
+// DELTARUNE stores some of these as arrays (e.g. global.hp is the party HP array),
+// so coerce every field to a plain number before writing it to the buffer.
 var facing = 0;
-if (variable_instance_exists(p, "facing")) facing = p.facing;
+if (variable_instance_exists(p, "facing") && is_real(p.facing)) facing = p.facing;
 
-var movestate = (variable_instance_exists(p, "walking") && p.walking) ? 1 : 0;
+var movestate = 0;
+if (variable_instance_exists(p, "walking") && is_real(p.walking) && p.walking != 0) movestate = 1;
 
 var hp = 92;
-if (variable_global_exists("hp")) hp = global.hp;
+if (variable_global_exists("hp")) {
+    if (is_array(global.hp)) { if (array_length(global.hp) > 0 && is_real(global.hp[0])) hp = global.hp[0]; }
+    else if (is_real(global.hp)) hp = global.hp;
+}
 
 // LOCAL_STATE: f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, u16 hp
 buffer_seek(mp_sendbuf, buffer_seek_start, 0);
