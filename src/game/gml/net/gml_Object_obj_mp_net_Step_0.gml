@@ -7,6 +7,74 @@ if (!global.mp_enabled) exit;
 // --- F3 toggles the diagnostics HUD (hidden by default). ---
 if (keyboard_check_pressed(vk_f3)) global.mp_hud_visible = !global.mp_hud_visible;
 
+// --- F2 toggles the lobby menu overlay (key-driven so it never conflicts with
+//     movement/confirm keys, and never touches DELTARUNE's own menus). ---
+if (keyboard_check_pressed(vk_f2)) global.mp_menu_open = !global.mp_menu_open;
+
+if (global.mp_menu_open) {
+    if (keyboard_check_pressed(ord("H")) && global.mp_role == 0) {
+        global.mp_req_create = true;
+        global.mp_status_msg = "creating lobby...";
+    }
+    if (keyboard_check_pressed(ord("J")) && global.mp_role == 0) {
+        if (clipboard_has_text()) {
+            global.mp_req_join = clipboard_get_text();
+            global.mp_status_msg = "joining lobby from clipboard...";
+        } else {
+            global.mp_status_msg = "clipboard empty - copy the host's id first";
+        }
+    }
+    if (keyboard_check_pressed(ord("C")) && global.mp_lobby_id != "") {
+        clipboard_set_text(global.mp_lobby_id);
+        global.mp_status_msg = "lobby id copied to clipboard";
+    }
+    if (keyboard_check_pressed(ord("R")) && global.mp_role != 0) {
+        global.mp_req_ready = (global.mp_self_ready != 0) ? 0 : 1;
+    }
+}
+
+// Host: auto-copy the lobby id to the clipboard once it is created.
+if (global.mp_role == 1 && global.mp_lobby_id != "" && !mp_lobby_copied) {
+    clipboard_set_text(global.mp_lobby_id);
+    mp_lobby_copied = true;
+    global.mp_status_msg = "lobby created - id copied to clipboard";
+}
+
+// --- debug auto lobby (env-gated test hook; fires once ~1.5s after boot) ---
+if (!mp_auto_done) {
+    mp_auto_timer += (delta_time / 1000000);
+    if (mp_auto_timer > 1.5) {
+        mp_auto_done = true;
+        if (mp_autohost && global.mp_role == 0) {
+            global.mp_req_create = true;
+        } else if (global.mp_role == 0 && is_string(mp_autojoin_id) && string_length(mp_autojoin_id) > 0) {
+            global.mp_req_join = mp_autojoin_id;
+        }
+    }
+}
+
+// --- forward one-shot lobby requests to the sidecar ---
+if (global.mp_req_create) {
+    buffer_seek(mp_sendbuf, buffer_seek_start, 0);
+    buffer_write(mp_sendbuf, buffer_u8, MP_G_CREATE);
+    network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
+    global.mp_req_create = false;
+}
+if (global.mp_req_join != "") {
+    buffer_seek(mp_sendbuf, buffer_seek_start, 0);
+    buffer_write(mp_sendbuf, buffer_u8, MP_G_JOIN);
+    buffer_write(mp_sendbuf, buffer_string, global.mp_req_join);
+    network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
+    global.mp_req_join = "";
+}
+if (global.mp_req_ready != -1) {
+    buffer_seek(mp_sendbuf, buffer_seek_start, 0);
+    buffer_write(mp_sendbuf, buffer_u8, MP_G_SETREADY);
+    buffer_write(mp_sendbuf, buffer_u8, global.mp_req_ready);
+    network_send_udp(mp_socket, "127.0.0.1", global.mp_game_port, mp_sendbuf, buffer_tell(mp_sendbuf));
+    global.mp_req_ready = -1;
+}
+
 // --- PoC debug warp into an overworld room (see Create) ---
 if (keyboard_check_pressed(ord("M"))) {
     var _rid = asset_get_index(mp_warp_room);

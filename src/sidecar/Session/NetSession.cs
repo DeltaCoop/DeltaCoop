@@ -19,6 +19,8 @@ public sealed class RemotePlayer
 {
     public byte Id;
     public bool Online;
+    public bool Ready;            // lobby readiness
+    public string Name = "";      // Steam persona name (if known)
     public double LastRecvTime;
     public readonly SnapshotInterpolator Interp;
     public int SnapshotsReceived;
@@ -56,6 +58,12 @@ public sealed class NetSession
     private readonly ulong _localToken;
     private readonly Dictionary<ulong, byte> _idByToken = new();
 
+    // Lobby identity + readiness.
+    private readonly string _localName;
+    public string LocalName => _localName;
+    public bool LocalReady { get; private set; }
+    private double _lastReadySend;
+
     // Diagnostics counters
     public int PacketsSent { get; private set; }
     public int PacketsReceived { get; private set; }
@@ -65,9 +73,10 @@ public sealed class NetSession
     public Action<byte>? OnPeerJoined;
     public Action<byte, DisconnectReason>? OnPeerLeft;
 
-    public NetSession(Role role, ITransport transport, SessionConfig cfg, Func<double> nowSeconds, ulong localToken = 0)
+    public NetSession(Role role, ITransport transport, SessionConfig cfg, Func<double> nowSeconds, ulong localToken = 0, string localName = "")
     {
         Role = role; _transport = transport; _cfg = cfg; _now = nowSeconds;
+        _localName = localName ?? "";
         // A non-zero stable token identifies the client across retries. 0 => generate one.
         _localToken = localToken != 0 ? localToken : unchecked((ulong)Random.Shared.NextInt64() | 1UL);
         LocalId = role == Role.Host ? (byte)1 : (byte)0; // client id assigned on Welcome
@@ -81,7 +90,7 @@ public sealed class NetSession
     {
         if (Role == Role.Client)
         {
-            Send(MsgType.Hello, w => { w.U16(Wire.ProtocolVersion); w.U64(_localToken); w.Str("player"); });
+            Send(MsgType.Hello, w => { w.U16(Wire.ProtocolVersion); w.U64(_localToken); w.Str(_localName); });
             Log("client: sent HELLO");
         }
         else Log("host: listening for client HELLO");
@@ -120,6 +129,13 @@ public sealed class NetSession
         {
             _lastPing = now;
             Send(MsgType.Ping, w => w.U32((uint)Math.Round(now * 1000)));
+        }
+
+        // Re-send readiness every ~1s so it survives packet loss on the unreliable link.
+        if (Connected && _remotes.Count > 0 && now - _lastReadySend >= 1.0)
+        {
+            _lastReadySend = now;
+            Send(MsgType.Ready, w => w.U8(LocalReady ? (byte)1 : (byte)0));
         }
 
         // Timeout detection
@@ -165,13 +181,14 @@ public sealed class NetSession
                 if (Role != Role.Host) return;
                 _ = r.U16();              // protocol (already checked against header)
                 ulong token = r.U64();    // stable client identity
-                _ = r.Str();              // name (unused in PoC)
+                string cname = r.Str();   // client persona name
 
                 // Idempotent: a repeat HELLO from the same client gets the SAME id.
                 if (_idByToken.TryGetValue(token, out byte existing))
                 {
-                    RegisterRemote(existing, now);   // refresh liveness (no new id)
-                    Send(MsgType.Welcome, w => { w.U8(existing); w.U32((uint)Math.Round(now * 1000)); });
+                    var rpx = RegisterRemote(existing, now);   // refresh liveness (no new id)
+                    if (cname.Length > 0) rpx.Name = cname;
+                    Send(MsgType.Welcome, w => { w.U8(existing); w.U32((uint)Math.Round(now * 1000)); w.Str(_localName); });
                     Log($"host: repeat HELLO (token {token:X}) -> re-WELCOME existing player {existing}");
                     break;
                 }
@@ -182,9 +199,10 @@ public sealed class NetSession
 
                 byte assigned = _nextAssignId++;
                 _idByToken[token] = assigned;
-                RegisterRemote(assigned, now);
-                Send(MsgType.Welcome, w => { w.U8(assigned); w.U32((uint)Math.Round(now * 1000)); });
-                Log($"host: accepted client (token {token:X}) as player {assigned}");
+                var rp2 = RegisterRemote(assigned, now);
+                if (cname.Length > 0) rp2.Name = cname;
+                Send(MsgType.Welcome, w => { w.U8(assigned); w.U32((uint)Math.Round(now * 1000)); w.Str(_localName); });
+                Log($"host: accepted client (token {token:X}, name '{cname}') as player {assigned}");
                 break;
             }
             case MsgType.Welcome:
@@ -192,9 +210,11 @@ public sealed class NetSession
                 if (Role != Role.Client) return;
                 LocalId = r.U8();
                 _ = r.U32(); // host clock (clock-sync hook)
+                string hname = r.Str();  // host persona name
                 Connected = true;
-                RegisterRemote(1, now); // the host is player 1
-                Log($"client: WELCOME, assigned id {LocalId}");
+                var host = RegisterRemote(1, now); // the host is player 1
+                if (hname.Length > 0) host.Name = hname;
+                Log($"client: WELCOME, assigned id {LocalId}, host '{hname}'");
                 break;
             }
             case MsgType.Reject:
@@ -230,6 +250,13 @@ public sealed class NetSession
                 var rp = GetOrAdd(h.SenderId, now); rp.LastRecvTime = now;
                 break;
             }
+            case MsgType.Ready:
+            {
+                bool ready = r.U8() != 0;
+                var rp = GetOrAdd(h.SenderId, now); rp.LastRecvTime = now; rp.Ready = ready;
+                Log($"remote {h.SenderId} ready={ready}");
+                break;
+            }
             case MsgType.Bye:
             {
                 var reason = (DisconnectReason)r.U8();
@@ -241,6 +268,13 @@ public sealed class NetSession
     }
 
     public void SendBye(DisconnectReason reason) => Send(MsgType.Bye, w => w.U8((byte)reason));
+
+    /// <summary>Set local lobby readiness and notify the peer (resent periodically too).</summary>
+    public void SetLocalReady(bool ready)
+    {
+        LocalReady = ready;
+        Send(MsgType.Ready, w => w.U8(ready ? (byte)1 : (byte)0));
+    }
 
     private RemotePlayer RegisterRemote(byte id, double now)
     {

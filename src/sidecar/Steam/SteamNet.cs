@@ -27,6 +27,9 @@ public sealed class SteamManager : IDisposable
 
     public Action<string>? OnLog;
 
+    public string LocalName => Initialized ? SteamFriends.GetPersonaName() : "";
+    public string PeerName => (Initialized && Peer != CSteamID.Nil) ? SteamFriends.GetFriendPersonaName(Peer) : "";
+
     public bool Init()
     {
         if (!SteamAPI.Init())

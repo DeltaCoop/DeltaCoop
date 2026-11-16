@@ -13,18 +13,26 @@ namespace DeltaCoop.Sidecar.GameLink;
 ///
 /// LOCAL protocol (distinct from the peer Wire protocol), little-endian:
 ///   game -> sidecar:
-///     0x01 HELLO   : u8 localProtoVer
-///     0x02 STATE   : f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
+///     0x01 HELLO       : u8 localProtoVer
+///     0x02 STATE       : f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
+///     0x03 CREATELOBBY : (no args)                -> ask the sidecar to host a Steam lobby
+///     0x04 JOINLOBBY   : cstr lobbyIdDecimal      -> ask the sidecar to join a lobby by id
+///     0x05 SETREADY    : u8 ready                 -> set local lobby readiness
 ///   sidecar -> game:
 ///     0x81 WELCOME : u8 localPlayerId
 ///     0x82 UPSERT  : u8 pid, u8 online, f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
 ///     0x83 REMOVE  : u8 pid
+///     0x84 LOBBY   : cstr lobbyIdDecimal, u8 role(0 none/1 host/2 client), u8 phase(0 idle/1 creating/
+///                    2 hosting/3 joining/4 connected), u8 selfReady, u8 selfId, cstr selfName,
+///                    u8 count, { u8 pid, u8 online, u8 ready, cstr name } * count
+/// Lobby ids are sent as DECIMAL STRINGS: a Steam lobby id is a 64-bit value that
+/// exceeds GameMaker's double precision, so it is never a number on the game side.
 /// NOTE: runtime path — exercised with the patched game, NOT in the offline self-test.
 /// </summary>
 public sealed class GameBridge : IDisposable
 {
-    public const byte GHello = 0x01, GState = 0x02;
-    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83;
+    public const byte GHello = 0x01, GState = 0x02, GCreateLobby = 0x03, GJoinLobby = 0x04, GSetReady = 0x05;
+    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84;
     public const byte LocalProtoVersion = 1;
 
     private readonly UdpClient _udp;
@@ -32,6 +40,14 @@ public sealed class GameBridge : IDisposable
     public bool GameConnected => _game is not null;
     public PlayerState LatestLocal { get; private set; }
     public bool HasLocal { get; private set; }
+
+    // One-shot inbound lobby commands from the game (consumed by the menu runtime).
+    private bool _createReq;
+    private string? _joinReq;
+    private bool _readyReq, _readyPending;
+    public bool TakeCreateLobby() { bool v = _createReq; _createReq = false; return v; }
+    public bool TryTakeJoin(out string lobbyId) { lobbyId = _joinReq ?? ""; bool v = _joinReq is not null; _joinReq = null; return v; }
+    public bool TryTakeReady(out bool ready) { ready = _readyReq; bool v = _readyPending; _readyPending = false; return v; }
 
     public GameBridge(int listenPort)
     {
@@ -62,6 +78,13 @@ public sealed class GameBridge : IDisposable
                 switch (op)
                 {
                     case GHello: /* u8 ver */ break;
+                    case GCreateLobby: _createReq = true; break;
+                    case GJoinLobby:
+                        try { _joinReq = r.CStr(); } catch (FormatException) { }
+                        break;
+                    case GSetReady:
+                        try { _readyReq = r.U8() != 0; _readyPending = true; } catch (FormatException) { }
+                        break;
                     case GState:
                         try
                         {
@@ -91,6 +114,19 @@ public sealed class GameBridge : IDisposable
     });
 
     public void SendRemove(byte pid) => SendToGame(w => { w.U8(SRemove); w.U8(pid); });
+
+    public readonly record struct LobbyMember(byte Pid, bool Online, bool Ready, string Name);
+
+    public void SendLobbyState(string lobbyIdDecimal, byte role, byte phase, bool selfReady, byte selfId,
+                               string selfName, IReadOnlyList<LobbyMember> members) => SendToGame(w =>
+    {
+        w.U8(SLobby);
+        w.CStr(lobbyIdDecimal ?? "");
+        w.U8(role); w.U8(phase); w.U8(selfReady ? (byte)1 : (byte)0); w.U8(selfId); w.CStr(selfName ?? "");
+        w.U8((byte)members.Count);
+        foreach (var m in members)
+        { w.U8(m.Pid); w.U8(m.Online ? (byte)1 : (byte)0); w.U8(m.Ready ? (byte)1 : (byte)0); w.CStr(m.Name ?? ""); }
+    });
 
     private void SendToGame(Action<ByteWriter> body)
     {

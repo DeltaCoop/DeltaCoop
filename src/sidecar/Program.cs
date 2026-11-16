@@ -29,6 +29,9 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
       steamjoin --lobby <id> --game-port <g>
                                client over Steam P2P: join lobby <id>
                                (needs Steam running + steam_appid.txt + steam_api64.dll)
+      steammenu --game-port <g>
+                               Steam P2P driven by the IN-GAME lobby menu: the game
+                               tells the sidecar to host or join at runtime
     """);
     return 0;
 }
@@ -42,6 +45,7 @@ switch (args[0])
     case "join":      return RunRuntime(Role.Client, args);
     case "steamhost": return RunSteam(Role.Host, args);
     case "steamjoin": return RunSteam(Role.Client, args);
+    case "steammenu": return RunSteamMenu(args);
     default:
         Console.Error.WriteLine($"unknown command '{args[0]}' (try --help)");
         return 2;
@@ -262,6 +266,141 @@ static int RunSteam(Role role, string[] args)
         }
         Thread.Sleep(1);
     }
+}
+
+// Steam P2P where the IN-GAME lobby menu drives everything: the sidecar inits Steam,
+// connects to the game, and waits for the game to ask it to CREATE or JOIN a lobby.
+// The role (host/client) is decided at runtime, not on the command line.
+static int RunSteamMenu(string[] args)
+{
+    int gamePort = IntArg(args, "--game-port", 27060);
+    var logDir = Path.Combine(AppContext.BaseDirectory, "logs");
+    var log = new Log("steam-menu", Path.Combine(logDir, $"steammenu_{DateTime.Now:yyyyMMdd_HHmmss}.log"));
+
+    using var mgr = new SteamManager { OnLog = m => log.Info("[steam] " + m) };
+    if (!mgr.Init()) return 3;
+    log.Info($"steam menu mode: persona '{mgr.LocalName}'. Waiting for the in-game menu to host/join.");
+
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    Func<double> now = () => sw.Elapsed.TotalSeconds;
+    using var bridge = new GameBridge(gamePort);
+    var cfg = new SessionConfig();
+
+    NetSession? session = null;
+    Role? role = null;
+    string lobbyIdStr = "";
+    bool welcomed = false, gameSeen = false; int stateLogged = 0;
+    double lastUpsert = 0, lastHello = 0, lastLobbyPush = 0;
+
+    void Wire(NetSession s)
+    {
+        s.OnLog = m => log.Info(m);
+        s.OnPeerJoined = id => log.Info($"peer {id} joined");
+        s.OnPeerLeft = (id, reason) => { log.Warn($"peer {id} left: {reason}"); bridge.SendRemove(id); };
+    }
+
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; session?.SendBye(DisconnectReason.UserQuit); Environment.Exit(0); };
+    log.Info("running steam menu mode. Ctrl+C to quit.");
+
+    while (true)
+    {
+        double t = now();
+        mgr.RunCallbacks();
+
+        bool gotState = bridge.Pump();
+        if (!gameSeen && bridge.GameConnected) { gameSeen = true; log.Info(">>> GAME CONNECTED (first packet from DELTARUNE instance received)"); }
+        if (gotState && bridge.HasLocal)
+        {
+            if (session != null) session.SubmitLocalState(bridge.LatestLocal);
+            if (stateLogged < 5)
+            {
+                stateLogged++; var s = bridge.LatestLocal;
+                log.Info($">>> GAME STATE recv #{stateLogged}: pos=({s.X:F0},{s.Y:F0}) room={s.RoomId}"
+                    + (stateLogged == 1 ? " — runtime network_* WORKS" : ""));
+            }
+        }
+
+        // --- menu commands: decide the role once ---
+        if (role is null)
+        {
+            if (bridge.TakeCreateLobby()) { role = Role.Host; mgr.HostLobby(); log.Info("menu: HOST requested"); }
+            else if (bridge.TryTakeJoin(out var jid))
+            {
+                if (ulong.TryParse(jid.Trim(), out var lid) && lid != 0) { role = Role.Client; mgr.JoinLobby(lid); log.Info($"menu: JOIN lobby {lid} requested"); }
+                else log.Warn($"menu: ignoring invalid lobby id '{jid}'");
+            }
+        }
+
+        // Host: create the session as soon as the lobby exists.
+        if (role == Role.Host && session is null && mgr.LobbyReady)
+        {
+            lobbyIdStr = mgr.Lobby.m_SteamID.ToString();
+            session = new NetSession(Role.Host, new SteamP2PTransport(mgr), cfg, now, 0, mgr.LocalName);
+            Wire(session);
+            log.Info($"menu: hosting; lobby id {lobbyIdStr}");
+        }
+        // Client: create the session once the host peer is known, then handshake.
+        if (role == Role.Client && session is null && mgr.Peer != Steamworks.CSteamID.Nil)
+        {
+            lobbyIdStr = mgr.Lobby.m_SteamID.ToString();
+            session = new NetSession(Role.Client, new SteamP2PTransport(mgr), cfg, now, mgr.LocalSteamId.m_SteamID, mgr.LocalName);
+            Wire(session);
+            session.Start(); lastHello = t;
+            log.Info("menu: joining; sent HELLO");
+        }
+        if (session != null && role == Role.Client && !session.Connected && t - lastHello > 0.5)
+        { session.Start(); lastHello = t; }
+
+        // Readiness toggled from the menu.
+        if (bridge.TryTakeReady(out var rdy) && session != null) session.SetLocalReady(rdy);
+
+        session?.Update();
+
+        // Tell the game its local id once.
+        if (!welcomed && session != null && bridge.GameConnected && (role == Role.Host || session.Connected))
+        { bridge.SendWelcome(session.LocalId); welcomed = true; log.Info($"sent WELCOME to game (local id {session.LocalId})"); }
+
+        // Remote avatars to the game.
+        if (session != null && t - lastUpsert >= 1.0 / 60.0)
+        {
+            lastUpsert = t;
+            foreach (var kv in session.Remotes)
+                if (session.TryGetRemoteRender(kv.Key, out var st, out bool online))
+                    bridge.SendUpsert(kv.Key, online, st);
+        }
+
+        // Push lobby status to the game ~5 Hz for the menu to render.
+        if (bridge.GameConnected && t - lastLobbyPush >= 0.2)
+        {
+            lastLobbyPush = t;
+            byte roleb = role is null ? (byte)0 : (role == Role.Host ? (byte)1 : (byte)2);
+            byte selfId = session?.LocalId ?? (role == Role.Host ? (byte)1 : (byte)0);
+            bool selfReady = session?.LocalReady ?? false;
+            byte phase = ComputePhase(role, session, mgr);
+
+            var members = new List<GameBridge.LobbyMember> { new(selfId, true, selfReady, mgr.LocalName) };
+            if (session != null)
+                foreach (var kv in session.Remotes)
+                    members.Add(new(kv.Key, kv.Value.Online, kv.Value.Ready, kv.Value.Name));
+
+            bridge.SendLobbyState(lobbyIdStr, roleb, phase, selfReady, selfId, mgr.LocalName, members);
+        }
+
+        Thread.Sleep(1);
+    }
+}
+
+// 0 idle, 1 creating, 2 hosting (lobby up, no peer), 3 joining, 4 connected.
+static byte ComputePhase(Role? role, NetSession? session, DeltaCoop.Sidecar.Steam.SteamManager mgr)
+{
+    if (role is null) return 0;
+    if (role == Role.Host)
+    {
+        if (!mgr.LobbyReady) return 1;
+        return (session != null && session.Remotes.Count > 0) ? (byte)4 : (byte)2;
+    }
+    // client
+    return (session != null && session.Connected) ? (byte)4 : (byte)3;
 }
 
 static int IntArg(string[] a, string key, int def)

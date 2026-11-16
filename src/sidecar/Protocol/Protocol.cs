@@ -18,7 +18,8 @@ public static class Wire
     ///     the same player id to repeated HELLOs from the same client (idempotent join).
     /// v3: PlayerState carries f32 image_xscale/image_yscale so the remote avatar is
     ///     drawn at the correct size (obj_mainchara uses scale 2 in the dark world).
-    public const ushort ProtocolVersion = 3;
+    /// v4: HELLO/WELCOME carry a persona name; new Ready message + lobby readiness.
+    public const ushort ProtocolVersion = 4;
 
     public const int HeaderSize = 2 /*magic*/ + 2 /*version*/ + 1 /*type*/ + 1 /*flags*/ + 1 /*sender*/ + 2 /*seq*/;
 }
@@ -32,6 +33,7 @@ public enum MsgType : byte
     Ping        = 5,  // any -> peer     : RTT probe
     Pong        = 6,  // any -> peer     : RTT reply (echoes ping time)
     Bye         = 7,  // any -> peer     : graceful disconnect
+    Ready       = 8,  // any -> peer     : lobby readiness flag (u8 0/1)
 }
 
 /// <summary>Reason codes for Reject/Bye.</summary>
@@ -65,6 +67,13 @@ public sealed class ByteWriter
         U16((ushort)bytes.Length); Ensure(bytes.Length); bytes.CopyTo(_buf.AsSpan(_pos)); _pos += bytes.Length;
     }
 
+    /// <summary>Null-terminated UTF-8 string (GameMaker buffer_string on the game side).</summary>
+    public void CStr(string s)
+    {
+        var bytes = Encoding.UTF8.GetBytes(s ?? string.Empty);
+        Ensure(bytes.Length + 1); bytes.CopyTo(_buf.AsSpan(_pos)); _pos += bytes.Length; _buf[_pos++] = 0;
+    }
+
     public byte[] ToArray() => _buf.AsSpan(0, _pos).ToArray();
     public int Length => _pos;
 }
@@ -89,6 +98,15 @@ public ref struct ByteReader
     {
         int len = U16(); Need(len);
         var s = Encoding.UTF8.GetString(_s.Slice(_pos, len)); _pos += len; return s;
+    }
+    /// <summary>Null-terminated UTF-8 string (GameMaker buffer_string on the game side).</summary>
+    public string CStr()
+    {
+        int start = _pos;
+        while (_pos < _s.Length && _s[_pos] != 0) _pos++;
+        var s = Encoding.UTF8.GetString(_s.Slice(start, _pos - start));
+        if (_pos < _s.Length) _pos++; // skip terminator
+        return s;
     }
 }
 
