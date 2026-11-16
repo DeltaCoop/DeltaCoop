@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>DeltaCoopPatcher</AssemblyName>
+    <RootNamespace>DeltaCoop.Patcher</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <!-- Reference the tool's own library; resolve its deps from this folder at runtime. -->
+    <UmtDir>C:\projects\DeltaCoop\UndertaleModTool</UmtDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="UndertaleModLib">
+      <HintPath>$(UmtDir)\UndertaleModLib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Underanalyzer">
+      <HintPath>$(UmtDir)\Underanalyzer.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

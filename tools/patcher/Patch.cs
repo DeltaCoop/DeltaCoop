@@ -1,0 +1,127 @@
+using UndertaleModLib;
+using UndertaleModLib.Compiler;
+
+namespace DeltaCoop.Patcher;
+
+/// <summary>
+/// The actual patch logic. Kept in its own type so it is JITed only after the
+/// assembly-resolve handler in Program is registered.
+/// </summary>
+public static class Patch
+{
+    // Guarded spawner appended to obj_mainchara's Create event: creates the
+    // persistent net manager exactly once, wherever the local player exists.
+    private const string SpawnerGml =
+        "if (instance_number(obj_mp_net) == 0) instance_create_depth(0, 0, 0, obj_mp_net);";
+
+    private const string SpawnTargetEvent = "gml_Object_obj_mainchara_Create_0";
+
+    public static int Apply(string inPath, string outPath, string gmlRoot)
+    {
+        Console.WriteLine($"[patcher] loading {inPath}");
+        UndertaleData data;
+        using (var fs = new FileStream(inPath, FileMode.Open, FileAccess.Read))
+            data = UndertaleIO.Read(fs);
+        Console.WriteLine($"[patcher] loaded. objects={data.GameObjects.Count} code={data.Code.Count} rooms={data.Rooms.Count}");
+
+        var group = new CodeImportGroup(data)
+        {
+            AutoCreateAssets = true,
+            MainThreadAction = a => a(),   // headless: run inline
+        };
+
+        // 1) Import all object event GML (auto-creates objects + events by name).
+        string[] files = Directory.GetFiles(gmlRoot, "gml_*.gml", SearchOption.AllDirectories);
+        Array.Sort(files, StringComparer.Ordinal);
+        if (files.Length == 0) throw new Exception("no gml_*.gml files found under " + gmlRoot);
+        foreach (string f in files)
+        {
+            string name = Path.GetFileNameWithoutExtension(f);
+            string code = File.ReadAllText(f);
+            group.QueueReplace(name, code);
+            Console.WriteLine($"[patcher] queued {name}");
+        }
+
+        // 2) Append the spawner to obj_mainchara Create (fallback: Step) if present.
+        string? spawnTarget = null;
+        if (data.Code.ByName(SpawnTargetEvent) is not null) spawnTarget = SpawnTargetEvent;
+        else if (data.Code.ByName("gml_Object_obj_mainchara_Step_0") is not null) spawnTarget = "gml_Object_obj_mainchara_Step_0";
+
+        if (spawnTarget is not null)
+        {
+            group.QueueAppend(spawnTarget, SpawnerGml);
+            Console.WriteLine($"[patcher] queued spawner append to {spawnTarget}");
+        }
+        else
+        {
+            Console.WriteLine("[patcher] WARNING: obj_mainchara Create/Step not found; " +
+                "net manager will not auto-spawn. Place obj_mp_net manually or adjust target.");
+        }
+
+        // 3) Compile + apply everything.
+        Console.WriteLine("[patcher] importing (compiling GML)...");
+        group.Import();
+        Console.WriteLine("[patcher] import OK");
+
+        // 4) Mark the net manager persistent.
+        var netObj = data.GameObjects.ByName("obj_mp_net");
+        if (netObj is null) throw new Exception("obj_mp_net was not created by import");
+        netObj.Persistent = true;
+        Console.WriteLine("[patcher] obj_mp_net.Persistent = true");
+
+        var remoteObj = data.GameObjects.ByName("obj_mp_remote");
+        if (remoteObj is null) throw new Exception("obj_mp_remote was not created by import");
+
+        // 5) Save.
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
+        Console.WriteLine($"[patcher] saving {outPath}");
+        using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write))
+            UndertaleIO.Write(fs, data);
+        Console.WriteLine("[patcher] saved");
+
+        // 6) Verify by reloading the written file.
+        return Verify(outPath);
+    }
+
+    private static int Verify(string path)
+    {
+        Console.WriteLine("[verify] reloading written file...");
+        UndertaleData data;
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read))
+            data = UndertaleIO.Read(fs);
+
+        var net = data.GameObjects.ByName("obj_mp_net");
+        var remote = data.GameObjects.ByName("obj_mp_remote");
+        string[] expectCode =
+        {
+            "gml_Object_obj_mp_net_Create_0",
+            "gml_Object_obj_mp_net_Step_0",
+            "gml_Object_obj_mp_net_Other_68",
+            "gml_Object_obj_mp_net_Draw_64",
+            "gml_Object_obj_mp_net_Destroy_0",
+            "gml_Object_obj_mp_remote_Create_0",
+            "gml_Object_obj_mp_remote_Step_0",
+            "gml_Object_obj_mp_remote_Draw_0",
+        };
+
+        bool ok = true;
+        if (net is null) { Console.Error.WriteLine("[verify] MISSING obj_mp_net"); ok = false; }
+        else Console.WriteLine($"[verify] obj_mp_net present (persistent={net.Persistent})");
+        if (remote is null) { Console.Error.WriteLine("[verify] MISSING obj_mp_remote"); ok = false; }
+        else Console.WriteLine("[verify] obj_mp_remote present");
+
+        foreach (var c in expectCode)
+        {
+            var entry = data.Code.ByName(c);
+            if (entry is null) { Console.Error.WriteLine($"[verify] MISSING code {c}"); ok = false; }
+            else Console.WriteLine($"[verify] code {c}: {entry.Length} bytes compiled");
+        }
+
+        // Confirm the spawner made it into obj_mainchara (best-effort; bytecode present).
+        var mc = data.Code.ByName("gml_Object_obj_mainchara_Create_0");
+        if (mc is not null) Console.WriteLine($"[verify] obj_mainchara Create present ({mc.Length} bytes)");
+
+        Console.WriteLine(ok ? "[verify] PASS — patched data.win is structurally valid" : "[verify] FAIL");
+        return ok ? 0 : 3;
+    }
+}

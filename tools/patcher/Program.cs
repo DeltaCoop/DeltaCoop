@@ -1,0 +1,61 @@
+using System.Runtime.Loader;
+using DeltaCoop.Patcher;
+
+// DeltaCoop headless patcher.
+// Applies the Phase 1 multiplayer GML to a COPY of a DELTARUNE data.win using the
+// UndertaleModTool library directly (no GUI). Never point --in at the original.
+//
+//   DeltaCoopPatcher --in <data.win> --out <data.win> --gml <gmlRootDir> [--umt <dir>]
+//
+// It: imports the GML (auto-creating obj_mp_net + obj_mp_remote and their events),
+// appends a guarded spawner to obj_mainchara's Create event, marks obj_mp_net
+// persistent, saves, then reloads to verify.
+
+const string DefaultUmt = @"C:\projects\DeltaCoop\UndertaleModTool";
+
+string umtDir = GetArg(args, "--umt", DefaultUmt);
+
+// Resolve UndertaleModLib + its dependencies from the UMT folder. Must be set
+// BEFORE any UndertaleModLib type is touched, so the real work lives in Run(),
+// a separate method JITed only after this handler is registered.
+AssemblyLoadContext.Default.Resolving += (ctx, name) =>
+{
+    string candidate = Path.Combine(umtDir, name.Name + ".dll");
+    return File.Exists(candidate) ? ctx.LoadFromAssemblyPath(candidate) : null;
+};
+
+try
+{
+    return Run(args);
+}
+catch (Exception e)
+{
+    Console.Error.WriteLine("PATCH FAILED: " + e.Message);
+    Console.Error.WriteLine(e);
+    return 1;
+}
+
+static int Run(string[] args)
+{
+    string inPath  = GetArg(args, "--in", "");
+    string outPath = GetArg(args, "--out", "");
+    string gmlRoot = GetArg(args, "--gml", "");
+
+    if (inPath == "" || outPath == "" || gmlRoot == "")
+    {
+        Console.Error.WriteLine("usage: DeltaCoopPatcher --in <data.win> --out <data.win> --gml <dir> [--umt <dir>]");
+        return 2;
+    }
+    if (!File.Exists(inPath)) throw new FileNotFoundException("input data.win not found", inPath);
+    if (!Directory.Exists(gmlRoot)) throw new DirectoryNotFoundException("gml root not found: " + gmlRoot);
+    if (Path.GetFullPath(inPath).Equals(Path.GetFullPath(outPath), StringComparison.OrdinalIgnoreCase))
+        throw new Exception("refusing to overwrite the input in place; choose a different --out");
+
+    return Patch.Apply(inPath, outPath, gmlRoot);
+}
+
+static string GetArg(string[] a, string key, string def)
+{
+    int i = Array.IndexOf(a, key);
+    return (i >= 0 && i + 1 < a.Length) ? a[i + 1] : def;
+}

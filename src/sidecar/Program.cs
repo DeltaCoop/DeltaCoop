@@ -17,6 +17,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
     DeltaCoop sidecar (Phase 1 PoC)
       selftest [perfect|lan|goodwan|poorwan|all] [--long]
                                run offline sync self-test (default: all, 12s each)
+      linktest                 real-UDP end-to-end test: 2 sidecars + 2 fake games
       host --peer-port <p> --game-port <g>
                                host: UDP peer link on <p>, game bridge on 127.0.0.1:<g>
       join --host <addr> --peer-port <p> --game-port <g>
@@ -28,6 +29,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 switch (args[0])
 {
     case "selftest": return RunSelfTest(args);
+    case "linktest": return LinkTest.Run();
     case "host":     return RunRuntime(Role.Host, args);
     case "join":     return RunRuntime(Role.Client, args);
     default:
