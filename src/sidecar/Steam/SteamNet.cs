@@ -1,16 +1,15 @@
+using DeltaCoop.Sidecar.Session;
 using DeltaCoop.Sidecar.Transport;
 using Steamworks;
 
 namespace DeltaCoop.Sidecar.Steam;
 
 /// <summary>
-/// Steam lobby + P2P manager. Host creates a lobby and learns the client from the
-/// first P2P session request; client joins a lobby by id and targets the owner.
-/// Uses the classic ISteamNetworking P2P API (stable, simple) for the PoC; a later
-/// pass can move to ISteamNetworkingSockets/SDR behind the same ITransport.
+/// Steam lobby + P2P manager (classic ISteamNetworking P2P, which the two-machine
+/// tests proved stable). Host creates a lobby; clients join it by id or by accepting
+/// an invite and address the lobby owner. Peer key = SteamID.
 ///
-/// Requires: Steam running, steam_appid.txt (e.g. 480) + steam_api64.dll beside the
-/// sidecar exe. Call RunCallbacks() every service tick.
+/// Requires Steam running, steam_appid.txt + a flat-API steam_api64.dll beside the exe.
 /// </summary>
 public sealed class SteamManager : IDisposable
 {
@@ -19,139 +18,134 @@ public sealed class SteamManager : IDisposable
     private CallResult<LobbyCreated_t>? _crCreate;
     private CallResult<LobbyEnter_t>? _crEnter;
 
-    /// <summary>Set when the user accepts a Steam invite; the menu runtime auto-joins it.</summary>
-    public CSteamID PendingJoinLobby { get; private set; } = CSteamID.Nil;
-    public CSteamID TakePendingJoin() { var v = PendingJoinLobby; PendingJoinLobby = CSteamID.Nil; return v; }
-
     public bool Initialized { get; private set; }
-    public bool IsHost { get; private set; }
     public CSteamID LocalSteamId { get; private set; } = CSteamID.Nil;
     public CSteamID Lobby { get; private set; } = CSteamID.Nil;
-    public CSteamID Peer { get; private set; } = CSteamID.Nil;
+    public CSteamID HostId { get; private set; } = CSteamID.Nil;     // lobby owner (client side)
     public bool LobbyReady { get; private set; }
+    public bool LobbyFailed { get; private set; }
+    public CSteamID PendingJoinLobby { get; private set; } = CSteamID.Nil;
 
     public Action<string>? OnLog;
-
     public string LocalName => Initialized ? SteamFriends.GetPersonaName() : "";
-    public string PeerName => (Initialized && Peer != CSteamID.Nil) ? SteamFriends.GetFriendPersonaName(Peer) : "";
 
     public bool Init()
     {
-        if (!SteamAPI.Init())
+        try
         {
-            OnLog?.Invoke("SteamAPI.Init() FAILED (is Steam running? steam_appid.txt + steam_api64.dll present?)");
+            if (!SteamAPI.Init())
+            {
+                OnLog?.Invoke("SteamAPI.Init() FAILED (is Steam running? steam_appid.txt + steam_api64.dll present?)");
+                return false;
+            }
+        }
+        catch (Exception e)
+        {
+            OnLog?.Invoke("SteamAPI.Init() threw: " + e.GetType().Name + ": " + e.Message);
             return false;
         }
         Initialized = true;
         LocalSteamId = SteamUser.GetSteamID();
         _cbP2P = Callback<P2PSessionRequest_t>.Create(r =>
         {
-            // Accept any inbound session; lock the peer if we don't have one yet.
             SteamNetworking.AcceptP2PSessionWithUser(r.m_steamIDRemote);
-            if (Peer == CSteamID.Nil) { Peer = r.m_steamIDRemote; OnLog?.Invoke($"P2P session from {r.m_steamIDRemote} accepted"); }
+            OnLog?.Invoke($"P2P session from {r.m_steamIDRemote} accepted");
         });
-        // A friend accepting our Steam invite (or launching with +connect_lobby) raises this.
         _cbJoinReq = Callback<GameLobbyJoinRequested_t>.Create(r =>
         {
             PendingJoinLobby = r.m_steamIDLobby;
-            OnLog?.Invoke($"invite accepted -> join lobby {r.m_steamIDLobby.m_SteamID}");
+            OnLog?.Invoke($"invite accepted -> lobby {r.m_steamIDLobby.m_SteamID}");
         });
-        OnLog?.Invoke($"Steam initialized as {SteamFriends.GetPersonaName()} ({SteamUser.GetSteamID()})");
+        OnLog?.Invoke($"Steam initialized as {LocalName} ({LocalSteamId})");
         return true;
     }
 
-    /// <summary>Online friends (Steamworks, no overlay needed), most-available first.</summary>
-    public List<(CSteamID id, string name, bool online)> GetOnlineFriends(int max = 12)
-    {
-        var list = new List<(CSteamID, string, bool)>();
-        if (!Initialized) return list;
-        int fc = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
-        for (int i = 0; i < fc; i++)
-        {
-            var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
-            var st = SteamFriends.GetFriendPersonaState(fid);
-            if (st == EPersonaState.k_EPersonaStateOffline) continue;
-            list.Add((fid, SteamFriends.GetFriendPersonaName(fid), true));
-            if (list.Count >= max) break;
-        }
-        return list;
-    }
+    public CSteamID TakePendingJoin() { var v = PendingJoinLobby; PendingJoinLobby = CSteamID.Nil; return v; }
 
-    /// <summary>Invite a friend to our lobby by SteamID (no overlay required).</summary>
-    public bool InviteToLobby(CSteamID friend)
+    public void HostLobby(int maxMembers = LobbyModel.MaxPlayers)
     {
-        if (Lobby == CSteamID.Nil) return false;
-        bool ok = SteamMatchmaking.InviteUserToLobby(Lobby, friend);
-        OnLog?.Invoke($"InviteUserToLobby({friend.m_SteamID}) -> {ok}");
-        return ok;
-    }
-
-    public void HostLobby(int maxMembers = 3)
-    {
-        IsHost = true;
+        LobbyReady = false; LobbyFailed = false;
         _crCreate = CallResult<LobbyCreated_t>.Create((e, fail) =>
         {
-            if (fail || e.m_eResult != EResult.k_EResultOK) { OnLog?.Invoke($"CreateLobby failed: {e.m_eResult}"); return; }
+            if (fail || e.m_eResult != EResult.k_EResultOK) { LobbyFailed = true; OnLog?.Invoke($"CreateLobby failed: {e.m_eResult}"); return; }
             Lobby = new CSteamID(e.m_ulSteamIDLobby);
+            HostId = LocalSteamId;
             LobbyReady = true;
             SteamMatchmaking.SetLobbyData(Lobby, "deltacoop", "1");
-            OnLog?.Invoke($"LOBBY CREATED id={Lobby.m_SteamID}  (share this id for the client to join)");
+            OnLog?.Invoke($"LOBBY CREATED id={Lobby.m_SteamID}");
         });
-        var call = SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, maxMembers);
-        _crCreate.Set(call);
+        _crCreate.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, maxMembers));
         OnLog?.Invoke("creating lobby...");
     }
 
     public void JoinLobby(ulong lobbyId)
     {
-        IsHost = false;
+        LobbyReady = false; LobbyFailed = false;
         _crEnter = CallResult<LobbyEnter_t>.Create((e, fail) =>
         {
-            if (fail) { OnLog?.Invoke("JoinLobby failed"); return; }
+            if (fail || e.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
+            { LobbyFailed = true; OnLog?.Invoke($"JoinLobby failed (response {e.m_EChatRoomEnterResponse})"); return; }
             Lobby = new CSteamID(e.m_ulSteamIDLobby);
-            Peer = SteamMatchmaking.GetLobbyOwner(Lobby);   // host is the lobby owner
+            HostId = SteamMatchmaking.GetLobbyOwner(Lobby);
             LobbyReady = true;
-            OnLog?.Invoke($"JOINED lobby {Lobby.m_SteamID}; host(peer)={Peer.m_SteamID}");
+            OnLog?.Invoke($"JOINED lobby {Lobby.m_SteamID}; host={HostId.m_SteamID}");
         });
-        var call = SteamMatchmaking.JoinLobby(new CSteamID(lobbyId));
-        _crEnter.Set(call);
+        _crEnter.Set(SteamMatchmaking.JoinLobby(new CSteamID(lobbyId)));
         OnLog?.Invoke($"joining lobby {lobbyId}...");
     }
 
-    public void NotePeer(CSteamID sender) { if (Peer == CSteamID.Nil) Peer = sender; }
-
-    public void RunCallbacks() { if (Initialized) SteamAPI.RunCallbacks(); }
-
-    public void Dispose() { if (Initialized) SteamAPI.Shutdown(); }
-}
-
-/// <summary>ITransport over Steam P2P (ISteamNetworking). Peer is resolved by SteamManager.</summary>
-public sealed class SteamP2PTransport : ITransport
-{
-    private readonly SteamManager _mgr;
-    public string Description => "SteamP2P";
-
-    public SteamP2PTransport(SteamManager mgr) { _mgr = mgr; }
-
-    public void Send(byte[] data)
+    public void LeaveLobby()
     {
-        var peer = _mgr.Peer;
-        if (peer == CSteamID.Nil) return;
-        SteamNetworking.SendP2PPacket(peer, data, (uint)data.Length, EP2PSend.k_EP2PSendUnreliable);
+        if (Lobby != CSteamID.Nil) { SteamMatchmaking.LeaveLobby(Lobby); OnLog?.Invoke($"left lobby {Lobby.m_SteamID}"); }
+        Lobby = CSteamID.Nil; HostId = CSteamID.Nil; LobbyReady = false; LobbyFailed = false;
     }
 
-    public bool TryReceive(out byte[] data)
+    public List<(CSteamID id, string name, bool online)> GetOnlineFriends(int max = 12)
     {
-        data = Array.Empty<byte>();
+        var list = new List<(CSteamID, string, bool)>();
+        if (!Initialized) return list;
+        int fc = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
+        for (int i = 0; i < fc && list.Count < max; i++)
+        {
+            var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
+            if (SteamFriends.GetFriendPersonaState(fid) == EPersonaState.k_EPersonaStateOffline) continue;
+            list.Add((fid, SteamFriends.GetFriendPersonaName(fid), true));
+        }
+        return list;
+    }
+
+    public bool InviteToLobby(CSteamID friend)
+    {
+        if (Lobby == CSteamID.Nil) return false;
+        bool ok = SteamMatchmaking.InviteUserToLobby(Lobby, friend);
+        OnLog?.Invoke($"InviteUserToLobby -> {ok}");
+        return ok;
+    }
+
+    public void RunCallbacks() { if (Initialized) SteamAPI.RunCallbacks(); }
+    public void Dispose() { if (Initialized) { LeaveLobby(); SteamAPI.Shutdown(); } }
+}
+
+/// <summary>ITransport over Steam P2P. Peer key = SteamID (64-bit).</summary>
+public sealed class SteamP2PTransport : ITransport
+{
+    public string Description => "SteamP2P";
+
+    public void Send(ulong peer, byte[] data)
+    {
+        if (peer == 0) return;
+        SteamNetworking.SendP2PPacket(new CSteamID(peer), data, (uint)data.Length, EP2PSend.k_EP2PSendUnreliable);
+    }
+
+    public bool TryReceive(out ulong peer, out byte[] data)
+    {
+        peer = 0; data = Array.Empty<byte>();
         if (!SteamNetworking.IsP2PPacketAvailable(out uint size) || size == 0) return false;
         var buf = new byte[size];
-        if (SteamNetworking.ReadP2PPacket(buf, size, out uint read, out CSteamID sender))
-        {
-            _mgr.NotePeer(sender);
-            data = (read == (uint)buf.Length) ? buf : buf[..(int)read];
-            return true;
-        }
-        return false;
+        if (!SteamNetworking.ReadP2PPacket(buf, size, out uint read, out CSteamID sender)) return false;
+        peer = sender.m_SteamID;
+        data = read == (uint)buf.Length ? buf : buf[..(int)read];
+        return true;
     }
 
     public void Dispose() { }

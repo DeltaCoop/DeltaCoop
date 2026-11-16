@@ -77,17 +77,16 @@ public sealed class SnapshotInterpolator
     {
         // Only interpolate continuous fields across the SAME room; snap discrete ones.
         bool sameRoom = a.RoomId == b.RoomId;
-        return new PlayerState
+        // Start from the NEWER snapshot so every discrete field (sprite, scale, room,
+        // facing, hp, ...) is carried automatically, then blend only the position.
+        // (Listing fields by hand here once dropped image_xscale/yscale, which made
+        // remote players render at half size in the Dark World.)
+        var r = b;
+        if (sameRoom)
         {
-            X = sameRoom ? a.X + (b.X - a.X) * t : b.X,
-            Y = sameRoom ? a.Y + (b.Y - a.Y) * t : b.Y,
-            RoomId = b.RoomId,
-            Facing = b.Facing,
-            MoveState = b.MoveState,
-            SpriteIndex = b.SpriteIndex,
-            ImageIndex = b.ImageIndex,      // animation advances locally on the game side
-            Hp = b.Hp,
-            TickStamp = b.TickStamp
-        };
+            r.X = a.X + (b.X - a.X) * t;
+            r.Y = a.Y + (b.Y - a.Y) * t;
+        }
+        return r;
     }
 }

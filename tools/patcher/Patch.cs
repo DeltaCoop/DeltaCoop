@@ -135,6 +135,42 @@ public static class Patch
         return 0;
     }
 
+    /// <summary>Decompile EVERY root code entry to <outDir>/&lt;name&gt;.gml (research; read-only).</summary>
+    public static int DumpAll(string inPath, string outDir)
+    {
+        if (!File.Exists(inPath)) throw new FileNotFoundException("input not found", inPath);
+        UndertaleData data;
+        using (var fs = new FileStream(inPath, FileMode.Open, FileAccess.Read))
+            data = UndertaleIO.Read(fs);
+        Directory.CreateDirectory(outDir);
+        var glob = new UndertaleModLib.Decompiler.GlobalDecompileContext(data);
+        var settings = data.ToolInfo.DecompilerSettings;
+        int ok = 0, fail = 0;
+        var roots = data.Code.Where(c => c is not null && c.ParentEntry is null).ToList();
+        Parallel.ForEach(roots, code =>
+        {
+            string name = code.Name.Content;
+            try
+            {
+                string gml = new Underanalyzer.Decompiler.DecompileContext(glob, code, settings).DecompileToString();
+                File.WriteAllText(Path.Combine(outDir, name + ".gml"), gml);
+                Interlocked.Increment(ref ok);
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(Path.Combine(outDir, name + ".FAILED.txt"), ex.Message);
+                Interlocked.Increment(ref fail);
+            }
+        });
+        // Object/room/sprite name tables help map numeric ids in decompiled code.
+        File.WriteAllLines(Path.Combine(outDir, "_objects.txt"), data.GameObjects.Select((o, i) => $"{i}\t{o?.Name?.Content}\tparent={o?.ParentId?.Name?.Content}\tpersistent={o?.Persistent}"));
+        File.WriteAllLines(Path.Combine(outDir, "_rooms.txt"), data.Rooms.Select((o, i) => $"{i}\t{o?.Name?.Content}"));
+        File.WriteAllLines(Path.Combine(outDir, "_sprites.txt"), data.Sprites.Select((o, i) => $"{i}\t{o?.Name?.Content}"));
+        File.WriteAllLines(Path.Combine(outDir, "_room_order.txt"), data.GeneralInfo.RoomOrder.Select((o, i) => $"{i}\t{o?.Resource?.Name?.Content}"));
+        Console.WriteLine($"[dumpall] {ok} decompiled, {fail} failed -> {outDir}");
+        return 0;
+    }
+
     public static int Inspect(string inPath, string roomName)
     {
         if (!File.Exists(inPath)) throw new FileNotFoundException("input not found", inPath);

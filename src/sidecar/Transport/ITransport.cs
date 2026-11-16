@@ -1,19 +1,14 @@
 namespace DeltaCoop.Sidecar.Transport;
 
 /// <summary>
-/// A datagram link to the single peer (PoC = star of 2; host has one client).
-/// Unreliable, unordered, message-framed. Gameplay never touches this directly —
-/// NetSession is the only consumer, so the transport can be swapped (InMemory for
-/// tests, UDP for loopback/LAN, Steam P2P later) without changing sync code.
+/// Datagram transport addressed by an opaque 64-bit peer key (a SteamID for Steam,
+/// an endpoint id for UDP, a node id in memory). Unreliable and unordered: the
+/// session layer adds reliability where it needs it. One host talks to N clients
+/// through the same transport; a client only ever talks to the host.
 /// </summary>
 public interface ITransport : IDisposable
 {
-    /// <summary>Send one datagram to the peer. Fire-and-forget; loss is allowed.</summary>
-    void Send(byte[] data);
-
-    /// <summary>Non-blocking poll for one received datagram. Returns false if none ready.</summary>
-    bool TryReceive(out byte[] data);
-
-    /// <summary>Human-readable description for logs.</summary>
+    void Send(ulong peer, byte[] data);
+    bool TryReceive(out ulong peer, out byte[] data);
     string Description { get; }
 }

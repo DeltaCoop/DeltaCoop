@@ -19,21 +19,35 @@ public static class Wire
     /// v3: PlayerState carries f32 image_xscale/image_yscale so the remote avatar is
     ///     drawn at the correct size (obj_mainchara uses scale 2 in the dark world).
     /// v4: HELLO/WELCOME carry a persona name; new Ready message + lobby readiness.
-    public const ushort ProtocolVersion = 4;
+    /// v5: multi-peer star topology (up to 4 players); reliable ordered channel
+    ///     (Rel/Ack, fragmentation); host-authoritative lobby with character slots;
+    ///     opaque game messages (reliable + unreliable); PlayerState carries the pid.
+    ///     Full description: docs/PROTOCOL.md
+    public const ushort ProtocolVersion = 5;
 
     public const int HeaderSize = 2 /*magic*/ + 2 /*version*/ + 1 /*type*/ + 1 /*flags*/ + 1 /*sender*/ + 2 /*seq*/;
 }
 
 public enum MsgType : byte
 {
-    Hello       = 1,  // client -> host  : request to join
-    Welcome     = 2,  // host -> client  : assigned player id + host clock
-    Reject      = 3,  // host -> client  : version mismatch / full
-    PlayerState = 4,  // any -> peer     : position/animation snapshot (unreliable, high rate)
-    Ping        = 5,  // any -> peer     : RTT probe
-    Pong        = 6,  // any -> peer     : RTT reply (echoes ping time)
-    Bye         = 7,  // any -> peer     : graceful disconnect
-    Ready       = 8,  // any -> peer     : lobby readiness flag (u8 0/1)
+    Hello       = 1,  // client -> host  : u64 token, str name            (resent until Welcome)
+    Welcome     = 2,  // host -> client  : u8 pid, u32 hostClockMs, str hostName
+    Reject      = 3,  // host -> client  : u8 reason
+    PlayerState = 4,  // any -> peer     : u8 pid, PlayerState            (unreliable, 20 Hz)
+    Ping        = 5,  // any -> peer     : u32 timeMs
+    Pong        = 6,  // any -> peer     : u32 echoedTimeMs
+    Bye         = 7,  // any -> peer     : u8 reason
+    Rel         = 8,  // any -> peer     : u16 rseq, u8 flags(bit0 = more fragments), u8 inner, payload
+    Ack         = 9,  // any -> peer     : u16 rseq  (cumulative: everything <= rseq was delivered)
+    GameMsgU    = 10, // any -> peer     : u8 target, u8 fromPid, payload (unreliable game message)
+}
+
+/// <summary>Message kinds carried inside the reliable channel (MsgType.Rel).</summary>
+public enum RelType : byte
+{
+    LobbyState = 1,   // host -> client  : serialized LobbyModel
+    LobbyReq   = 2,   // client -> host  : u8 kind (1 pick char, 2 set ready), u8 value
+    GameMsg    = 3,   // any -> peer     : u8 target, u8 fromPid, payload (reliable, ordered game message)
 }
 
 /// <summary>Reason codes for Reject/Bye.</summary>
@@ -74,6 +88,8 @@ public sealed class ByteWriter
         Ensure(bytes.Length + 1); bytes.CopyTo(_buf.AsSpan(_pos)); _pos += bytes.Length; _buf[_pos++] = 0;
     }
 
+    public void Bytes(ReadOnlySpan<byte> b) { Ensure(b.Length); b.CopyTo(_buf.AsSpan(_pos)); _pos += b.Length; }
+
     public byte[] ToArray() => _buf.AsSpan(0, _pos).ToArray();
     public int Length => _pos;
 }
@@ -86,6 +102,9 @@ public ref struct ByteReader
     public ByteReader(ReadOnlySpan<byte> s) { _s = s; _pos = 0; }
 
     public int Remaining => _s.Length - _pos;
+    /// <summary>All remaining bytes (consumes them).</summary>
+    public byte[] Rest() { var b = _s.Slice(_pos).ToArray(); _pos = _s.Length; return b; }
+    public byte[] Take(int n) { Need(n); var b = _s.Slice(_pos, n).ToArray(); _pos += n; return b; }
     private void Need(int n) { if (_pos + n > _s.Length) throw new FormatException("truncated packet"); }
 
     public byte U8()  { Need(1); return _s[_pos++]; }

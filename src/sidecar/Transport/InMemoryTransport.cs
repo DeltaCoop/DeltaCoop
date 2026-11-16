@@ -1,65 +1,75 @@
 namespace DeltaCoop.Sidecar.Transport;
 
-/// <summary>Tunable link characteristics for the in-memory transport (tests).</summary>
+/// <summary>Tunable link characteristics for the in-memory network (tests).</summary>
 public sealed record LinkProfile(double OneWayLatencyMs, double JitterMs, double LossProbability)
 {
     public static readonly LinkProfile Perfect = new(0, 0, 0);
     public static readonly LinkProfile Lan     = new(2, 1, 0.0);
     public static readonly LinkProfile GoodWan = new(35, 8, 0.01);   // ~70ms RTT, 1% loss
     public static readonly LinkProfile PoorWan = new(90, 40, 0.05);  // ~180ms RTT, 5% loss
+    public static readonly LinkProfile Awful   = new(150, 80, 0.20); // stress: 20% loss, reordering
 }
 
 /// <summary>
-/// Deterministic-ish in-memory transport pair used by the self-test. Simulates
-/// one-way latency, jitter and packet loss against a shared virtual clock.
-/// Not thread-safe by design: the self-test drives both ends from one loop.
+/// In-memory datagram network for tests: any number of nodes, simulated latency,
+/// jitter (=> reordering), loss and duplication against a shared virtual clock.
+/// Single-threaded by design (the test loop drives every node).
 /// </summary>
-public sealed class InMemoryTransport : ITransport
+public sealed class InMemoryHub
 {
-    private sealed class Pending { public double DueAt; public byte[] Data = Array.Empty<byte>(); }
+    private sealed class Pending { public double DueAt; public ulong From; public byte[] Data = Array.Empty<byte>(); }
 
-    private readonly Func<double> _clockSeconds;
+    private readonly Func<double> _clock;
     private readonly LinkProfile _profile;
     private readonly Random _rng;
-    private readonly Queue<Pending> _inbox = new();
-    private InMemoryTransport? _peer;
+    private readonly Dictionary<ulong, List<Pending>> _inboxes = new();
+    public double DuplicateProbability = 0;
 
-    public string Description { get; }
+    public InMemoryHub(Func<double> clock, LinkProfile profile, int seed = 12345)
+    { _clock = clock; _profile = profile; _rng = new Random(seed); }
 
-    private InMemoryTransport(string name, Func<double> clock, LinkProfile profile, int seed)
+    public ITransport CreateNode(ulong id)
     {
-        Description = $"InMemory({name}, {profile.OneWayLatencyMs}ms±{profile.JitterMs}, loss={profile.LossProbability:P0})";
-        _clockSeconds = clock; _profile = profile; _rng = new Random(seed);
+        _inboxes[id] = new List<Pending>();
+        return new Node(this, id);
     }
 
-    /// <summary>Create a connected A/B pair sharing one virtual clock.</summary>
-    public static (InMemoryTransport a, InMemoryTransport b) CreatePair(Func<double> clock, LinkProfile profile, int seed = 12345)
-    {
-        var a = new InMemoryTransport("A", clock, profile, seed);
-        var b = new InMemoryTransport("B", clock, profile, seed + 1);
-        a._peer = b; b._peer = a;
-        return (a, b);
-    }
+    /// <summary>Simulate a node vanishing (its packets stop flowing both ways).</summary>
+    public void Kill(ulong id) => _inboxes.Remove(id);
 
-    public void Send(byte[] data)
+    private void Deliver(ulong from, ulong to, byte[] data)
     {
-        if (_peer is null) return;
-        if (_rng.NextDouble() < _profile.LossProbability) return; // dropped in flight
-        double jitter = (_rng.NextDouble() * 2 - 1) * _profile.JitterMs;
-        double delayMs = Math.Max(0, _profile.OneWayLatencyMs + jitter);
-        _peer._inbox.Enqueue(new Pending { DueAt = _clockSeconds() + delayMs / 1000.0, Data = (byte[])data.Clone() });
-    }
-
-    public bool TryReceive(out byte[] data)
-    {
-        if (_inbox.Count > 0 && _inbox.Peek().DueAt <= _clockSeconds())
+        if (!_inboxes.ContainsKey(from) || !_inboxes.TryGetValue(to, out var inbox)) return;
+        int copies = _rng.NextDouble() < DuplicateProbability ? 2 : 1;
+        for (int c = 0; c < copies; c++)
         {
-            data = _inbox.Dequeue().Data;
-            return true;
+            if (_rng.NextDouble() < _profile.LossProbability) continue;
+            double jitter = (_rng.NextDouble() * 2 - 1) * _profile.JitterMs;
+            double delay = Math.Max(0, _profile.OneWayLatencyMs + jitter) / 1000.0;
+            inbox.Add(new Pending { DueAt = _clock() + delay, From = from, Data = (byte[])data.Clone() });
         }
-        data = Array.Empty<byte>();
-        return false;
     }
 
-    public void Dispose() { _inbox.Clear(); _peer = null; }
+    private bool TryTake(ulong id, out ulong from, out byte[] data)
+    {
+        from = 0; data = Array.Empty<byte>();
+        if (!_inboxes.TryGetValue(id, out var inbox)) return false;
+        double now = _clock();
+        int best = -1;
+        for (int i = 0; i < inbox.Count; i++)
+            if (inbox[i].DueAt <= now && (best < 0 || inbox[i].DueAt < inbox[best].DueAt)) best = i;
+        if (best < 0) return false;
+        from = inbox[best].From; data = inbox[best].Data; inbox.RemoveAt(best);
+        return true;
+    }
+
+    private sealed class Node : ITransport
+    {
+        private readonly InMemoryHub _hub; private readonly ulong _id;
+        public Node(InMemoryHub hub, ulong id) { _hub = hub; _id = id; }
+        public string Description => $"InMemory(node {_id})";
+        public void Send(ulong peer, byte[] data) => _hub.Deliver(_id, peer, data);
+        public bool TryReceive(out ulong peer, out byte[] data) => _hub.TryTake(_id, out peer, out data);
+        public void Dispose() { }
+    }
 }

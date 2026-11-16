@@ -42,3 +42,8 @@ desktop.ini
 
 # === Keep empty tracked dirs ===
 !.gitkeep
+
+# === Third-party reference mod + research dumps (never commit) ===
+/deltarunelocalmultiplayer/
+/research_dump/
+/reference/

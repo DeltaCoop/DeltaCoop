@@ -40,6 +40,9 @@ static int Run(string[] args)
     if (args.Length > 0 && args[0] == "inspect")
         return Patch.Inspect(GetArg(args, "--in", ""), GetArg(args, "--room", "ROOM_INITIALIZE"));
 
+    if (args.Length > 0 && args[0] == "dumpall")
+        return Patch.DumpAll(GetArg(args, "--in", ""), GetArg(args, "--out", ""));
+
     if (args.Length > 0 && args[0] == "decompile")
     {
         string code = GetArg(args, "--code", "");

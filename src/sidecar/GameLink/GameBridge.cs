@@ -6,61 +6,46 @@ using DeltaCoop.Sidecar.Session;
 namespace DeltaCoop.Sidecar.GameLink;
 
 /// <summary>
-/// Localhost UDP bridge between the DELTARUNE game instance and this sidecar.
-/// The game (GML obj_mp_net) uses built-in network_* functions to exchange compact
-/// binary messages with the sidecar on 127.0.0.1. This keeps all Steam/peer code in
-/// the sidecar; the game only knows "send my state, receive remote states".
+/// Localhost UDP link between a DELTARUNE process (launcher or chapter) and this
+/// sidecar. The game uses GameMaker's built-in network_* functions; everything
+/// Steam/peer related stays in the sidecar. The sidecar outlives the launcher ->
+/// chapter switch (game_change), so the lobby/session survives it: whichever game
+/// context says HELLO last is "the game".
 ///
-/// LOCAL protocol (distinct from the peer Wire protocol), little-endian:
-///   game -> sidecar:
-///     0x01 HELLO       : u8 localProtoVer
-///     0x02 STATE       : f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
-///     0x03 CREATELOBBY : (no args)                -> ask the sidecar to host a Steam lobby
-///     0x04 JOINLOBBY   : cstr lobbyIdDecimal      -> ask the sidecar to join a lobby by id
-///     0x05 SETREADY    : u8 ready                 -> set local lobby readiness
-///   sidecar -> game:
-///     0x81 WELCOME : u8 localPlayerId
-///     0x82 UPSERT  : u8 pid, u8 online, f32 x, f32 y, u16 room, u8 facing, u8 move, u16 sprite, f32 image, f32 xscale, f32 yscale, u16 hp
-///     0x83 REMOVE  : u8 pid
-///     0x84 LOBBY   : cstr lobbyIdDecimal, u8 role(0 none/1 host/2 client), u8 phase(0 idle/1 creating/
-///                    2 hosting/3 joining/4 connected), u8 selfReady, u8 selfId, cstr selfName,
-///                    u8 count, { u8 pid, u8 online, u8 ready, cstr name } * count
-/// Lobby ids are sent as DECIMAL STRINGS: a Steam lobby id is a 64-bit value that
-/// exceeds GameMaker's double precision, so it is never a number on the game side.
-/// NOTE: runtime path — exercised with the patched game, NOT in the offline self-test.
+/// LOCAL protocol v2 (little-endian; strings are NUL-terminated = GM buffer_string).
+/// Full table: docs/PROTOCOL.md.  Lobby ids travel as DECIMAL STRINGS because a
+/// 64-bit Steam id does not fit GameMaker's double-precision numbers.
 /// </summary>
 public sealed class GameBridge : IDisposable
 {
-    public const byte GHello = 0x01, GState = 0x02, GCreateLobby = 0x03, GJoinLobby = 0x04, GSetReady = 0x05,
-                      GInvite = 0x06, GRefreshFriends = 0x07;
-    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85;
-    public const byte LocalProtoVersion = 1;
+    // game -> sidecar
+    public const byte GHello = 0x01, GState = 0x02, GCreate = 0x03, GJoin = 0x04, GReady = 0x05, GInvite = 0x06,
+                      GPickChar = 0x08, GConfig = 0x09, GStart = 0x0A, GLeave = 0x0B, GMsg = 0x0C, GUnstart = 0x0D;
+    // sidecar -> game
+    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85, SMsg = 0x86, SPeer = 0x87;
+    public const byte LocalProtoVersion = 2;
+
+    /// <summary>A decoded command from the game.</summary>
+    public readonly record struct Command(byte Op, byte A, byte B, byte C, byte D, byte E, string Text, byte[] Data);
 
     private readonly UdpClient _udp;
-    private IPEndPoint? _game;         // learned from the game's first packet
+    private IPEndPoint? _game;
     public bool GameConnected => _game is not null;
     public PlayerState LatestLocal { get; private set; }
     public bool HasLocal { get; private set; }
-
-    // One-shot inbound lobby commands from the game (consumed by the menu runtime).
-    private bool _createReq;
-    private string? _joinReq;
-    private bool _readyReq, _readyPending;
-    private string? _inviteReq;
-    private bool _refreshReq;
-    public bool TakeCreateLobby() { bool v = _createReq; _createReq = false; return v; }
-    public bool TryTakeJoin(out string lobbyId) { lobbyId = _joinReq ?? ""; bool v = _joinReq is not null; _joinReq = null; return v; }
-    public bool TryTakeReady(out bool ready) { ready = _readyReq; bool v = _readyPending; _readyPending = false; return v; }
-    public bool TryTakeInvite(out string friendId) { friendId = _inviteReq ?? ""; bool v = _inviteReq is not null; _inviteReq = null; return v; }
-    public bool TakeRefreshFriends() { bool v = _refreshReq; _refreshReq = false; return v; }
+    public byte GameContext { get; private set; }       // 0 launcher, 1 chapter
+    public byte GameChapter { get; private set; }
+    public int HelloCount { get; private set; }         // bumps whenever a game context (re)announces itself
+    public readonly Queue<Command> Commands = new();
 
     public GameBridge(int listenPort)
     {
         _udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, listenPort));
         _udp.Client.Blocking = false;
+        try { _udp.Client.IOControl(unchecked((int)0x9800000C), new byte[] { 0 }, null); } catch { }
     }
 
-    /// <summary>Drain messages from the game. Returns true if a new local state arrived.</summary>
+    /// <summary>Drain datagrams from the game. Returns true if a new local player state arrived.</summary>
     public bool Pump()
     {
         bool gotState = false;
@@ -70,43 +55,51 @@ public sealed class GameBridge : IDisposable
             {
                 IPEndPoint? from = null;
                 var data = _udp.Receive(ref from);
-                _game = from;
-                // GameMaker's network_send_udp prepends a 12-byte header
-                // (magic 0xDEADC0DE + size). Strip it; the game's own receive path
-                // is raw, so sidecar->game stays headerless.
+                // GameMaker's network_send_udp prepends a 12-byte header (0xDEADC0DE, 12, size).
                 int off = 0;
-                if (data.Length >= 12 && data[0] == 0xDE && data[1] == 0xC0 && data[2] == 0xAD && data[3] == 0xDE)
-                    off = 12;
+                if (data.Length >= 12 && data[0] == 0xDE && data[1] == 0xC0 && data[2] == 0xAD && data[3] == 0xDE) off = 12;
                 if (data.Length < off + 1) continue;
                 byte op = data[off];
                 var r = new ByteReader(data.AsSpan(off + 1));
-                switch (op)
+                try
                 {
-                    case GHello: /* u8 ver */ break;
-                    case GCreateLobby: _createReq = true; break;
-                    case GJoinLobby:
-                        try { _joinReq = r.CStr(); } catch (FormatException) { }
-                        break;
-                    case GSetReady:
-                        try { _readyReq = r.U8() != 0; _readyPending = true; } catch (FormatException) { }
-                        break;
-                    case GInvite:
-                        try { _inviteReq = r.CStr(); } catch (FormatException) { }
-                        break;
-                    case GRefreshFriends: _refreshReq = true; break;
-                    case GState:
-                        try
-                        {
+                    switch (op)
+                    {
+                        case GHello:
+                            _game = from;
+                            _ = r.U8(); GameContext = r.Remaining > 0 ? r.U8() : (byte)1; GameChapter = r.Remaining > 0 ? r.U8() : (byte)0;
+                            HelloCount++; HasLocal = false;
+                            break;
+                        case GState:
+                            _game = from;
                             LatestLocal = new PlayerState
                             {
                                 X = r.F32(), Y = r.F32(), RoomId = r.U16(), Facing = r.U8(), MoveState = r.U8(),
                                 SpriteIndex = r.U16(), ImageIndex = r.F32(), XScale = r.F32(), YScale = r.F32(), Hp = r.U16()
                             };
                             HasLocal = true; gotState = true;
+                            break;
+                        case GCreate: case GStart: case GLeave: case GUnstart:
+                            Commands.Enqueue(new Command(op, 0, 0, 0, 0, 0, "", Array.Empty<byte>())); break;
+                        case GJoin: case GInvite:
+                            Commands.Enqueue(new Command(op, 0, 0, 0, 0, 0, r.CStr(), Array.Empty<byte>())); break;
+                        case GReady: case GPickChar:
+                            Commands.Enqueue(new Command(op, r.U8(), 0, 0, 0, 0, "", Array.Empty<byte>())); break;
+                        case GConfig:
+                        {
+                            byte ch = r.U8(), slot = r.U8(), cmask = r.U8(), pmask = r.U8(), perm = r.U8();
+                            Commands.Enqueue(new Command(op, ch, slot, cmask, pmask, perm, r.CStr(), Array.Empty<byte>()));
+                            break;
                         }
-                        catch (FormatException) { /* ignore malformed */ }
-                        break;
+                        case GMsg:
+                        {
+                            byte reliable = r.U8(), target = r.U8();
+                            Commands.Enqueue(new Command(op, reliable, target, 0, 0, 0, "", r.Rest()));
+                            break;
+                        }
+                    }
                 }
+                catch (FormatException) { /* ignore a malformed datagram */ }
             }
         }
         catch (SocketException) { }
@@ -123,27 +116,28 @@ public sealed class GameBridge : IDisposable
     });
 
     public void SendRemove(byte pid) => SendToGame(w => { w.U8(SRemove); w.U8(pid); });
+    public void SendPeerEvent(byte pid, bool joined) => SendToGame(w => { w.U8(SPeer); w.U8(pid); w.U8(joined ? (byte)1 : (byte)0); });
+    public void SendGameMsg(byte fromPid, byte[] payload) => SendToGame(w => { w.U8(SMsg); w.U8(fromPid); w.Bytes(payload); });
 
-    public readonly record struct LobbyMember(byte Pid, bool Online, bool Ready, string Name);
-
-    public void SendLobbyState(string lobbyIdDecimal, byte role, byte phase, bool selfReady, byte selfId,
-                               string selfName, IReadOnlyList<LobbyMember> members) => SendToGame(w =>
+    public void SendLobby(string lobbyId, byte role, byte phase, byte selfId, string status, string backend, LobbyModel l) => SendToGame(w =>
     {
         w.U8(SLobby);
-        w.CStr(lobbyIdDecimal ?? "");
-        w.U8(role); w.U8(phase); w.U8(selfReady ? (byte)1 : (byte)0); w.U8(selfId); w.CStr(selfName ?? "");
-        w.U8((byte)members.Count);
-        foreach (var m in members)
-        { w.U8(m.Pid); w.U8(m.Online ? (byte)1 : (byte)0); w.U8(m.Ready ? (byte)1 : (byte)0); w.CStr(m.Name ?? ""); }
+        w.CStr(lobbyId); w.U8(role); w.U8(phase); w.U8(selfId);
+        w.U8(l.Chapter); w.U8(unchecked((byte)l.SaveSlot)); w.U8(l.CharMask); w.U8(l.PartyMask);
+        w.U8((byte)((l.KrisCanEquip ? 1 : 0) | (l.Started ? 2 : 0))); w.U8(l.StartNonce);
+        w.CStr(l.SaveLabel); w.CStr(status); w.CStr(backend);
+        w.U8((byte)l.Members.Count);
+        foreach (var m in l.Members)
+        {
+            w.U8(m.Pid); w.U8(m.Char); w.U8((byte)((m.Ready ? 1 : 0) | (m.Online ? 2 : 0))); w.CStr(m.Name);
+        }
     });
 
-    public readonly record struct Friend(string IdDecimal, string Name, bool Online);
-
-    public void SendFriends(IReadOnlyList<Friend> friends) => SendToGame(w =>
+    public void SendFriends(IReadOnlyList<(string id, string name)> friends) => SendToGame(w =>
     {
         w.U8(SFriends);
         w.U8((byte)Math.Min(friends.Count, 255));
-        foreach (var f in friends) { w.CStr(f.IdDecimal ?? ""); w.CStr(f.Name ?? ""); w.U8(f.Online ? (byte)1 : (byte)0); }
+        foreach (var f in friends) { w.CStr(f.id); w.CStr(f.name); }
     });
 
     private void SendToGame(Action<ByteWriter> body)
