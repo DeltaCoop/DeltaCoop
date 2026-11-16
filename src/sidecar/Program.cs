@@ -106,19 +106,26 @@ static int RunRuntime(Role role, string[] args)
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; session.SendBye(DisconnectReason.UserQuit); Environment.Exit(0); };
     log.Info("running. Ctrl+C to quit.");
 
+    const double upsertHz = 60.0;           // game-bound update cadence
+    double lastUpsert = 0;
     while (true)
     {
+        double t = now();
         if (bridge.Pump() && bridge.HasLocal) session.SubmitLocalState(bridge.LatestLocal);
         session.Update();
 
         if (!welcomed && session.Connected && role == Role.Client) { bridge.SendWelcome(session.LocalId); welcomed = true; }
         if (role == Role.Host && bridge.GameConnected) bridge.SendWelcome(session.LocalId);
 
-        foreach (var kv in session.Remotes)
-            if (session.TryGetRemoteRender(kv.Key, out var st, out bool online))
-                bridge.SendUpsert(kv.Key, online, st);
+        if (t - lastUpsert >= 1.0 / upsertHz)
+        {
+            lastUpsert = t;
+            foreach (var kv in session.Remotes)
+                if (session.TryGetRemoteRender(kv.Key, out var st, out bool online))
+                    bridge.SendUpsert(kv.Key, online, st);
+        }
 
-        Thread.Sleep(2); // ~500 Hz service loop; network cadence is rate-limited inside the session
+        Thread.Sleep(1); // service loop; peer cadence rate-limited in the session, game cadence throttled above
     }
 }
 
