@@ -9,6 +9,10 @@
 │    scr_mp_core   link, session│                      │                               │
 │    scr_mp_chars  ownership    │                      │                               │
 │    scr_mp_world  shared state │                      │                               │
+│    scr_mp_coop   presence/HUD │                      │                               │
+│    scr_mp_exit   exits, ready │                      │                               │
+│    scr_mp_dialog text, votes  │                      │                               │
+│    scr_mp_battle shared battle│                      │                               │
 │    scr_mp_api    mod API      │                      │                               │
 └──────────────┬────────────────┘                      └──────────────┬────────────────┘
    loopback UDP│ local protocol v2                                    │
@@ -31,6 +35,7 @@
 | **Game core** (`scr_mp_core`) | sidecar link, lobby view, session lifecycle, queries (`mp_active`, `mp_is_host`, `mp_owner_of`…) | world rules |
 | **Ownership** (`scr_mp_chars`) | which player drives which character, on every screen | networking |
 | **Shared world** (`scr_mp_world`) | the host-authoritative campaign state, snapshot, room follow, save guard, permissions | drawing |
+| **Cooperative play** (`scr_mp_coop`, `scr_mp_exit`, `scr_mp_dialog`, `scr_mp_battle`) | who decides what, moment to moment: the input gate, presence/AFK/HUD, exits, ready checks, dialogue authority, votes, battle control — see `docs/COOP_GAMEPLAY.md` | changing what the game does with a press |
 | **API** (`scr_mp_api`) | the public surface for other mods | — |
 
 Separation that matters: **networking knows nothing about DELTARUNE; gameplay sync knows nothing about Steam.**
@@ -61,8 +66,11 @@ does not yet.
   is the truth, so simultaneous conflicting changes converge.
 - **Snapshot**: a joining/late client asks the host until it receives the full tracked state, then enters
   the host's room. This is the host's save travelling in memory.
-- **Rooms**: any player's room change is announced (after flushing pending state), ordered by the host,
-  and followed by everyone through the game's own door logic.
+- **Rooms**: exits are cooperative — proposed, gathered at, confirmed, then the host's GO runs the door
+  in every game. Room changes that are not doors (story) are announced and followed, ordered by the host.
+- **Dialogue / battles**: one player decides at a time (the Kris player for text, each character's owner
+  for that character's commands, timing and soul); the original code runs in every game, fed with the
+  deciding player's presses. Details: `docs/COOP_GAMEPLAY.md`.
 - **Responsiveness**: a player's own movement is never delayed — it is simulated locally and streamed
   (20 Hz, unreliable, interpolated 100 ms behind on receivers).
 
@@ -86,16 +94,13 @@ chapter select ──"Multiplayer"──► lobby (create / join) ──► pick
 
 ## Known limitations (precise)
 
-1. **Cutscenes/dialogue are not mirrored.** A cutscene plays only for the player who triggered it; the
-   others receive its *results* (flags, plot, party, items, room). During cutscenes the local player object
-   is still used as "Kris" by the game's scripts, so a player wearing another character sees their avatar
-   perform Kris's cutscene moves.
-2. **Battles are not shared.** The player who touches an enemy fights alone; HP/items/gold still sync.
-   A player in battle is not pulled to another room until the battle ends.
-3. **Simultaneous inventory writes to the same slot** resolve by host order (one item can be lost). Use
-   `mp_claim` for one-time rewards in mods; a host-side item grant path for vanilla pickups is future work.
-4. **Local co-op (several players on one PC)** is designed into the ownership table but not implemented.
-5. **No host migration.** If the host leaves, clients keep retrying; the shared world lives in the host's game.
-6. **The Multiplayer entry is on the chapter-select list**; if the launcher first shows "Continue from
+The full list for the cooperative systems is in `docs/COOP_GAMEPLAY.md` §6. In short:
+1. Not yet tested between two real machines over Steam with v0.7 (everything ran on one PC, loopback UDP).
+2. Battles are tested in Chapter 1 only; Chapters 2–5 compile and pass the smoke test, their battles and
+   special SOUL modes were not played cooperatively.
+3. Cutscene *movement* is not mirrored (text is). Aimed bullets aim at your own soul on your screen.
+4. Local co-op (several players on one PC) is designed into the ownership table but not implemented.
+5. No host migration. If the host leaves, clients keep retrying; the shared world lives in the host's game.
+6. The Multiplayer entry is on the chapter-select list; if the launcher first shows "Continue from
    Chapter N?", choose "No"/"Chapter Select" to reach it.
 7. Steam uses AppID 480 (Spacewar) for lobbies; see `docs/phase1/STEAM_INVITES.md` for what that limits.

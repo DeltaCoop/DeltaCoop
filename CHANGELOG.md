@@ -5,6 +5,32 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-18 — Cooperative play (v0.7)
+- **Audit** of the original input, text, choice, door, collision, battle (menu, attack bars, Rude Buster,
+  soul, damage, enemy turn), equipment and inventory code; every hook point listed in `docs/COOP_GAMEPLAY.md`.
+- **Input gate**: one place right after the game reads the keyboard decides whose presses count; every
+  system feeds the original code with the deciding player's presses.
+- **Cooperative exits**: walking into a door proposes it; the party gathers, confirms (Z/X), walking away
+  withdraws only your confirmation; the host's GO runs the door's own transition in every game. AFK marker.
+  Story transitions keep the host-ordered follow.
+- **Shared dialogue**: only the Kris player (else the host) advances text; dialogues one game runs are
+  mirrored with the game's own text box; choices synced; optional party votes (majority, tie → Kris).
+- **Shared battles (Chapter 1 tested)**: one battle for everyone; each player commands their own character
+  (unplayed characters → Kris); own attack bar; Rude Buster timed by Susie's player; colored souls; synced
+  randomness, TP and a host checkpoint; DEFEND for absent players; catch-up after a reconnect.
+- **Inventory/equipment**: compare-and-swap item changes (no duplicates or lost pick-ups); the original EQUIP
+  menu limited to your own character.
+- **Presence**: status, HUD player list, markers, "!" over checked objects; personal visual settings stored
+  by the sidecar outside the save folder (F2 → SETTINGS); host options in the lobby and F2.
+- **Ready check** before scripted battles (host option); general ready API for mods (API version 2).
+- **Fixed**: Susie/Ralsei/Noelle drawn with their feet below the collision box ("walking on walls") — now
+  aligned like the game's own followers; v0.6 room auto-teleport replaced by cooperative exits.
+- **Robustness**: DeltaCoop code runs inside try/catch — an error is logged, the game continues.
+- **Peer protocol v6** (game messages changed; v0.6 and v0.7 players cannot join each other).
+- **Tests**: 13 scenarios with up to three real game instances (`tools/coop_scenarios.py`) plus the v0.6
+  ones; the game saves its own frame for UI checks (`shot:`). **Not yet:** two machines over Steam with v0.7;
+  cooperative battles in Chapters 2–5.
+
 ### 2026-11-17 — Co-op architecture overhaul (v0.6)
 - **Research:** decompiled the launcher, Chapter 1, the local-multiplayer reference (its xdelta applied
   to a copy with a new VCDIFF decoder) and read the network reference's sources; findings in

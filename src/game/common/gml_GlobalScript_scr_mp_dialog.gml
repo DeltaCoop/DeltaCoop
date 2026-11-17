@@ -39,6 +39,7 @@ function mp_dlg_init()
     global.mp_dlg_pending  = [];              // DLG-BEGINs waiting to become mirrors
     global.mp_dlg_tracked  = [];              // [{ inst, key, page, halt, begun }]
     global.mp_dlg_inter    = ds_map_create(); // key -> true: started by checking an object
+    global.mp_dlg_auth_has = ds_map_create(); // key -> true: the authority runs this text too (shared scene)
     global.mp_dlg_skipsent = "";
     global.mp_vote_mine    = -1;
     global.mp_vote         = { key: "", active: 0, counts: [0, 0, 0, 0], voters: [], done: 0, result: -1 };
@@ -161,6 +162,15 @@ function mp_dlg_input()
         }
         exit;
     }
+    // Safety valve: our OWN dialogue has waited 20 s without a word from the authority
+    // (busy in a menu or a battle, or away): we may move it on ourselves, so nobody is stuck.
+    var tr = global.mp_dlg_tracked;
+    for (var i = 0; i < array_length(tr); i++)
+        if (tr[i].begun && tr[i].wait > 600 && instance_exists(tr[i].inst) && !ds_map_exists(global.mp_dlg_auth_has, tr[i].key))
+        {
+            if (tr[i].wait == 601) mp_log("dialogue: no answer from the Kris player for 20 s - you may continue this text yourself");
+            exit;
+        }
     // not the authority: no own Z / X / C while text is up, arrows only outside choices
     global.input_pressed[4] = 0; global.input_pressed[5] = 0; global.input_pressed[6] = 0;
     global.input_pressed[7] = 0; global.input_pressed[8] = 0; global.input_pressed[9] = 0;
@@ -209,7 +219,7 @@ function mp_dlg_step()
             mp_page = msgno;
             mp_mirror = (global.mp_dlg_mirror != noone && instance_exists(global.mp_dlg_mirror) && global.mp_dlg_mirror.writer == id);
             ds_map_replace(global.mp_dlg_known, mp_key, global.mp_frames);
-            var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false };
+            var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false, wait: 0 };
             if (dialoguer == 1 && !mp_mirror && !mp_dlg_battle_menu())
             {
                 entry.begun = true;
@@ -234,6 +244,7 @@ function mp_dlg_step()
                 e.page = w.msgno;
             }
             e.halt = w.halt;
+            if (e.begun && w.halt != 0 && w.halt != 5) e.wait += 1; else e.wait = 0;
             array_push(keep, e);
         }
         else
@@ -329,8 +340,9 @@ function mp_dlg_on_begin(from, buf)
     for (var i = 0; i < n; i++) array_push(d.pages, buffer_read(buf, buffer_string));
     d.from = from;
     d.due = global.mp_frames + 20;          // give our own cutscene a moment to show the same text
-    d.expire = global.mp_frames + 300;
+    d.expire = global.mp_frames + 1800;     // the authority may be busy (menu, battle) for a while
     if (d.inter) ds_map_replace(global.mp_dlg_inter, d.key, true);
+    if (from == mp_dlg_authority()) ds_map_replace(global.mp_dlg_auth_has, d.key, true);
     array_push(global.mp_dlg_pending, d);
 }
 

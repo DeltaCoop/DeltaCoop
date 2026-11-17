@@ -20,54 +20,97 @@ builds\package\DeltaCoop\DeltaCoop.ps1 play         # helper + game; copies the 
 builds\package\DeltaCoop\DeltaCoop.ps1 uninstall    # restores the originals
 ```
 Backups and `manifest.json` (file, backup path, original and patched SHA-256) are in
-`%LOCALAPPDATA%\DeltaCoop\`. Steam's "Verify integrity of game files" also restores the originals.
+`%LOCALAPPDATA%\DeltaCoop\`. Installing over an older DeltaCoop patches again from those backups.
+Steam's "Verify integrity of game files" also restores the originals.
 
 ## Tests
 
 | Command | What it runs |
 |---|---|
 | `DeltaCoopSidecar selftest` | 9 deterministic session tests on a simulated network (no game, no Steam) |
-| `python tools/coop_test.py core` | two real Chapter 1 processes + two sidecars (UDP loopback), scripted, 22 checks |
-| `python tools/coop_test.py lobby` | full flow from the chapter-select lobby to an in-memory shared save, 10 checks |
-| `python tools/coop_test.py smoke --chapter N` | chapter-agnostic checks (N = 2..5), 7 checks |
+| `python tools/coop_test.py <scenario>` | real DELTARUNE processes + real sidecars (UDP loopback), scripted; 1–3 players |
+| `python tools/coop_test.py smoke --chapter N` | chapter-agnostic checks (N = 2..5) |
 | `python tools/steam_check.py out.png` | real install + Steam backend: open lobby, create a Steam lobby, quit |
 
+Scenarios (details and the exact checks: `tools/coop_scenarios.py`, `tools/coop_test.py`; design:
+`docs/COOP_GAMEPLAY.md` §5): `solo`, `collision`, `exits`, `exits2`, `dialog`, `dialog2`, `vote`, `battle`,
+`buster`, `items`, `ready`, `core`, `lobby`, `smoke`, `visual` (screenshots only).
+
 The game tests run patched **copies** in `builds/dev/` with their own save areas
-(`%LOCALAPPDATA%\DELTARUNE_coopA/B`); they never read or write the real save folder. They open two game
-windows for about a minute.
+(`%LOCALAPPDATA%\DELTARUNE_coopA/B/C`); they never read or write the real save folder. They open up to three
+game windows for one to three minutes. Each instance keeps personal settings in `builds/dev/prefs_X.json`;
+`blackout:1` in a script simulates a network outage (the test sidecar drops all packets while
+`blackout.flag` exists in that instance's dev save area). `shot:NAME` makes the game save its own frame
+(`screen_save`) as `shot_NAME.png` in its dev save area — the desktop is never captured. Every run also
+fails if a GameMaker error window is open.
+
+## Results of the final v0.7 run (2026-11-18, one PC, loopback UDP)
+
+| Scenario | Players | Result |
+|---|---|---|
+| `DeltaCoopSidecar selftest` | — | 9/9 |
+| `solo` | 1 | 9/9 |
+| `collision` | 2 | 7/7 |
+| `exits` | 3 | 11/11 |
+| `exits2` | 3 | 6/6 |
+| `dialog` | 3 | 10/10 |
+| `dialog2` | 3 | 8/8 |
+| `vote` | 3 | 5/5 |
+| `battle` | 3 | 15/15 |
+| `buster` | 2 | 4/4 |
+| `items` | 3 | 8/8 |
+| `ready` | 3 | 6/6 |
+| `core` (v0.6) | 2 | 23/23 |
+| `lobby` (v0.6, from chapter select) | 2 | 11/11 |
+| `smoke` Ch.2 / 3 / 4 / 5 | 2 | 8/8 each |
+
+Every row includes "all games still running" and "no GameMaker error window". The full set ran in one
+pass; after the last fixes (battle sender validation, exit Z handling, dialogue safety valve, protocol v6)
+`solo`, `exits`, `dialog`, `dialog2`, `battle` and `buster` were run again and passed.
 
 ## Status matrix (what is proven how)
 
-Legend: **U** unit-tested offline · **2L** tested with two real game instances on one PC (loopback) ·
-**S1** tested with Steam on one machine · **2S** tested with two Steam-connected players · **C** compiled only · **—** not implemented
+Legend: **U** unit-tested offline · **3L / 2L / 1L** tested with three / two / one real game instance(s) on one
+PC (loopback) · **S1** tested with Steam on one machine · **2S** tested with two Steam-connected players ·
+**C** compiled only · **—** not implemented
 
 | Feature | Status |
 |---|---|
-| Handshake, stable ids, 4 players, full-lobby refusal | U |
-| Reliable ordered channel (loss, duplication, reordering, fragmentation) | U |
-| Lobby rules: unique character, empty slot, ready, start gating, Kris required | U, 2L |
-| Disconnect detection, reservation kept, reconnect into the same character | U (not yet 2L) |
-| Protocol-version mismatch logged once | U |
-| Lobby in the chapter-select screen (create/join, chapter, save, characters, ready, start) | 2L; create via Steam: S1 |
-| Chapter launch for everyone from the lobby | 2L |
-| Host auto-loads the chosen save; guest receives it in memory; nothing written on the guest | 2L |
-| Character ownership: own sprites on the real player object, puppets, hidden owned followers | 2L (Ch.1: Kris/Susie; Ch.2–5: Noelle) |
-| Dark World scale of remote players | U (interpolator), 2L |
-| Shared state both directions (gold, flags, items, party), plot cannot go backwards | 2L |
-| Room follow both directions, Light→Dark World | 2L |
-| Guests cannot write saves | 2L |
-| Equipment permission (logic) | 2L; the menu hook itself: C |
-| Mod API: custom events, claims | 2L; shared_track/filter in the example add-on: C |
-| Steam lobby + P2P transport with **this** build between two machines | **not yet** (the previous build ran 15 min stable; the Steam transport code path is unchanged in principle but re-addressed per peer) |
-| Friend invites / accepting an invite | C (invite call returned OK in an earlier two-machine session) |
-| Shared cutscenes / dialogue | — |
-| Shared battles | — |
+| Handshake, stable ids, 4 players, full-lobby refusal, reliable channel | U |
+| Lobby in the chapter-select screen incl. host options | 2L; create via Steam: S1 (v0.6) |
+| Host auto-loads the chosen save; guest gets it in memory; guests never write saves | 2L |
+| Character ownership, sprites; collision box shared with Kris, sprite feet aligned to it | 2L |
+| Shared state (flags, plot, gold, party, items) both ways; plot never goes back | 2L |
+| Single player (no session / host alone) behaves like the original game | 1L |
+| Cooperative exits: propose, gather, confirm, withdraw by walking away, everyone leaves together | 3L |
+| Exits: disconnected player does not block; consecutive exits; returning player brought along | 3L |
+| AFK detection and display | 3L |
+| Story (non-door) room changes followed by everyone | 2L |
+| Shared dialogue: mirrored text, Kris-only advance, Kris's choice everywhere | 3L |
+| Dialogue with disconnects (Kris away → host; mirror source away → mirror closes) | 3L |
+| Party votes: majority; tie after a disconnect → Kris | 3L |
+| Shared battle (Ch.1): one battle for all, per-player commands, others blocked | 3L |
+| Per-player attack bars, identical points/damage/enemy HP/HP/TP in all games | 3L |
+| Colored souls, others' souls visible (screenshot) | 3L |
+| Rude Buster timed only by Susie's player | 2L |
+| Disconnect in battle → DEFEND; reconnect → catch-up without HP/TP loss | 3L |
+| Ready check before a scripted battle | 3L |
+| Shared inventory: simultaneous pick-ups, simultaneous take of one weapon | 3L |
+| EQUIP menu limited to your own character | 3L |
+| Personal settings (stored by the sidecar outside the save folder, loaded at start, F2 page) | 1L (stored), 3L (loaded: AFK threshold from the file) |
+| Chapters 2–5: everything above compiles; 2-player smoke (ownership, world, rooms) | 2L |
+| Chapters 2–5 cooperative battles / special SOULs | C |
+| Steam lobby + P2P between two machines with **this** build | **not yet** (v0.6: 15 min stable) |
+| Shared cutscene *movement* | — |
 | Local co-op on one PC | — |
 
-## The remaining external test (needs a second PC + Steam account)
-Both players: `Install.cmd`, then `Play.cmd`. Host: chapter select → Multiplayer → Create Lobby (the id is
-copied to the clipboard) → send it. Guest: copy the id → Multiplayer → Join Lobby. Pick characters, guest
-Ready, host START GAME. Collect `%LOCALAPPDATA%\DeltaCoop\logs\sidecar_*.log` from both machines.
-What to watch: both arrive in the same room as their characters; walking is smooth; opening a chest /
-changing rooms on one side shows on the other; unplugging one side for >5 s and back reconnects into the
-same character.
+## The remaining external test: three players on three PCs (Steam)
+Everyone: unzip the **same** `DeltaCoop.zip`, `Install.cmd`, then `Play.cmd`.
+1. Host: chapter select → Multiplayer → Create Lobby (the id is copied) → send it to both friends.
+2. Friends: copy the id → Multiplayer → Join Lobby. Picks: host Kris, friend 1 Susie, friend 2 Ralsei.
+3. Host: Chapter 1, a save in the Dark World (after the party has formed), options as you like → START.
+4. Try, in this order: walk to a door separately (panel, Z/X, walk away, AFK after 60 s idle); a sign checked by
+   Susie (text on all screens, only Kris advances); a fight with an enemy (each picks their own command, own
+   bar, own soul); Susie's Rude Buster; C → EQUIP on each PC (only your own character); one friend unplugs
+   for ~10 s in a battle and comes back.
+5. Collect `%LOCALAPPDATA%\DeltaCoop\logs\sidecar_*.log` from all three machines.

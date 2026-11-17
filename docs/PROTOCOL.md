@@ -45,11 +45,12 @@ Game → sidecar
 | 0x05 | READY | `u8` |
 | 0x06 | INVITE | `str friendId` |
 | 0x08 | PICKCHAR | `u8 char` (0 = none) |
-| 0x09 | CONFIG | `u8 chapter, s8 slot, u8 charMask, u8 partyMask, u8 krisEquip, str saveLabel` (host) |
+| 0x09 | CONFIG | `u8 chapter, s8 slot, u8 charMask, u8 partyMask, u8 perm, str saveLabel` (host). `perm`: bit0 Kris equips unplayed characters, bit1 story votes, bit2 ready check before scripted battles. The perm bits may change during a session, the rest only before the start |
 | 0x0A | START | — (host) |
 | 0x0B | LEAVE | — |
 | 0x0C | MSG | `u8 reliable, u8 target, payload` |
 | 0x0D | UNSTART | — (host, back in chapter select) |
+| 0x0E | PREFS | `str json` — personal settings to store (sidecar writes `%LOCALAPPDATA%\DeltaCoop\prefs.json`) |
 
 Sidecar → game
 
@@ -58,10 +59,11 @@ Sidecar → game
 | 0x81 | WELCOME | `u8 pid` |
 | 0x82 | UPSERT | `u8 pid, u8 online, PlayerState` (interpolated, 60 Hz) |
 | 0x83 | REMOVE | `u8 pid` |
-| 0x84 | LOBBY | `str id, u8 role (0/1 host/2 client), u8 phase (0 idle,1 creating,2 hosting,3 joining,4 connected,5 host lost), u8 selfPid, u8 chapter, s8 slot, u8 charMask, u8 partyMask, u8 flags (1 krisEquip, 2 started), u8 startNonce, str saveLabel, str status, str backend, u8 n, n × { u8 pid, u8 char, u8 flags (1 ready, 2 online), str name }` |
+| 0x84 | LOBBY | `str id, u8 role (0/1 host/2 client), u8 phase (0 idle,1 creating,2 hosting,3 joining,4 connected,5 host lost), u8 selfPid, u8 chapter, s8 slot, u8 charMask, u8 partyMask, u8 flags (bit0 Kris equips unplayed, bit1 started, bit2 votes, bit3 ready check), u8 startNonce, str saveLabel, str status, str backend, u8 n, n × { u8 pid, u8 char, u8 flags (1 ready, 2 online), str name }` |
 | 0x85 | FRIENDS | `u8 n, n × { str id, str name }` |
 | 0x86 | MSG | `u8 fromPid, payload` |
 | 0x87 | PEER | `u8 pid, u8 joined` |
+| 0x88 | PREFS | `str json` — the stored personal settings, sent whenever a game context says HELLO |
 
 ## 3. Game messages (payload of MSG; `scr_mp_world`, `scr_mp_api`)
 
@@ -69,13 +71,35 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 
 | Type | Name | Dir | Body |
 |---|---|---|---|
-| 1 | SET | client→host (request), host→all (truth) | `u8 n, n × { u8 trackId, u16 i, u8 j, value }` |
+| 1 | SET | client→host (request), host→all (truth) | `u8 flags, u8 n, n × { u8 trackId, u16 i, u8 j, value [, old value if flags bit0] }` — bit0 = atomic compare-and-swap batch (items / equipment / money, one family per batch) |
 | 2 | SNAPSHOT | host→one | `u16 room, f32 x, f32 y, u8 darkzone, u8 facing, u8 trackCount`, then every tracked entry (scalars; arrays; `flag` sparse as `u16 n, n × { u16 index, value }`) |
 | 3 | SNAPSHOT-REQUEST | client→host | — (repeated every 1.5 s until answered) |
 | 4 | ROOM | mover→host→others | `u16 room, u8 entrance, u8 darkzone, f32 x, f32 y, u8 facing` |
 | 7 | EVENT | any | `str name, str json` (mod API) |
 | 8 | CLAIM-REQUEST | client→host | `str key` |
 | 9 | CLAIM-RESULT | host→all | `str key, u8 winnerPid` |
+| 10 | STATUS | any→all | `u16 flags (1 dialogue, 2 battle, 4 menu, 8 interacting, 16 at exit, 32 exit confirmed, 64 AFK, 128 ready, 256 voted), str object, f32 objX, f32 objY, u16 room` — on change + every 10 s |
+| 11 | DLG-BEGIN | any→all | `str key, u8 fromInteraction, s16 typer, s16 fc, s16 fe, u16 room, u8 n, n × str page` |
+| 12 | DLG-ADV | authority→all | `str key, u8 page, u8 kind (0 next/close, 1 show page)` |
+| 13 | DLG-CHOICE | authority→all | `str key, s8 choice, u8 final (0 = cursor only)` |
+| 14 | VOTE | player→host | `str key, s8 choice` |
+| 15 | VOTE-STATE | host→all | `str key, 4 × u8 count, u8 done, s8 result, u8 n, n × u8 voterPid` |
+| 16 | EXIT-REPORT | player→host | `s32 wantDoor, s32 currentDoor, u16 room, u8 near, u8 confirmed` |
+| 17 | EXIT-STATE | host→all | `u8 phase (0 none, 1 gathering, 2 confirming, 3 GO), s32 door, u16 room, u8 initiator, u8 nonce, u8 n, n × { u8 pid, u8 near, u8 confirmed }` |
+| 18 | READY-SET | player→host | `str key, u8 ready` |
+| 19 | READY-STATE | host→all | `u8 active, str key, str label, u8 done, u8 n, n × { u8 pid, u8 ready }` |
+| 21 | BT-IN | controller→all | `u16 battle, u16 turn, u8 slot, u16 seq, u8 gapFrames, u8 mask (bits 0–3 dirs, 4 Z, 5 X)` |
+| 22 | BT-BOLT | bar owner→all | `u16 battle, u16 turn, u8 slot, f32 points` |
+| 23 | BT-BUST | Susie's controller→all | `u16 battle, u16 turn, s16 chosenBolt, s16 boltTimer` |
+| 24 | BT-SOUL | any→all (unreliable, 20 Hz) | `u16 battle, f32 x, f32 y (relative to the view), u8 char` |
+| 25 | BT-SYNC | host→all | `u16 battle, u16 turn, 3 × f32 enemyHp, 3 × f32 mercy` |
+| 26 | BT-GRAZE | any→all | `u16 battle, u16 turn, f32 tpGained` |
+| 30 | DLG-END | owner→all | `str key` |
+| 31 | BT-START | player→host | `s16 encounter, u16 room, s32 touchedInstance, s16 itsObject` |
+| 32 | BT-GO | host→all/one | `u16 battle, s16 encounter, u32 seed, u16 room, s32 touchedInstance, s16 itsObject` |
+| 34 | BT-REPLAY | host→returning player | `u8 originalFrom, u8 originalType, original payload` (catch-up log) |
+| 35 | BT-JOINED | any→all | `u16 battle` |
+| 36 | TOAST | host→one | `str text` |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

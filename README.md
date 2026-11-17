@@ -10,12 +10,14 @@ backup outside the Steam folder.
 
 ## Status in one paragraph
 
-Working and tested on two real game instances: the pre-game lobby (chapter, save, unique character
-slots, ready, start), launching the chapter for everyone, the host's save transferred to guests in
-memory, real character ownership with the game's own sprites, host-authoritative shared state,
-room following, save protection for guests, a public mod API. **Not done yet:** shared cutscenes and
-shared battles (each plays only for the player who triggered it; the results still sync), local co-op
-on one PC, and a two-machine Steam run of the current build. Exact test coverage:
+Working and tested with up to three real game instances on one PC: the pre-game lobby, the shared world,
+**cooperative exits** (gather, confirm, go together), **shared dialogue** (Kris advances, everyone sees the
+same text, synced choices, optional party votes), **shared battles in Chapter 1** (each player commands their
+own character, presses their own attack bar, steers their own colored soul; Rude Buster timed by Susie's
+player; disconnect → DEFEND, reconnect → catch-up), **per-player equipment** from one inventory without
+duplicates, a player HUD with AFK detection, and personal visual settings. **Not done yet:** a two-machine
+Steam run of v0.7, cooperative battles in Chapters 2–5, mirrored cutscene movement, local co-op, host
+migration. Details: [`docs/COOP_GAMEPLAY.md`](docs/COOP_GAMEPLAY.md); test coverage:
 [`docs/BUILD_AND_TEST.md`](docs/BUILD_AND_TEST.md).
 
 ## For players
@@ -31,7 +33,7 @@ then `Play.cmd`. Guide (Russian): [`dist/README_RU.md`](dist/README_RU.md).
 | `src/game/common/` | GML applied to every chapter: core/link, character ownership, shared world, UI, mod API, test driver |
 | `src/game/launcher/` | GML applied to the chapter-select program: the lobby |
 | `tools/patcher/` | builds a modded `data.win` from the sources above (scripts + hooks); decompile/inspect helpers |
-| `tools/coop_test.py` | two-instance integration tests; `tools/build_package.py` package builder |
+| `tools/coop_test.py`, `tools/coop_scenarios.py` | integration tests with up to three real game instances; `tools/build_package.py` package builder |
 | `dist/` | installer (`DeltaCoop.ps1`), wrappers, player guide |
 | `examples/coop_wave/` | example add-on using the mod API |
 | `docs/` | architecture, protocol, comparison of all implementations, mod API, build & test |
@@ -40,10 +42,12 @@ then `Play.cmd`. Guide (Russian): [`dist/README_RU.md`](dist/README_RU.md).
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, character ownership, host authority, limitations
+- [`docs/COOP_GAMEPLAY.md`](docs/COOP_GAMEPLAY.md) — the cooperative systems: audit of the original code, design, tests, limitations
 - [`docs/RESEARCH_COMPARISON.md`](docs/RESEARCH_COMPARISON.md) — original game vs. local mod vs. network mod vs. DeltaCoop
 - [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — peer, local and game-message protocols
 - [`docs/MODDING_API.md`](docs/MODDING_API.md) — the public multiplayer API for other mods
 - [`docs/BUILD_AND_TEST.md`](docs/BUILD_AND_TEST.md) — build, install, tests, status matrix
+- [`ROADMAP.md`](ROADMAP.md) — done / partial / open
 - [`docs/phase1/SAVES_AND_PARTY.md`](docs/phase1/SAVES_AND_PARTY.md), [`docs/phase1/STEAM_INVITES.md`](docs/phase1/STEAM_INVITES.md)
 
 ## Legal

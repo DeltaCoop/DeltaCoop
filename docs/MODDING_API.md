@@ -1,8 +1,9 @@
-# DeltaCoop multiplayer API for mods (API version 1)
+# DeltaCoop multiplayer API for mods (API version 2)
 
 DeltaCoop exposes a small GML API so other DELTARUNE mods can be multiplayer-aware without touching
 the networking. The API lives in `src/game/common/gml_GlobalScript_scr_mp_api.gml`; the core is separate
-and may change freely behind it. `global.mp_api_version` is `1`.
+and may change freely behind it. `global.mp_api_version` is `2` (v0.7 added the cooperative-play
+functions and the `exit_go` / `ready_done` events; everything from version 1 is unchanged).
 
 A working example is in `examples/coop_wave/` (compiled against Chapter 1 in CI-style checks; its key
 press has not been exercised by an automated test).
@@ -75,6 +76,8 @@ mp_on("room_changed",  function(room_index) { });   // I moved by myself
 mp_on("room_follow",   function(room_index) { });   // I am about to follow someone
 mp_on("state_changed", function(variable_name) { });// a shared variable changed remotely
 mp_on("snapshot_applied", function(host_pid) { });  // client: received the host's world
+mp_on("exit_go",       function(door_instance) { });// the party goes through a door together (v0.7)
+mp_on("ready_done",    function(key) { });          // a ready check passed (v0.7)
 ```
 
 ## Custom network events
@@ -127,8 +130,32 @@ with `won == true`.
 
 ## Permissions
 
-`mp_can_equip()` — may this player change the shared equipment (host, or Kris if the host allowed it).
-`mp_is_host()` — gate anything only the authority should do.
+`mp_can_equip()` — does this player have a character they may equip (their own; the Kris player also
+manages characters nobody plays when the host enabled it). `mp_equip_slots()` — the party slots this player
+may equip. `mp_is_host()` — gate anything only the authority should do.
+
+## Cooperative play (API 2, v0.7)
+
+```gml
+// "Is everybody ready?" before something important (host opens it; Z/X on every player's screen)
+if (mp_is_host()) mp_ready_begin("my_mod_boss", "The boss is waiting");
+if (mp_ready_done("my_mod_boss")) { /* start it */ }          // true outside a session too
+
+mp_dlg_is_auth()        // does this player decide dialogue right now (the Kris player, else the host)?
+mp_dlg_authority()      // pid of that player
+mp_bt_coop()            // a shared battle is running
+mp_bt_ctl(slot)         // pid that commands party slot 0..2 in this battle
+mp_status_text(pid)     // "nearby", "in battle", "at the exit", "AFK", ... (what the HUD shows)
+mp_char_color(ch), mp_soul_color(ch)
+global.mp_prefs         // the player's personal visual settings (read-only for mods)
+```
+
+Rules that matter for mods:
+- Input reaches the game through the input gate (`mp_input_gate`). If your mod reads keys, read
+  `global.input_pressed/held` like the game does and you automatically respect who decides; read the
+  keyboard directly only for things that belong to this player alone.
+- Shared state changes travel as values; items and money as compare-and-swap batches. Use `mp_claim` for
+  one-time rewards.
 
 ## Custom synchronised objects
 

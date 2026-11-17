@@ -79,13 +79,10 @@ function mp_exit_input()
     var e = global.mp_ex;
     if (e.phase == 0 || e.rm != room || !global.mp_ex_near) exit;
     if (!variable_global_exists("interact") || global.interact != 0) exit;
-    if (global.input_pressed[4] || global.input_pressed[7])
+    if ((global.input_pressed[4] || global.input_pressed[7]) && e.phase == 2 && !global.mp_ex_ready)
     {
-        if (e.phase == 2 && !global.mp_ex_ready)
-        {
-            global.mp_ex_ready = true;
-            snd_play_safe("snd_select");
-        }
+        global.mp_ex_ready = true;
+        snd_play_safe("snd_select");
         global.input_pressed[4] = 0; global.input_pressed[7] = 0;
     }
     if ((global.input_pressed[5] || global.input_pressed[8]) && global.mp_ex_ready)

@@ -121,6 +121,21 @@ function mp_bt_ctl(s)
     return 1;                                   // the owner is away: the host runs the safe state
 }
 
+/// May player `pid` legitimately decide for party slot s? The owner (if in the
+/// battle), the Kris player for characters nobody plays, or the host (the safe DEFEND /
+/// fallback). Anything else is dropped, whatever the sender claims.
+function mp_bt_may_command(pid, s)
+{
+    if (s < 0 || s > 2) return false;
+    if (pid == 1) return true;
+    var ch = global.char[s];
+    var own = 0;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++) if (m[i].char == ch && ch != 0) own = m[i].pid;
+    if (own != 0) return pid == own;
+    return pid == mp_owner_of(1);
+}
+
 function mp_bt_auto(s)
 {
     var ch = global.char[s];
@@ -468,6 +483,7 @@ function mp_bt_on_input(from, buf)
     e.mask = buffer_read(buf, buffer_u8);
     e.from = from;
     if (b.id != 0 && bid != b.id) exit;
+    if (!mp_bt_may_command(from, e.ct)) { mp_log("battle: dropped P" + string(from) + "'s command for slot " + string(e.ct) + " (not theirs)"); exit; }
     var key = string(from) + ":" + string(e.seq);
     if (ds_map_exists(b.seen, key)) exit;            // duplicate (catch-up replay)
     ds_map_replace(b.seen, key, true);
@@ -527,6 +543,7 @@ function mp_bt_on_bolt(from, buf)
     var s = buffer_read(buf, buffer_u8);
     var p = buffer_read(buf, buffer_f32);
     if (global.mp_bt.id != 0 && bid != global.mp_bt.id) exit;
+    if (!mp_bt_may_command(from, s)) { mp_log("battle: dropped P" + string(from) + "'s bar result for slot " + string(s)); exit; }
     ds_map_replace(global.mp_bt.bolts, string(turn) + ":" + string(s), p);
 }
 
@@ -609,6 +626,7 @@ function mp_bt_on_bust(from, buf)
     var cb = buffer_read(buf, buffer_s16);
     var bt = buffer_read(buf, buffer_s16);
     if (global.mp_bt.id != 0 && bid != global.mp_bt.id) exit;
+    if (!mp_bt_may_command(from, mp_bt_buster_slot())) exit;
     ds_map_replace(global.mp_bt.bust, string(turn), [cb, bt]);
     mp_log("buster timing from P" + string(from) + ": chosen " + string(cb) + " at " + string(bt));
 }

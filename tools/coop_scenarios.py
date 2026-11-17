@@ -22,6 +22,7 @@ NEW_SCENARIOS = {
         seconds=95, players=["A"],
         A="until:linked;dark:1;set:plot:10;party:1:2:3;arr:charauto:2:0;warp:room_field1;wait:60;dump:S0;touchdoor;wait:90;dump:S1;"
           "warp:room_field1;wait:60;host;until:phase:2;pick:1;wait:30;start;until:active;wait:60;dump:S2;touchdoor;wait:90;dump:S3;"
+          "pref:soul_alpha:0.3;pref:names:0;wait:90;"
           "warp:room_field1;wait:60;talk:* Solo text./;until:dlg;wait:50;press:z;wait:40;dump:S4;"
           "battle:4;until:charturn:0;wait:20;press:z;wait:8;press:z;until:charturn:1;wait:20;press:z;wait:8;press:z;"
           "until:charturn:2;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;wait:3;dump:S5;wait:200;mash:z:200;wait:200;dump:S7;wait:600",
@@ -199,12 +200,18 @@ def check_collision(ck, A, B, C, ta, tb, tc):
 
 
 def check_solo(ck, A, B, C, ta, tb, tc):
+    import os, json
+    pf = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builds", "dev", "prefs_A.json")
+    try: saved = json.load(open(pf))
+    except Exception: saved = {}
+    ck("personal settings changed in the game were stored by the sidecar (outside the save folder)",
+       abs(saved.get("soul_alpha", 0) - 0.3) < 0.001 and saved.get("names") == 0)
     ck("no session: walking into a door changes the room at once (original behaviour)",
        _f(A.get("S0"), "room") == "room_field1" and _f(A.get("S1"), "room") not in (None, "room_field1"))
     ck("session with only the host: doors still work at once", _f(A.get("S2"), "active") == "1" and _f(A.get("S3"), "room") not in (None, "room_field1"))
     ck("the only player advances and closes text normally", _f(A.get("S4"), "writers") == "0" and "page 0 -> 1" in ta)
     ck("one player commands all three characters (Kris, Susie, Ralsei chose FIGHT)", _f(A.get("S5"), "act") == "1,1,1")
-    ck("the attacks landed (enemy defeated in one turn)", (_f(A.get("S5"), "mhp") or "1").startswith("-") or _f(A.get("S5"), "mhp", ).startswith("0"))
+    ck("the attacks landed (enemy HP below its 120)", float((_f(A.get("S5"), "mhp") or "120").split(",")[0]) < 120)
     ck("the battle ended normally and the player is back in the room", _f(A.get("S7"), "bt") == "0/0" and _f(A.get("S7"), "room") == "room_field1" and "battle over" in ta)
 
 

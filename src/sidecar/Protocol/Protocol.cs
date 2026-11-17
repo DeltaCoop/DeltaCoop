@@ -23,7 +23,7 @@ public static class Wire
     ///     (Rel/Ack, fragmentation); host-authoritative lobby with character slots;
     ///     opaque game messages (reliable + unreliable); PlayerState carries the pid.
     ///     Full description: docs/PROTOCOL.md
-    public const ushort ProtocolVersion = 5;
+    public const ushort ProtocolVersion = 6;      // v6 (DeltaCoop 0.7): game messages changed (SET flags, co-op types)
 
     public const int HeaderSize = 2 /*magic*/ + 2 /*version*/ + 1 /*type*/ + 1 /*flags*/ + 1 /*sender*/ + 2 /*seq*/;
 }
