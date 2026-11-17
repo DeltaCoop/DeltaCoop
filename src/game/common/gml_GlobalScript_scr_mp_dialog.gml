@@ -382,6 +382,15 @@ function mp_dlg_on_end(from, buf)
 {
     var key = buffer_read(buf, buffer_string);
     if (from == mp_dlg_authority()) ds_map_replace(global.mp_dlg_auth_seen, key, 999);
+    // the choice and the close can arrive together: apply the choice before closing
+    var pend = ds_map_find_value(global.mp_dlg_choice, key);
+    if (!is_undefined(pend))
+    {
+        with (obj_choicer_neo) if (choiced == 0) { mychoice = pend; canchoose = 1; event_user(0); }
+        with (obj_choicer_old) if (choiced == 0) { mychoice = pend; canchoose = 1; event_user(0); }
+        ds_map_delete(global.mp_dlg_choice, key);
+        mp_log("choice " + string(pend) + " applied (Kris) before the text closed");
+    }
     if (global.mp_dlg_mirror_key == key) mp_dlg_mirror_close();
     var p = global.mp_dlg_pending;
     var np = [];

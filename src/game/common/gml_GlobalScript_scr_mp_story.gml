@@ -282,6 +282,10 @@ function mp_ev_input()
 {
     var e = global.mp_ev;
     if (e.phase != 1 || e.rm != room || global.mp_ev_local) exit;
+    // While text or a choice is up, the text rules decide (a watching Kris turns the
+    // mirrored pages and picks; everybody votes with the arrows). Otherwise: no walking
+    // away and no checking things until every game has finished the scene.
+    if (mp_dlg_any_text()) exit;
     for (var i = 0; i < 5; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
     global.input_pressed[7] = 0; global.input_held[7] = 0;
 }
