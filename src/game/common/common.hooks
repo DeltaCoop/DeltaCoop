@@ -78,7 +78,7 @@ if (mp_bt_coop()) mp_bt_attack_input(); else if (global.flag[13] == 1)$1
 if \(boltcount\[i\] == 0 && havechar\[i\] == 1 && attacked\[i\] == 0\)(\s*\{\s*attacked\[i\] = 1;\s*target = i;\s*event_user\(1\);)
 [with]
 if (boltcount[i] == 0 && havechar[i] == 1 && attacked[i] == 0 && mp_bt_slot_local(i))$1
-                mp_bt_resolved(i);
+                mp_bt_resolved(target);
 [end]
 
 ;; Rude Buster: only Susie's player times the extra Z; everyone explodes with that timing.

@@ -56,7 +56,7 @@ function mp_bt_fresh()
         inq: [], seq: 0, gapc: 0, injw: 0, lastgap: 0, injected: 0,
         seen: ds_map_create(), parts: ds_map_create(),
         bolts: ds_map_create(), bust: ds_map_create(), sync: undefined,
-        t0: 0, deadframes: 0, gameover: false, soul_timer: 0, autot: 0,
+        t0: 0, tadd: 0, topen: false, host_turn: 0, deadframes: 0, gameover: false, soul_timer: 0, autot: 0,
         joined: false
     };
 }
@@ -73,6 +73,13 @@ function mp_bt_reset()
 function mp_bt_coop()
 {
     return mp_active() && global.mp_bt.active && global.mp_bt.id != 0;
+}
+
+/// Our copy of the battle is behind the host's (we are replaying what we missed).
+function mp_bt_catching_up()
+{
+    var b = global.mp_bt;
+    return !mp_is_host() && b.turn < b.host_turn;
 }
 
 function mp_bt_reseed(k)
@@ -152,11 +159,13 @@ function mp_bt_step_begin()
     if (mn != b.last_mn)
     {
         if (mn == 1) mp_bt_reseed(2);
-        if (mn == 2) b.t0 = global.tension;
+        if (mn == 2) { b.t0 = global.tension; b.tadd = 0; b.topen = true; }
         if (b.last_mn == 2 && mn != 2)
         {
-            var gain = global.tension - b.t0;
-            if (gain > 0)
+            // only what OUR soul grazed: TP the others sent during this turn is not ours to report
+            var gain = global.tension - b.t0 - b.tadd;
+            b.topen = false;
+            if (gain > 0 && !mp_bt_catching_up())
             {
                 var m = mp_msg_begin(26);
                 buffer_write(m, buffer_u16, b.id);
@@ -168,6 +177,9 @@ function mp_bt_step_begin()
         }
         b.last_mn = mn;
     }
+    // Replaying turns we missed while disconnected: the others already lived through
+    // them, so nothing that happens to our idle soul now may count (no damage, no TP).
+    if (mp_bt_catching_up() && mn == 2) global.inv = max(global.inv, 5);
     // host checkpoint for this turn
     if (!is_undefined(b.sync) && b.sync.turn == b.turn && my == 0 && !mp_is_host())
     {
@@ -377,6 +389,14 @@ function mp_bt_input()
     var ct = global.charturn;
     if (ct < 0 || ct > 2) exit;
     var ctl = mp_bt_ctl(ct);
+    // Catching up after a dropped connection: if somebody else already commanded this
+    // slot in this turn (the safe DEFEND while we were away), their presses win.
+    if (ctl == global.mp_local_id)
+    {
+        var q0 = b.inq;
+        for (var i = 0; i < array_length(q0); i++)
+            if (q0[i].turn == b.turn && q0[i].ct == ct && q0[i].from != global.mp_local_id) { ctl = q0[i].from; break; }
+    }
     if (ctl == global.mp_local_id)
     {
         if (mp_bt_auto(ct))
@@ -684,7 +704,9 @@ function mp_bt_on_graze(from, buf)
     if (ds_map_exists(global.mp_bt.seen, key)) exit;
     ds_map_replace(global.mp_bt.seen, key, true);
     var mx = variable_global_exists("maxtension") ? global.maxtension : 250;
+    var before = global.tension;
     global.tension = min(global.tension + gain, mx);
+    if (global.mp_bt.topen) global.mp_bt.tadd += global.tension - before;
 }
 
 // ---------------------------------------------------------------- host checkpoint + catch-up
@@ -709,6 +731,7 @@ function mp_bt_on_sync(from, buf)
     for (var i = 0; i < 3; i++) s.mercy[i] = buffer_read(buf, buffer_f32);
     if (bid != global.mp_bt.id) exit;
     global.mp_bt.sync = s;
+    global.mp_bt.host_turn = max(global.mp_bt.host_turn, s.turn);
 }
 
 /// Host: remember every battle message so a player who drops out can catch up.
@@ -748,6 +771,8 @@ function mp_bt_catch_up(pid)
         buffer_delete(tmp);
         mp_msg_send(1, pid);
     }
+    // and where the host is now: the returning game knows it is replaying until it gets there
+    if (global.mp_bt.active && global.mp_bt.id == global.mp_bt_hcur) mp_bt_send_sync();
     mp_log("battle catch-up: " + string(array_length(lg)) + " messages to P" + string(pid));
 }
 

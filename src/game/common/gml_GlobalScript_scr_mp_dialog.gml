@@ -41,7 +41,8 @@ function mp_dlg_init()
     global.mp_dlg_skipsent = "";
     global.mp_vote_mine    = -1;
     global.mp_vote         = { key: "", active: 0, counts: [0, 0, 0, 0], voters: [], done: 0, result: -1 };
-    global.mp_vote_h       = ds_map_create(); // host: key -> ds_map pid -> choice
+    global.mp_vote_h       = ds_map_create(); // host: key -> ds_map pid -> choice (open votes)
+    global.mp_vote_closed  = ds_map_create(); // host: key -> time it closed (late votes are ignored)
     global.mp_vote_hsent   = "";
 }
 
@@ -62,18 +63,29 @@ function mp_votes_enabled()
     return mp_active() && (global.mp_lobby.options & 1) != 0;
 }
 
+/// How many pages a writer really has: global.msg is never cleared, so the pages after
+/// the one that ends the message ("%") are leftovers of older dialogues.
+function mp_writer_pages(w)
+{
+    var n = 0;
+    with (w)
+    {
+        for (var i = 0; i < 40; i++)
+        {
+            if (!is_string(nstring[i]) || nstring[i] == "") break;
+            n++;
+            if (string_pos("%", nstring[i]) > 0) break;
+        }
+    }
+    return n;
+}
+
 /// A writer's identity: the same text in every game gives the same key.
 function mp_writer_key(w)
 {
     var s = "";
-    with (w)
-    {
-        for (var i = 0; i < 4; i++)
-        {
-            if (!is_string(nstring[i])) break;
-            s += nstring[i] + "|";
-        }
-    }
+    var n = min(mp_writer_pages(w), 6);
+    with (w) { for (var i = 0; i < n; i++) s += nstring[i] + "|"; }
     return md5_string_utf8(s);
 }
 
@@ -207,6 +219,7 @@ function mp_dlg_step()
             var w = e.inst;
             if (w.msgno > e.page)
             {
+                mp_log("text " + string_copy(e.key, 1, 6) + " page " + string(e.page) + " -> " + string(w.msgno));
                 if (auth) mp_dlg_send_adv(e.key, e.page, 0);
                 mp_dlg_drop_tokens(e.key, w.msgno);
                 e.page = w.msgno;
@@ -280,8 +293,7 @@ function mp_dlg_send_begin(w)
     buffer_write(b, buffer_s16, variable_global_exists("fc") ? global.fc : 0);
     buffer_write(b, buffer_s16, variable_global_exists("fe") ? global.fe : 0);
     buffer_write(b, buffer_u16, room);
-    var n = 0;
-    with (w) { for (var i = 0; i < 30; i++) { if (!is_string(nstring[i]) || nstring[i] == "") break; n++; } }
+    var n = mp_writer_pages(w);
     buffer_write(b, buffer_u8, n);
     with (w) { for (var i = 0; i < n; i++) buffer_write(b, buffer_string, nstring[i]); }
     mp_msg_send(1, 0);
@@ -407,7 +419,11 @@ function mp_dlg_choice_step(auth)
         with (obj_choicer_old) instance_destroy();
         mp_dlg_mirror_close();
     }
-    if (!instance_exists(obj_choicer_neo) && !instance_exists(obj_choicer_old)) global.mp_vote_mine = -1;
+    if (!instance_exists(obj_choicer_neo) && !instance_exists(obj_choicer_old))
+    {
+        global.mp_vote_mine = -1;
+        if (global.mp_vote.active) global.mp_vote = { key: "", active: 0, counts: [0, 0, 0, 0], voters: [], done: 0, result: -1 };
+    }
 }
 
 /// One choice box this frame. Returns true when it was decided this frame.
@@ -489,6 +505,9 @@ function mp_vote_on_cast(from, buf)
 function mp_vote_host_add(pid, key, c)
 {
     if (c < 0 || c > 3) exit;
+    // the same question can come again later (same text); only the last 2 s count as "late"
+    var ct = ds_map_find_value(global.mp_vote_closed, key);
+    if (!is_undefined(ct) && current_time - ct < 2000) exit;
     var v = ds_map_find_value(global.mp_vote_h, key);
     if (is_undefined(v)) { v = ds_map_create(); ds_map_replace(global.mp_vote_h, key, v); }
     ds_map_replace(v, pid, c);              // one vote per player; a new one replaces it until the count closes
@@ -502,7 +521,6 @@ function mp_vote_host_step()
     {
         var nk = ds_map_find_next(global.mp_vote_h, k);
         var v = ds_map_find_value(global.mp_vote_h, k);
-        if (v == -1) { k = nk; continue; }      // closed
         var counts = [0, 0, 0, 0];
         var m = global.mp_lobby.members;
         var missing = 0;
@@ -549,7 +567,9 @@ function mp_vote_host_step()
         if (done)
         {
             ds_map_destroy(v);
-            ds_map_replace(global.mp_vote_h, k, -1);
+            ds_map_delete(global.mp_vote_h, k);
+            ds_map_replace(global.mp_vote_closed, k, current_time);
+            global.mp_vote_hsent = "";
             mp_log("vote closed: option " + string(result));
         }
         k = nk;

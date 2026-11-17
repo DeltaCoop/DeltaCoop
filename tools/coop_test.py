@@ -189,6 +189,11 @@ def main():
     print(f"running scenario '{scen}' for {sc['seconds']}s ...")
     time.sleep(sc["seconds"])
     crashed = [] if use_launcher else [i["tag"] for i in inst if i["game"].poll() is not None]
+    # GameMaker shows a modal window on a runtime error: the process stays alive, so look for it
+    ps = subprocess.run(["powershell", "-NoProfile", "-Command",
+                         "Get-Process DELTARUNE -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }"],
+                        capture_output=True, text=True).stdout
+    gm_errors = [t for t in ps.splitlines() if "error" in t.lower()]
     alive = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DELTARUNE.exe"], capture_output=True, text=True).stdout.count("DELTARUNE.exe")
     subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)   # game_change re-spawns the runner
     for i in inst:
@@ -205,7 +210,8 @@ def main():
 
     checks = []
     def ck(name, ok): checks.append((name, bool(ok)))
-    ck("both games still running at the end", not crashed)
+    ck("all games still running at the end", not crashed)
+    ck("no GameMaker error window", not gm_errors)
     if scen == "core":
         ck("guest could not take the host's character (Kris)", "P2:0" in (B.get("G0") or ""))
         ck("guest owns Susie, host owns Kris", "P1:1" in (B.get("G1") or "") and "P2:2r" in (B.get("G1") or ""))

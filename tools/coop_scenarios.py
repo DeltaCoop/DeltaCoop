@@ -30,7 +30,7 @@ NEW_SCENARIOS = {
     "dialog": dict(
         seconds=75, players=["A", "B", "C"],
         A=P_A + "until:hasmirror;wait:20;dump:D1;wait:30;press:z;wait:30;dump:D2;press:z;wait:45;dump:D3;"
-                "wait:60;ask:1;until:choice;wait:20;press:r;wait:20;dump:D4;press:z;until:nochoice;wait:40;dump:D5;wait:900",
+                "wait:60;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:r;wait:60;dump:D4;wait:40;press:z;until:nochoice;wait:40;dump:D5;wait:900",
         B=P_B + "talk:* Hello from Susie./|* Second page./;until:dlg;wait:20;press:z;wait:20;dump:D1;until:nodlg;wait:10;dump:D3;"
                 "until:choice;wait:20;press:l;wait:20;dump:D4;until:nochoice;wait:40;dump:D5;wait:900",
         C=P_C + "until:hasmirror;wait:10;press:z;wait:20;dump:D1;until:nodlg;wait:10;dump:D3;until:choice;wait:40;dump:D4;"
@@ -40,10 +40,10 @@ NEW_SCENARIOS = {
     # (Kris decides).
     "vote": dict(
         seconds=95, players=["A", "B", "C"],
-        A=P_A + "setopt:3;wait:60;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
-                "until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
-        B=P_B + "wait:150;ask:1;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
-                "wait:300;ask:1;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
+        A=P_A + "setopt:3;wait:60;until:hasmirror;wait:70;press:z;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:40;press:z;"
+                "until:flag:601:1;until:hasmirror;wait:70;press:z;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
+        B=P_B + "wait:150;ask:1;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:40;press:z;"
+                "wait:300;flag:601:1;wait:60;ask:1;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
         C=P_C + "until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;blackout:1;wait:900;blackout:0;wait:900;dump:V3",
     ),
     # A shared battle: everyone picks their own command, presses their own attack bar,
@@ -58,7 +58,7 @@ NEW_SCENARIOS = {
                 "until:mnfight:2;wait:20;dump:B5;until:turn:3;wait:60;dump:B7;wait:3000",
         C=P_C + "arr:charauto:2:0;until:battle;until:charturn:0;wait:20;press:z;wait:10;press:r;wait:10;dump:B1;until:charturn:2;wait:30;"
                 "press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;until:mnfight:2;wait:45;dump:B3;"
-                "until:turn:2;wait:10;dump:B4;blackout:1;wait:700;blackout:0;wait:600;dump:B6;wait:3000",
+                "until:turn:2;wait:40;dump:B4;blackout:1;wait:700;blackout:0;wait:600;dump:B6;wait:3000",
     ),
     # Rude Buster: only Susie's player's Z counts; both games apply the same result.
     "buster": dict(
@@ -114,7 +114,7 @@ def check_exits(ck, A, B, C, ta, tb, tc):
 def check_dialog(ck, A, B, C, ta, tb, tc):
     ck("Susie's text box is mirrored to Kris and Ralsei", _f(A.get("D1"), "mirror") == "1" and _f(C.get("D1"), "mirror") == "1")
     ck("Susie's and Ralsei's Z did not move the text (still page 0)", _f(B.get("D1"), "page") == "0" and _f(C.get("D1"), "page") == "0")
-    ck("Kris's Z moved Susie's real dialogue (page 1 in both games)", _f(A.get("D2"), "page") == "1" and "page=1" in tb)
+    ck("Kris's Z moved Susie's real dialogue (page 1 in both games)", _f(A.get("D2"), "page") == "1" and "page 0 -> 1" in tb)
     ck("Kris's second Z closed the dialogue everywhere", all(_f(x.get("D3"), "writers") == "0" for x in (A, B, C)))
     ck("Kris's story question is shown to everyone", all(_f(x.get("D4"), "choicers") == "1" for x in (A, B, C)))
     ck("the others' choice cursors follow Kris (Susie's own arrow ignored)", _f(B.get("D4"), "mychoice") == "1" and _f(C.get("D4"), "mychoice") == "1")
@@ -143,7 +143,13 @@ def check_battle(ck, A, B, C, ta, tb, tc):
     ck("Ralsei's player dropped out: Ralsei DEFENDS automatically, battle goes on",
        (_f(A.get("B5"), "act") or "").endswith(",10") and (_f(B.get("B5"), "act") or "").endswith(",10"))
     ck("battle did not get stuck (host and Susie reached turn 3)", _f(A.get("B7"), "turn") == "3" and _f(B.get("B7"), "turn") == "3")
-    ck("Ralsei's player is back as Ralsei after reconnecting", "P3:3" in (C.get("B6") or "") and "P3:3r" not in "" )
+    ck("Ralsei's player is back as Ralsei after reconnecting", "P3:3" in (C.get("B6") or ""))
+    ck("the reconnected game caught up (same turn as the host, Ralsei's DEFEND replayed)",
+       int(_f(C.get("B6"), "turn") or 0) >= 3)
+    ck("catching up did not cost HP: Ralsei's HP the same in the reconnected game and the host",
+       (_f(C.get("B6"), "hp") or "x") == (_f(A.get("B7"), "hp") or "y"))
+    tps = [_f(x.get("B4"), "tp") for x in (A, B)]
+    ck("same TP in the games after the first enemy turn (grazes added up once)", tps[0] is not None and tps[0] == tps[1])
 
 
 def check_buster(ck, A, B, C, ta, tb, tc):
