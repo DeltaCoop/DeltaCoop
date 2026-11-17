@@ -39,6 +39,16 @@ def find_deltarune():
     raise SystemExit("DELTARUNE install not found")
 
 
+def original(dr, rel):
+    """The ORIGINAL game file: the installer's backup when the real game is patched."""
+    man = os.path.join(LOCAL, "DeltaCoop", "manifest.json")
+    if os.path.exists(man):
+        import json
+        for f in json.load(open(man, encoding="utf-8-sig"))["files"]:
+            if f["rel"].replace("/", "\\") == rel and os.path.exists(f["backup"]): return f["backup"]
+    return os.path.join(dr, rel)
+
+
 def patch(src, dst, target, tag):
     r = subprocess.run([PATCHER, "--in", src, "--out", dst, "--mod", os.path.join(ROOT, "src", "game"), "--target", target,
                         "--savedir", f"DELTARUNE_coop{tag}", "--umt", UMT], capture_output=True, text=True)
@@ -57,8 +67,8 @@ def stage(tag, chapter, dr):
         if os.path.exists(os.path.join(dr, f)): shutil.copy2(os.path.join(dr, f), d)
     open(os.path.join(d, "steam_appid.txt"), "w").write("1671210")
     open(os.path.join(cdir, "steam_appid.txt"), "w").write("1671210")
-    patch(os.path.join(dr, "data.win"), os.path.join(d, "data.win"), "launcher", tag)
-    patch(os.path.join(csrc, "data.win"), os.path.join(cdir, "data.win"), f"chapter{chapter}", tag)
+    patch(original(dr, "data.win"), os.path.join(d, "data.win"), "launcher", tag)
+    patch(original(dr, f"chapter{chapter}_windows\data.win"), os.path.join(cdir, "data.win"), f"chapter{chapter}", tag)
     return d
 
 
@@ -82,7 +92,7 @@ SCENARIOS = {
           "until:room:room_field1;wait:90;dump:H4;wait:600",
         B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:1;wait:45;dump:G0;pick:2;until:char:2:2;ready;"
           "until:world;until:room:room_krisroom;wait:150;dump:G1;until:room:room_field_start;wait:90;dump:G2;"
-          "set:gold:1234;item:0:9;set:plot:1;claim:chest1;walk:d:8;wait:100;dump:G3;warp:room_field1;wait:120;dump:G4;wait:600",
+          "set:gold:1234;item:0:9;set:plot:1;claim:chest1;save:0;walk:d:8;wait:100;dump:G3;warp:room_field1;wait:120;dump:G4;wait:600",
     ),
     # chapter-agnostic smoke test (used for chapters 2-5): guest plays Noelle.
     "smoke": dict(
@@ -148,6 +158,9 @@ def main():
         inst.append(dict(tag=tag, dir=d, log=log, side=side, gport=gport))
     time.sleep(1.0)
     use_launcher = sc.get("launcher", False)
+    gdir = os.path.join(LOCAL, "DELTARUNE_coopB")
+    for f in os.listdir(gdir):
+        if f.startswith("filech"): os.remove(os.path.join(gdir, f))
     if use_launcher:
         for i in inst:
             save = os.path.join(LOCAL, f"DELTARUNE_coop{i['tag']}")
@@ -199,6 +212,8 @@ def main():
         wa = re.findall(r"CLAIM result won=(\d) winner=P(\d)", ta); wb = re.findall(r"CLAIM result won=(\d) winner=P(\d)", tb)
         ck("claim: exactly one winner, both agree", len(wa) == 1 and len(wb) == 1 and wa[0][1] == wb[0][1] and wa[0][0] != wb[0][0])
         ck("custom mod event delivered", "EVENT test from P1: hello-from-host" in tb)
+        ck("equipment permission: host yes, guest no", field(A.get("H2"), "equip") == "1" and field(B.get("G2"), "equip") == "0")
+        ck("guest save attempt wrote nothing to disk", not any(f.startswith("filech") for f in os.listdir(os.path.join(LOCAL, "DELTARUNE_coopB"))))
     if scen == "smoke":
         ck("guest owns Noelle and got the host world (plot 10)", "P2:4r" in (B.get("G1") or "") and field(B.get("G1"), "plot") == "10")
         ck("guest's player wears Noelle's Light World sprites", "noelle" in (field(B.get("G1"), "spr") or ""))

@@ -65,7 +65,8 @@ static int Run(string[] args)
         return 2;
     }
     if (!File.Exists(inPath)) throw new FileNotFoundException("input data.win not found", inPath);
-    if (!Directory.Exists(modRoot)) throw new DirectoryNotFoundException("mod root not found: " + modRoot);
+    foreach (var mr in modRoot.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (!Directory.Exists(mr)) throw new DirectoryNotFoundException("mod root not found: " + mr);
     if (Path.GetFullPath(inPath).Equals(Path.GetFullPath(outPath), StringComparison.OrdinalIgnoreCase))
         throw new Exception("refusing to overwrite the input in place; choose a different --out");
 

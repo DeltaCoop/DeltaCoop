@@ -51,7 +51,7 @@ function mp_test_dump(tag)
 {
     var s = "DUMP " + tag + " room=" + room_get_name(room) + " pid=" + string(global.mp_local_id)
           + " active=" + string(mp_active()) + " host=" + string(mp_is_host()) + " world=" + string(global.mp_world_ready)
-          + " char=" + string(mp_my_char()) + " dark=" + string(global.darkzone);
+          + " char=" + string(mp_my_char()) + " dark=" + string(global.darkzone) + " equip=" + string(mp_can_equip());
     if (variable_global_exists("plot")) s += " plot=" + string(global.plot) + " gold=" + string(global.gold);
     if (variable_global_exists("flag")) s += " flag500=" + string(global.flag[500]);
     if (variable_global_exists("item")) s += " item0=" + string(global.item[0]);

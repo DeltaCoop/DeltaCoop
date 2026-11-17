@@ -29,9 +29,13 @@ public static class Patch
         Console.WriteLine($"[patcher] loaded '{data.GeneralInfo.Name?.Content}'. objects={data.GameObjects.Count} code={data.Code.Count} rooms={data.Rooms.Count}");
 
         int chapter = target.StartsWith("chapter") ? int.Parse(target.AsSpan(7)) : 0;
+        // Several mod roots may be given separated by ';' (DeltaCoop first, then add-on mods).
         var dirs = new List<string>();
-        if (chapter > 0) dirs.Add(Path.Combine(modRoot, "common"));
-        dirs.Add(Path.Combine(modRoot, target));
+        foreach (var root in modRoot.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (chapter > 0) dirs.Add(Path.Combine(root, "common"));
+            dirs.Add(Path.Combine(root, target));
+        }
         dirs = dirs.Where(Directory.Exists).ToList();
         if (dirs.Count == 0) throw new Exception($"no mod sources for target '{target}' under {modRoot}");
 

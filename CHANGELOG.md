@@ -5,6 +5,29 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-17 — Co-op architecture overhaul (v0.6)
+- **Research:** decompiled the launcher, Chapter 1, the local-multiplayer reference (its xdelta applied
+  to a copy with a new VCDIFF decoder) and read the network reference's sources; findings in
+  `docs/RESEARCH_COMPARISON.md`.
+- **Sidecar v5:** peer-addressed transports, 4-player star, reliable ordered channel, host-authoritative
+  lobby (4 character slots, empty slot, ready, start), opaque game messages, reconnect into the same
+  character. 9 offline session tests.
+- **Game layer:** real character ownership (own sprites on the player object, puppets, hidden owned
+  followers), host-authoritative shared state (the save-file variable set), in-memory snapshot,
+  room follow, guest save protection, equipment permission, mod API v1, in-game panel (F2).
+- **Lobby in the original chapter-select screen** with chapter/save selection; chapter launch for all.
+- **Installer** with backups outside the Steam folder + manifest + uninstall; package builder with a
+  game-file scan; applied to Chapters 1–5.
+- **Fixed:** half-size remote players in the Dark World (the interpolator dropped the scale fields),
+  label offset (fixed distance above the sprite's top), protocol-version log spam (once per peer),
+  per-second ready log spam; the debug room-warp key (M) is gone (test-script only now).
+- **Removed/superseded:** the Phase 1 2-player `NetSession`, `steamhost/steamjoin/steammenu` flows and
+  the F2 host/join overlay logic (replaced by the lobby + session panel); old `builds/friend` package.
+- **Tested by running** (details and the full matrix in `docs/BUILD_AND_TEST.md`): 22-check core
+  scenario and 10-check lobby scenario on two real Chapter 1 instances; 7-check smoke on Chapters 2–5;
+  installer round-trip; real install + Steam lobby creation. **Not yet:** two machines with this build,
+  shared cutscenes, shared battles, local co-op.
+
 ### 2026-11-16 — Lobby menu (Step A), invitations (Step B), saves research (Step C)
 - **Step A — in-game lobby menu (F2).** Host/join is chosen in the game, not on the
   command line; both players run the same launcher. New sidecar `steammenu` mode hosts/

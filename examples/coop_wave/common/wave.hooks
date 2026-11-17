@@ -1,0 +1,8 @@
+;; Run the add-on from DeltaCoop's controller object (after DeltaCoop's own code).
+[append gml_Object_obj_mp_net_Create_0]
+wave_init();
+[end]
+
+[append gml_Object_obj_mp_net_Step_0]
+wave_step();
+[end]

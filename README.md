@@ -1,107 +1,54 @@
-# DeltaCoop — DELTARUNE Online Cooperative Multiplayer
+# DeltaCoop
 
-> **Status: Phase 0 — Research & Technical Audit.** No multiplayer code has been
-> written yet. This phase produces evidence-based engineering documents that
-> decide the architecture *before* implementation begins.
+Online co-op for **DELTARUNE** (Chapters 1–5): up to four players, each on their own PC with their own
+copy of the game, connected through Steam. Players pick Kris, Susie, Ralsei or Noelle in a lobby inside
+the game's own chapter-select screen and then share one world: story flags, inventory, equipment, party,
+room transitions. The host is authoritative; your own movement stays local and responsive.
 
-DeltaCoop is a long-term modification that lets **2–3 players** play DELTARUNE
-together over the internet through Steam. Each player runs their **own copy** of
-the game on their **own computer**, picks their **own character**, and has
-**independent movement, controls, and camera**, while sharing one cooperative
-campaign and fighting in the same battles.
+This repository contains **no game files**. The installer patches your own copy and keeps a verified
+backup outside the Steam folder.
 
-The target experience blends:
+## Status in one paragraph
 
-- **Left 4 Dead**-style lobby + character selection,
-- **GTA: San Andreas Multiplayer**-style shared world with visible players,
-- original DELTARUNE gameplay and narrative.
+Working and tested on two real game instances: the pre-game lobby (chapter, save, unique character
+slots, ready, start), launching the chapter for everyone, the host's save transferred to guests in
+memory, real character ownership with the game's own sprites, host-authoritative shared state,
+room following, save protection for guests, a public mod API. **Not done yet:** shared cutscenes and
+shared battles (each plays only for the player who triggered it; the results still sync), local co-op
+on one PC, and a two-machine Steam run of the current build. Exact test coverage:
+[`docs/BUILD_AND_TEST.md`](docs/BUILD_AND_TEST.md).
 
-This is **not** local/same-screen multiplayer. Every participant has a separate
-game instance connected over the network.
+## For players
 
----
+Get `builds/package/DeltaCoop.zip` (built by `python tools/build_package.py`), unzip, run `Install.cmd`,
+then `Play.cmd`. Guide (Russian): [`dist/README_RU.md`](dist/README_RU.md).
 
-## What has been verified about this environment
+## Layout
 
-All facts below were confirmed by direct inspection on 2026-11-16 (see
-[`research/ENVIRONMENT_AUDIT.md`](research/ENVIRONMENT_AUDIT.md)).
-
-| Item | Finding |
+| Path | What |
 |---|---|
-| Game | DELTARUNE, Steam AppID **1671210**, build **24484059** |
-| Install | `C:\Program Files (x86)\Steam\steamapps\common\DELTARUNE` |
-| Structure | Top-level launcher `data.win` + per-chapter `chapterN_windows\data.win` for **chapters 1–5** |
-| GameMaker runtime | **Bytecode version 17** (GameMaker Studio **2.3+** family) in every chapter |
-| Native extensions | Chapter 5 already ships GM native DLLs — native extension integration is proven to work in this game |
-| Save data | Line-based positional files `%LOCALAPPDATA%\DELTARUNE\filechN_slot`, global `dr.ini`, Steam autocloud |
-| Player object | `obj_mainchara`; party followers `obj_heroparent`→`obj_herokris/susie/ralsei`; `obj_caterpillarchara` |
-| Camera | `scr_outside_camera`, `__view_get/__view_set/__init_view` (GMS2 single-camera) |
-| SOUL / battle | `obj_heart` (the SOUL), `obj_battlecontroller`, `obj_bulletparent`, `obj_monsterparent` |
-| Tools present | UndertaleModTool (GUI, Underanalyzer decompiler), GameMaker **LTS 2026** (2026.0.0.16), Python 3.14, Git 2.55, VS Code |
+| `src/sidecar/` | C# helper process: Steam/UDP transports, session, reliable channel, lobby authority, game link |
+| `src/game/common/` | GML applied to every chapter: core/link, character ownership, shared world, UI, mod API, test driver |
+| `src/game/launcher/` | GML applied to the chapter-select program: the lobby |
+| `tools/patcher/` | builds a modded `data.win` from the sources above (scripts + hooks); decompile/inspect helpers |
+| `tools/coop_test.py` | two-instance integration tests; `tools/build_package.py` package builder |
+| `dist/` | installer (`DeltaCoop.ps1`), wrappers, player guide |
+| `examples/coop_wave/` | example add-on using the mod API |
+| `docs/` | architecture, protocol, comparison of all implementations, mod API, build & test |
+| `research/`, `docs/phase1/` | earlier research and Phase 1 history (kept for reference) |
 
-> ⚠️ The installed GameMaker IDE (LTS 2026) does **not** necessarily match
-> DELTARUNE's shipping runtime. The game data is modded via **UndertaleModTool**
-> (bytecode patching of `data.win`), not by rebuilding in the GameMaker IDE.
+## Documentation
 
----
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, character ownership, host authority, limitations
+- [`docs/RESEARCH_COMPARISON.md`](docs/RESEARCH_COMPARISON.md) — original game vs. local mod vs. network mod vs. DeltaCoop
+- [`docs/PROTOCOL.md`](docs/PROTOCOL.md) — peer, local and game-message protocols
+- [`docs/MODDING_API.md`](docs/MODDING_API.md) — the public multiplayer API for other mods
+- [`docs/BUILD_AND_TEST.md`](docs/BUILD_AND_TEST.md) — build, install, tests, status matrix
+- [`docs/phase1/SAVES_AND_PARTY.md`](docs/phase1/SAVES_AND_PARTY.md), [`docs/phase1/STEAM_INVITES.md`](docs/phase1/STEAM_INVITES.md)
 
-## Repository layout
+## Legal
 
-```
-DeltaCoop/
-├── docs/            Human-facing design docs (filled as the project matures)
-├── research/        Phase-0 technical research (the 14 audit documents)
-├── src/
-│   ├── core/        Multiplayer core (session, player registry, tick loop)
-│   ├── networking/  Transport abstraction, protocol, serialization
-│   ├── steam/       Steamworks lobby + networking native extension bridge
-│   ├── players/     Remote player objects, movement, animation sync
-│   ├── camera/      Per-client independent camera
-│   ├── world/       Overworld sync (NPCs, doors, puzzles, cutscenes)
-│   ├── battle/      Shared battle simulation, multi-SOUL, bullet sync
-│   ├── saves/       Shared campaign save model + host authority
-│   ├── compatibility/ Per-encounter compatibility matrix & shims
-│   └── modding_api/ Public SDK boundary for third-party multiplayer mods
-├── scripts/         UMT automation scripts (.csx) and build helpers
-├── tools/           Reverse-engineering helpers (e.g. data.win parser)
-├── tests/           Test plans and harnesses
-├── builds/          (gitignored) produced mod builds
-├── backups/         (gitignored) backups of original data.win before patching
-└── examples/        Example SDK mods
-```
-
-## The 14 research documents (`research/`)
-
-1. `PROJECT_OVERVIEW.md` — vision, scope, phase plan
-2. `ENVIRONMENT_AUDIT.md` — verified machine/tooling/game inventory
-3. `GAME_ARCHITECTURE.md` — how DELTARUNE is built (objects, scripts, globals)
-4. `STEAM_NETWORKING_ANALYSIS.md` — Steamworks lobby + transport options
-5. `NETWORK_ARCHITECTURE.md` — host-authoritative model, protocol, prediction
-6. `PLAYER_AND_CAMERA_SYSTEM.md` — multi-player + independent cameras
-7. `WORLD_SYNCHRONIZATION.md` — overworld co-op sync
-8. `BATTLE_SYNCHRONIZATION.md` — multi-SOUL battle simulation
-9. `SAVE_SYSTEM.md` — shared campaign save strategy
-10. `MODDING_SDK_DESIGN.md` — public API for third-party multiplayer mods
-11. `COMPATIBILITY_ANALYSIS.md` — per-encounter compatibility matrix
-12. `TECHNICAL_RISKS.md` — ranked risks + mitigations
-13. `DEVELOPMENT_ROADMAP.md` — milestones, PoC-first
-14. `TEST_PLAN.md` — how each subsystem is validated
-
-Every document labels claims as **[VERIFIED]**, **[STRONG ASSUMPTION]**,
-**[HYPOTHESIS]**, or **[PROPOSAL]**.
-
-## Legal / ethical notes
-
-- You must own DELTARUNE. This project distributes **patches/scripts**, never
-  original game assets or decompiled game code.
-- The `.gitignore` blocks `*.win`, assets, and save files from ever entering the
-  repo. Original `data.win` files are backed up locally (in gitignored
-  `backups/`) before any modification.
-- The original game installation is never modified in place during research.
-
-## First implementation milestone (after research)
-
-A minimal **proof of concept**: two separate DELTARUNE instances on two
-computers connect through Steam, enter a shared test room, and **see each
-other's independently controlled characters moving**. This validates transport +
-remote rendering before the full experience is built.
+DELTARUNE belongs to Toby Fox. This project is an unofficial fan mod and distributes none of the game's
+data. The package bundles `UndertaleModLib` (GPL-3.0) and `Underanalyzer` (MPL-2.0); see
+`docs/RESEARCH_COMPARISON.md` §4 for the licensing note. Steam lobbies currently use the public test
+AppID 480.
