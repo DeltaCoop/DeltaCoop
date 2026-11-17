@@ -255,6 +255,8 @@ function mp_remote_create()
     last_update = current_time;
     first = true;
     image_speed = 0;
+    label_x = x;
+    label_y = y;
 }
 
 function mp_remote_step()
@@ -314,13 +316,37 @@ function mp_remote_draw()
         draw_triangle(lx - (3 * k), ly - (1 * k), lx + (3 * k), ly - (1 * k), lx, ly + (2 * k), false);
         ly -= 3 * k;
     }
-    if (global.mp_prefs.names)
+    // the name itself is drawn on the GUI layer (crisp text at any window size): see
+    // mp_draw_name_labels - remember where it goes
+    label_x = lx;
+    label_y = ly;
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+}
+
+
+/// GUI layer: player names over the puppets, in the game's font at 1:1 pixels.
+function mp_draw_name_labels(s)
+{
+    if (!global.mp_prefs.names) exit;
+    var cam = view_camera[0];
+    var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
+    var vw = camera_get_view_width(cam), vh = camera_get_view_height(cam);
+    if (vw <= 0 || vh <= 0) exit;
+    var gx = display_get_gui_width() / vw;
+    var gy = display_get_gui_height() / vh;
+    var k = s * 0.5;
+    scr_84_set_draw_font("main");
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_bottom);
+    with (obj_mp_remote)
     {
-        var label = mp_player_name(pid);
-        draw_set_color(c_black);
-        draw_text_transformed(lx + k, ly + k, label, k * 0.5, k * 0.5, 0);
-        draw_set_color(col);
-        draw_text_transformed(lx, ly, label, k * 0.5, k * 0.5, 0);
+        if (net_visible == 0) continue;
+        var mem = mp_member(pid);
+        var col = is_undefined(mem) ? c_white : mp_char_color(mem.char);
+        var px = (label_x - vx) * gx;
+        var py = (label_y - vy) * gy;
+        mp_ui_text(px, py, mp_player_name(pid), k * 0.8, col);
     }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);

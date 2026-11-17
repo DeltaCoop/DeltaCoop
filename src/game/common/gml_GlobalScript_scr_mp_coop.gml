@@ -323,6 +323,7 @@ function mp_draw_world()
 function mp_draw_coop_gui(s)
 {
     if (!mp_active()) exit;
+    if (!mp_in_battle()) mp_draw_name_labels(s);
     var gw = display_get_gui_width();
     var k = s * 0.5;
     var a = global.mp_prefs.hud_alpha;

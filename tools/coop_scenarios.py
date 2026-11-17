@@ -61,13 +61,13 @@ NEW_SCENARIOS = {
     "battle": dict(
         seconds=150, players=["A", "B", "C"],
         A=P_A + "arr:charauto:2:0;wait:30;dump:B0;battle:4;until:charturn:0;wait:40;dump:B1;"
-                "press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;until:mnfight:2;wait:45;dump:B3;"
+                "press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;until:mnfight:2;wait:45;dump:B3;shot:souls;"
                 "until:turn:2;wait:40;dump:B4;press:l;wait:8;press:z;until:mnfight:2;wait:20;dump:B5;until:turn:3;wait:60;dump:B7;wait:3000",
         B=P_B + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;dump:B1;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;"
-                "until:mnfight:2;wait:45;dump:B3;until:turn:2;wait:40;dump:B4;until:charturn:1;wait:20;press:l;wait:8;press:z;"
+                "until:mnfight:2;walk:r:14;wait:20;dump:B3;until:turn:2;wait:40;dump:B4;until:charturn:1;wait:20;press:l;wait:8;press:z;"
                 "until:mnfight:2;wait:20;dump:B5;until:turn:3;wait:60;dump:B7;wait:3000",
         C=P_C + "arr:charauto:2:0;until:battle;until:charturn:0;wait:20;press:z;wait:10;press:r;wait:10;dump:B1;until:charturn:2;wait:30;"
-                "press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;until:mnfight:2;wait:45;dump:B3;"
+                "press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;until:mnfight:2;walk:l:14;wait:20;dump:B3;"
                 "until:turn:2;wait:40;dump:B4;blackout:1;wait:700;blackout:0;wait:600;dump:B6;wait:3000",
     ),
     # Rude Buster: only Susie's player's Z counts; both games apply the same result.
@@ -273,3 +273,21 @@ def check_ready(ck, A, B, C, ta, tb, tc):
 
 
 SCENARIO_CHECKS.update({"dialog2": check_dialog2, "exits2": check_exits2, "ready": check_ready})
+
+
+# ---------------------------------------------------------------- screenshots of the multiplayer UI
+# (the game saves its own frame with screen_save into its dev save area - never the desktop)
+NEW_SCENARIOS.update({
+    "visual": dict(
+        seconds=120, players=["A", "B", "C"], prefs={"C": '{"afk_seconds": 15}'},
+        A=P_A + "touchdoor;wait:120;shot:exit;awaydoor;wait:60;f2;wait:30;shot:f2;f2;wait:30;setopt:3;wait:60;"
+                "until:hasmirror;wait:70;press:z;until:choice;wait:30;press:l;wait:5;press:z;wait:40;shot:vote;"
+                "until:nochoice;wait:40;press:z;wait:90;battle:4;until:charturn:0;wait:20;press:z;wait:8;press:z;"
+                "until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:souls;wait:2000",
+        B=P_B + "until:proposal;wait:60;neardoor;wait:60;shot:exitb;awaydoor;wait:420;ask:1;until:choice;wait:20;press:r;wait:5;press:z;"
+                "until:battle;until:charturn:1;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:soulsb;wait:2000",
+        C=P_C + "until:choice;wait:200;press:r;wait:5;press:z;"
+                "until:battle;until:charturn:2;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:2000",
+    ),
+})
+SCENARIO_CHECKS.update({"visual": lambda ck, A, B, C, ta, tb, tc: ck("screenshots saved", "shot saved: shot_souls" in ta)})

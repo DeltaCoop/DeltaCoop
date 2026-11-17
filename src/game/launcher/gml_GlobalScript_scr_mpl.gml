@@ -569,6 +569,7 @@ function mpl_test_step()
         case "pick":   mpl_cmd_u8(0x08, real(c[1])); break;
         case "ready":  mpl_cmd_u8(0x05, 1); break;
         case "start":  mpl_cmd(0x0A); break;
+        case "shot": screen_save("shot_" + c[1] + ".png"); break;
         case "dump":
             var s = "DUMP " + c[1] + " open=" + string(global.mpl_open) + " role=" + string(l.role) + " phase=" + string(l.phase) + " chapter=" + string(l.chapter)
                   + " slot=" + string(l.slot) + " label='" + l.label + "' started=" + string(l.started) + " status='" + l.status + "' saves=" + string(array_length(global.mpl_saves)) + " members=";

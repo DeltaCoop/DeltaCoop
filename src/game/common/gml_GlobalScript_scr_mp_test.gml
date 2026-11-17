@@ -235,6 +235,8 @@ function mp_test_step()
                 break;
             case "save":  scr_saveprocess(real(c[1])); break;
             case "dump":  mp_test_dump(c[1]); break;
+            case "shot":  screen_save("shot_" + c[1] + ".png"); mp_log("TEST shot saved: shot_" + c[1] + ".png"); break;
+            case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
             case "press": global.mp_test_press = mp_test_dir(c[1]); break;
             case "mash":
                 global.mp_test_mash = [mp_test_dir(c[1]), real(c[2])];
