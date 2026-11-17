@@ -16,6 +16,8 @@ dr.ini
 # === Vendored tooling (large binaries, fetched separately) ===
 /UndertaleModTool/
 /tools/bin/
+/deltarunelocalmultiplayer/
+/screenshots/
 
 # === Build & scratch artifacts ===
 /builds/
@@ -47,3 +49,4 @@ desktop.ini
 /deltarunelocalmultiplayer/
 /research_dump/
 /reference/
+__pycache__/

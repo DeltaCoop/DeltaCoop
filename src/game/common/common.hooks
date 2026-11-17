@@ -34,3 +34,100 @@ global.menuno = global.menucoord[0] + 1;
                 mp_equip_denied();
             }
 [end]
+
+;; ---------------------------------------------------------------- v0.7 cooperative play
+
+;; Cooperative exits: the player's step no longer fires a door by itself; it hands the
+;; door it touches to DeltaCoop, which fires it for the whole party when everyone is
+;; there (and at once, as the game always did, when nobody else is playing).
+[regex gml_Object_obj_mainchara_Step_0]
+with \(collision_rectangle\(bbox_left, bbox_top, bbox_right, bbox_bottom, (\w+), 0, 0\)\)\s*\{\s*event_user\(9\);\s*\}
+[with]
+mp_door_touch(collision_rectangle(bbox_left, bbox_top, bbox_right, bbox_bottom, $1, 0, 0));
+[end]
+
+;; Who is checking what (status / "!" marker for the others; dialogue kind).
+[regex gml_GlobalScript_scr_interact]
+(function scr_interact\([^)]*\)\s*\{)
+[with]
+$1
+    mp_on_interact(id);
+[end]
+
+;; The player sprite is drawn with its feet on Kris's collision box (see mp_skin_offset).
+[regex gml_Object_obj_mainchara_Draw_0]
+\bdraw_self\(\);
+[with]
+mp_draw_self();
+[end]
+
+;; Battles: same random numbers in every game for the attack bars.
+[prepend gml_Object_obj_attackpress_Create_0]
+mp_bt_reseed(1);
+[end]
+
+;; Attack timing: each player presses for their own bar; bars of other players wait
+;; for their owner's result.
+[regex gml_Object_obj_attackpress_Draw_0]
+if \(global\.flag\[13\] == 1\)(\s*\{\s*if \(button1_p\(\) && havechar\[0\] == 1\))
+[with]
+if (mp_bt_coop()) mp_bt_attack_input(); else if (global.flag[13] == 1)$1
+[end]
+
+[regex gml_Object_obj_attackpress_Draw_0]
+if \(boltcount\[i\] == 0 && havechar\[i\] == 1 && attacked\[i\] == 0\)(\s*\{\s*attacked\[i\] = 1;\s*target = i;\s*event_user\(1\);)
+[with]
+if (boltcount[i] == 0 && havechar[i] == 1 && attacked[i] == 0 && mp_bt_slot_local(i))$1
+                mp_bt_resolved(i);
+[end]
+
+;; Rude Buster: only Susie's player times the extra Z; everyone explodes with that timing.
+[regex gml_Object_obj_rudebuster_bolt_Step_0]
+if \(button1_p\(\) && bolt_timer >= 4 && chosen_bolt == 0
+[with]
+if (mp_bt_buster_press() && bolt_timer >= 4 && chosen_bolt == 0
+[end]
+
+[regex gml_Object_obj_rudebuster_bolt_Step_0]
+if \(point_distance\(x, y, cx, cy\) <= 40
+[with]
+if (point_distance(x, y, cx, cy) <= 40 && mp_bt_buster_ready()
+[end]
+
+;; A hit on your soul hurts your character.
+[regex gml_GlobalScript_scr_damage]
+(function scr_damage\([^)]*\)\s*\{)
+[with]
+$1
+    if (mp_bt_coop()) mp_bt_retarget();
+[end]
+
+[regex gml_GlobalScript_scr_damage_all]
+(function scr_damage_all\([^)]*\)\s*\{)
+[with]
+$1
+    if (mp_bt_coop())
+    {
+        mp_bt_retarget();
+        scr_damage();
+        exit;
+    }
+[end]
+
+;; The enemy somebody touched starts the same battle in every game.
+[optional prepend gml_Object_obj_chaseenemy_Other_10]
+mp_bt_touch(id);
+[end]
+
+[optional prepend gml_Object_obj_overworldenemy_parent_Other_10]
+mp_bt_touch(id);
+[end]
+
+;; Scripted (boss) battles can wait for a party ready check (host option).
+[prepend gml_Object_obj_encounterbasic_Step_0]
+if (fightcon == 1 && counttimer >= 9 && mp_bt_hold())
+{
+    for (var mpq = 0; mpq < (count + 1); mpq++) c[mpq].speed = 0;
+    exit;
+}
+[end]

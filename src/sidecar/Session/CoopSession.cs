@@ -134,12 +134,17 @@ public sealed class CoopSession
         else SendRelToHost(RelType.LobbyReq, w => { w.U8(2); w.U8(ready ? (byte)1 : (byte)0); });
     }
 
-    /// <summary>Host only: chapter, save and permissions for the session.</summary>
-    public void SetConfig(byte chapter, sbyte saveSlot, string saveLabel, byte charMask, byte partyMask, bool krisCanEquip)
+    /// <summary>Host only: chapter, save and permissions for the session.
+    /// perm: bit0 = Kris manages unowned characters, bits1+ = <see cref="LobbyModel.Options"/>.
+    /// The permission/option bits may change during a running session; the rest only before the start.</summary>
+    public void SetConfig(byte chapter, sbyte saveSlot, string saveLabel, byte charMask, byte partyMask, byte perm)
     {
-        if (Role != Role.Host || Lobby.Started) return;
+        if (Role != Role.Host) return;
+        Lobby.KrisCanEquip = (perm & 1) != 0; Lobby.Options = (byte)(perm >> 1);
+        _lobbyDirty = true;
+        if (Lobby.Started) return;
         Lobby.Chapter = chapter; Lobby.SaveSlot = saveSlot; Lobby.SaveLabel = saveLabel ?? "";
-        Lobby.CharMask = charMask; Lobby.PartyMask = partyMask; Lobby.KrisCanEquip = krisCanEquip;
+        Lobby.CharMask = charMask; Lobby.PartyMask = partyMask;
         Lobby.RevalidatePicks();
         _lobbyDirty = true;
     }

@@ -33,6 +33,13 @@ function mp_world_init()
     var arrays2 = ["itemat", "itemdf", "itemmag", "itembolts", "itemgrazeamt", "itemgrazesize", "itemboltspeed", "itemspecial", "spell"];
     for (var i = 0; i < array_length(arrays2); i++) mp_track_add(arrays2[i], 2);
     mp_track_add("flag", 1);                               // last: the big one, scanned in slices
+    // Items, equipment and money change hands: those changes are compare-and-swap
+    // batches the host accepts or refuses as a whole (no duplicated or lost items).
+    global.mp_cas = array_create(array_length(global.mp_track), false);
+    var cas = ["gold", "lgold", "lweapon", "larmor", "item", "keyitem", "weapon", "armor", "charweapon", "chararmor1", "chararmor2", "litem", "pocketitem"];
+    for (var i = 0; i < array_length(global.mp_track); i++)
+        for (var j = 0; j < array_length(cas); j++)
+            if (global.mp_track[i].name == cas[j]) global.mp_cas[i] = true;
     global.mp_flag_id     = array_length(global.mp_track) - 1;
     global.mp_plot_id     = 0;
     global.mp_char_id     = array_length(scalars);
@@ -112,7 +119,7 @@ function mp_world_scan_entry(tid, lo, hi)
     var sh = global.mp_shadow[tid];
     if (e.kind == 0)
     {
-        if (mp_neq(v, sh)) { global.mp_shadow[tid] = v; array_push(global.mp_out, [tid, 0, 0, v]); }
+        if (mp_neq(v, sh)) { array_push(global.mp_out, [tid, 0, 0, v, sh]); global.mp_shadow[tid] = v; }
         exit;
     }
     if (!is_array(v)) exit;
@@ -125,8 +132,9 @@ function mp_world_scan_entry(tid, lo, hi)
             var cur = v[i];
             if (i >= array_length(sh) || mp_neq(cur, sh[i]))
             {
+                var old = (i < array_length(sh)) ? sh[i] : 0;
                 array_set(sh, i, cur);
-                array_push(global.mp_out, [tid, i, 0, cur]);
+                array_push(global.mp_out, [tid, i, 0, cur, old]);
             }
         }
         global.mp_shadow[tid] = sh;
@@ -143,8 +151,9 @@ function mp_world_scan_entry(tid, lo, hi)
             var cur = row[j];
             if (j >= array_length(srow) || mp_neq(cur, srow[j]))
             {
+                var old = (j < array_length(srow)) ? srow[j] : 0;
                 array_set(srow, j, cur);
-                array_push(global.mp_out, [tid, i, j, cur]);
+                array_push(global.mp_out, [tid, i, j, cur, old]);
             }
         }
         array_set(sh, i, srow);
@@ -191,16 +200,27 @@ function mp_world_flush()
     var q = global.mp_out;
     var total = array_length(q);
     if (total == 0) exit;
-    var target = mp_is_host() ? 0 : 255;
-    var pos = 0;
-    while (pos < total)
+    global.mp_out = [];
+    var host = mp_is_host();
+    var target = host ? 0 : 255;
+    var plain = [];
+    var cas = [];
+    for (var k = 0; k < total; k++)
     {
-        var cnt = min(40, total - pos);
+        if (!host && global.mp_cas[q[k][0]] && array_length(q[k]) > 4) array_push(cas, q[k]);
+        else array_push(plain, q[k]);
+    }
+    var pos = 0;
+    var np = array_length(plain);
+    while (pos < np)
+    {
+        var cnt = min(40, np - pos);
         var b = mp_msg_begin(1);
+        buffer_write(b, buffer_u8, 0);                 // flags: plain values
         buffer_write(b, buffer_u8, cnt);
         for (var k = 0; k < cnt; k++)
         {
-            var c = q[pos + k];
+            var c = plain[pos + k];
             buffer_write(b, buffer_u8, c[0]);
             buffer_write(b, buffer_u16, c[1]);
             buffer_write(b, buffer_u8, c[2]);
@@ -209,7 +229,37 @@ function mp_world_flush()
         mp_msg_send(1, target);
         pos += cnt;
     }
-    global.mp_out = [];
+    // One atomic batch per FAMILY of values that change hands together: weapons (the
+    // bag + who holds what), armour, and items/money. Both sides of an equipment swap
+    // travel in one batch; an unrelated pick-up in the same frame is judged on its own.
+    for (var fam = 0; fam < 3; fam++)
+    {
+        var part = [];
+        for (var k = 0; k < array_length(cas); k++)
+            if (mp_world_family(global.mp_track[cas[k][0]].name) == fam) array_push(part, cas[k]);
+        var nc = min(array_length(part), 120);
+        if (nc == 0) continue;
+        var b = mp_msg_begin(1);
+        buffer_write(b, buffer_u8, 1);                 // flags: atomic compare-and-swap
+        buffer_write(b, buffer_u8, nc);
+        for (var k = 0; k < nc; k++)
+        {
+            var c = part[k];
+            buffer_write(b, buffer_u8, c[0]);
+            buffer_write(b, buffer_u16, c[1]);
+            buffer_write(b, buffer_u8, c[2]);
+            mp_w_val(b, c[3]);
+            mp_w_val(b, c[4]);
+        }
+        mp_msg_send(1, 255);
+    }
+}
+
+function mp_world_family(name)
+{
+    if (name == "weapon" || name == "charweapon" || name == "lweapon") return 0;
+    if (name == "armor" || name == "chararmor1" || name == "chararmor2" || name == "larmor") return 1;
+    return 2;
 }
 
 /// Write one tracked value into the game's globals (and optionally the shadow).
@@ -282,7 +332,9 @@ function mp_world_allow(from, tid, i, j, val)
 
 function mp_world_on_set(from, buf)
 {
+    var flags = buffer_read(buf, buffer_u8);
     var cnt = buffer_read(buf, buffer_u8);
+    if (flags & 1) { mp_world_on_cas(from, buf, cnt); exit; }
     for (var k = 0; k < cnt; k++)
     {
         var tid = buffer_read(buf, buffer_u8);
@@ -302,6 +354,90 @@ function mp_world_on_set(from, buf)
         }
         mp_api_fire("state_changed", global.mp_track[tid].name);
     }
+}
+
+/// Host: an atomic batch of item / equipment / money changes. It is accepted only if
+/// every value is still what the sender saw (old == current). One safe exception: an
+/// item put into an inventory slot that meanwhile got filled goes to the next free
+/// slot instead (two players picking things up at once both keep theirs). Otherwise
+/// the WHOLE batch is refused and everybody - the sender too - gets the true values,
+/// so an item can neither be duplicated nor lost.
+function mp_world_on_cas(from, buf, cnt)
+{
+    var e = [];
+    for (var k = 0; k < cnt; k++)
+    {
+        var c = {};
+        c.tid = buffer_read(buf, buffer_u8);
+        c.i = buffer_read(buf, buffer_u16);
+        c.j = buffer_read(buf, buffer_u8);
+        c.val = mp_r_val(buf);
+        c.old = mp_r_val(buf);
+        c.orig = c.i;
+        array_push(e, c);
+    }
+    if (!mp_is_host()) exit;
+    var ok = true;
+    var moved = 0;
+    var taken = [];                                     // slots this batch already filled
+    for (var k = 0; k < cnt; k++)
+    {
+        var c = e[k];
+        if (c.tid >= array_length(global.mp_track)) { ok = false; break; }
+        var cur = mp_world_current(c.tid, c.i, c.j);
+        if (!mp_neq(cur, c.old) || !mp_neq(cur, c.val)) continue;      // unchanged since, or already so
+        var te = global.mp_track[c.tid];
+        if (te.kind == 1 && !mp_neq(c.old, 0) && mp_neq(c.val, 0) && mp_world_is_bag(te.name))
+        {
+            var a = variable_global_get(te.name);
+            var fslot = -1;
+            for (var q = 0; q < array_length(a); q++)
+            {
+                if (mp_neq(a[q], 0)) continue;
+                var used = false;
+                for (var u = 0; u < array_length(taken); u++) if (taken[u] == te.name + ":" + string(q)) used = true;
+                if (!used) { fslot = q; break; }
+            }
+            if (fslot >= 0) { c.i = fslot; array_push(taken, te.name + ":" + string(fslot)); moved += 1; continue; }
+        }
+        ok = false;
+        break;
+    }
+    if (ok)
+    {
+        for (var k = 0; k < cnt; k++)
+        {
+            var c = e[k];
+            if (!mp_world_allow(from, c.tid, c.i, c.j, c.val)) continue;
+            mp_world_apply(c.tid, c.i, c.j, c.val, true);
+            mp_api_fire("state_changed", global.mp_track[c.tid].name);
+        }
+        if (moved > 0) mp_log("inventory: P" + string(from) + "'s new item went to the next free slot");
+    }
+    else mp_log("inventory: refused P" + string(from) + "'s change (someone changed it first)");
+    // everybody, the sender too, gets the outcome (and the slot the sender wrote into)
+    for (var k = 0; k < cnt; k++)
+    {
+        var c = e[k];
+        if (c.tid >= array_length(global.mp_track)) continue;
+        array_push(global.mp_out, [c.tid, c.i, c.j, mp_world_current(c.tid, c.i, c.j)]);
+        if (c.orig != c.i) array_push(global.mp_out, [c.tid, c.orig, c.j, mp_world_current(c.tid, c.orig, c.j)]);
+    }
+    if (!ok) mp_toast_to(from, "Someone else got to it first");
+}
+
+function mp_world_is_bag(name)
+{
+    return name == "item" || name == "keyitem" || name == "weapon" || name == "armor" || name == "litem" || name == "pocketitem";
+}
+
+/// Host: show a short message on one player's screen.
+function mp_toast_to(pid, text)
+{
+    if (pid == global.mp_local_id) { mp_toast_show(text); exit; }
+    var b = mp_msg_begin(36);
+    buffer_write(b, buffer_string, text);
+    mp_msg_send(1, pid);
 }
 
 /// The party roster changed remotely: let the menu controller recount it (same
@@ -454,9 +590,17 @@ function mp_world_on_snapshot(from, buf)
 /// Controller Room Start event.
 function mp_room_start()
 {
+    mp_exit_room_start();
     if (!mp_active()) exit;
+    if (global.mp_ex_transit)
+    {
+        // the whole party went through a door together: everyone arrives by themselves
+        global.mp_ex_transit = false;
+        global.mp_room_followed = false;
+        exit;
+    }
     if (global.mp_room_followed) global.mp_room_followed = false;     // we were pulled here: nothing to announce
-    else global.mp_room_announce = true;                              // we moved by ourselves
+    else global.mp_room_announce = true;                              // a story / scripted room change: the others follow
 }
 
 function mp_room_send(target)
@@ -589,6 +733,28 @@ function mp_on_msg(from, type, buf, size)
         case 7:    mp_api_on_event(from, buf); break;
         case 8: mp_api_on_claim_req(from, buf); break;
         case 9: mp_api_on_claim_res(from, buf); break;
+        case 10: mp_status_on_msg(from, buf); break;
+        case 11: mp_dlg_on_begin(from, buf); break;
+        case 12: mp_dlg_on_adv(from, buf); break;
+        case 13: mp_dlg_on_choice(from, buf); break;
+        case 14: mp_vote_on_cast(from, buf); break;
+        case 15: mp_vote_on_state(from, buf); break;
+        case 16: mp_exit_on_report(from, buf); break;
+        case 17: mp_exit_on_state(from, buf); break;
+        case 18: mp_ready_on_set(from, buf); break;
+        case 19: mp_ready_on_state(from, buf); break;
+        case 21: mp_bt_log_msg(from, type, buf, size); mp_bt_on_input(from, buf); break;
+        case 22: mp_bt_log_msg(from, type, buf, size); mp_bt_on_bolt(from, buf); break;
+        case 23: mp_bt_log_msg(from, type, buf, size); mp_bt_on_bust(from, buf); break;
+        case 24: mp_bt_on_soul(from, buf); break;
+        case 25: mp_bt_on_sync(from, buf); break;
+        case 26: mp_bt_log_msg(from, type, buf, size); mp_bt_on_graze(from, buf); break;
+        case 30: mp_dlg_on_end(from, buf); break;
+        case 31: mp_bt_on_start(from, buf); break;
+        case 32: mp_bt_on_go(from, buf); break;
+        case 34: mp_bt_on_replay(from, buf, size); break;
+        case 35: mp_bt_log_msg(from, type, buf, size); mp_bt_on_joined(from, buf); break;
+        case 36: if (from == 1) mp_toast_show(buffer_read(buf, buffer_string)); break;
     }
 }
 
@@ -603,16 +769,58 @@ function mp_save_blocked()
     return true;
 }
 
-/// Shared equipment: the host, or the Kris player when the host allowed it.
+/// Equipment is personal: every player changes the equipment of THEIR OWN character
+/// only, from the one shared inventory (the original Dark World EQUIP menu, opened with
+/// C as usual). Characters nobody plays are managed by the Kris player.
+function mp_equip_slots()
+{
+    var out = [];
+    if (!variable_global_exists("char")) return out;
+    var me = mp_my_char();
+    var kris = (mp_owner_of(1) == global.mp_local_id) || (mp_owner_of(1) == 0 && mp_is_host());
+    for (var s = 0; s < 3; s++)
+    {
+        var ch = global.char[s];
+        if (ch == 0) continue;
+        if (!mp_active() || ch == me || (kris && mp_owner_of(ch) == 0)) array_push(out, s);
+    }
+    return out;
+}
+
 function mp_can_equip()
 {
-    if (!mp_active() || mp_is_host()) return true;
-    return global.mp_lobby.kris_equip && mp_my_char() == 1;
+    return !mp_active() || array_length(mp_equip_slots()) > 0;
 }
 
 function mp_equip_denied()
 {
-    mp_toast_show(global.mp_lobby.kris_equip ? "Only the host or Kris can change equipment" : "Only the host can change equipment");
+    mp_toast_show(mp_char_name(mp_my_char()) + " is not in the party yet - nothing to equip");
     var snd = asset_get_index("snd_cantselect");
     if (snd >= 0) audio_play_sound(snd, 50, 0);
+}
+
+/// Input gate (after the input sample): in the EQUIP menu's character row, left/right
+/// only move between the characters this player may equip, and the cursor never
+/// rests on somebody else's character.
+function mp_equip_input()
+{
+    if (!mp_active() || !variable_global_exists("menuno")) exit;
+    if (global.interact != 5 || global.menuno != 2 || global.submenu != 10) exit;
+    var slots = mp_equip_slots();
+    var n = array_length(slots);
+    if (n == 0) exit;
+    var cur = global.submenucoord[10];
+    var at = -1;
+    for (var i = 0; i < n; i++) if (slots[i] == cur) at = i;
+    if (at < 0) { at = 0; global.submenucoord[10] = slots[0]; }
+    var dir = 0;
+    if (global.input_pressed[1]) dir = 1;
+    if (global.input_pressed[3]) dir = -1;
+    global.input_pressed[1] = 0; global.input_pressed[3] = 0;
+    if (dir != 0 && n > 1)
+    {
+        at = (at + dir + n) mod n;
+        global.submenucoord[10] = slots[at];
+        snd_play_safe("snd_menumove");
+    }
 }

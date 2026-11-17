@@ -20,9 +20,9 @@ public sealed class GameBridge : IDisposable
 {
     // game -> sidecar
     public const byte GHello = 0x01, GState = 0x02, GCreate = 0x03, GJoin = 0x04, GReady = 0x05, GInvite = 0x06,
-                      GPickChar = 0x08, GConfig = 0x09, GStart = 0x0A, GLeave = 0x0B, GMsg = 0x0C, GUnstart = 0x0D;
+                      GPickChar = 0x08, GConfig = 0x09, GStart = 0x0A, GLeave = 0x0B, GMsg = 0x0C, GUnstart = 0x0D, GPrefs = 0x0E;
     // sidecar -> game
-    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85, SMsg = 0x86, SPeer = 0x87;
+    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85, SMsg = 0x86, SPeer = 0x87, SPrefs = 0x88;
     public const byte LocalProtoVersion = 2;
 
     /// <summary>A decoded command from the game.</summary>
@@ -81,7 +81,7 @@ public sealed class GameBridge : IDisposable
                             break;
                         case GCreate: case GStart: case GLeave: case GUnstart:
                             Commands.Enqueue(new Command(op, 0, 0, 0, 0, 0, "", Array.Empty<byte>())); break;
-                        case GJoin: case GInvite:
+                        case GJoin: case GInvite: case GPrefs:
                             Commands.Enqueue(new Command(op, 0, 0, 0, 0, 0, r.CStr(), Array.Empty<byte>())); break;
                         case GReady: case GPickChar:
                             Commands.Enqueue(new Command(op, r.U8(), 0, 0, 0, 0, "", Array.Empty<byte>())); break;
@@ -115,6 +115,8 @@ public sealed class GameBridge : IDisposable
         w.U16(s.SpriteIndex); w.F32(s.ImageIndex); w.F32(s.XScale); w.F32(s.YScale); w.U16(s.Hp);
     });
 
+    public void SendPrefs(string json) => SendToGame(w => { w.U8(SPrefs); w.CStr(json); });
+
     public void SendRemove(byte pid) => SendToGame(w => { w.U8(SRemove); w.U8(pid); });
     public void SendPeerEvent(byte pid, bool joined) => SendToGame(w => { w.U8(SPeer); w.U8(pid); w.U8(joined ? (byte)1 : (byte)0); });
     public void SendGameMsg(byte fromPid, byte[] payload) => SendToGame(w => { w.U8(SMsg); w.U8(fromPid); w.Bytes(payload); });
@@ -124,7 +126,7 @@ public sealed class GameBridge : IDisposable
         w.U8(SLobby);
         w.CStr(lobbyId); w.U8(role); w.U8(phase); w.U8(selfId);
         w.U8(l.Chapter); w.U8(unchecked((byte)l.SaveSlot)); w.U8(l.CharMask); w.U8(l.PartyMask);
-        w.U8((byte)((l.KrisCanEquip ? 1 : 0) | (l.Started ? 2 : 0))); w.U8(l.StartNonce);
+        w.U8(l.Flags); w.U8(l.StartNonce);
         w.CStr(l.SaveLabel); w.CStr(status); w.CStr(backend);
         w.U8((byte)l.Members.Count);
         foreach (var m in l.Members)

@@ -54,6 +54,7 @@ public sealed class CoopRuntime
             // A (new) game context announced itself: launcher, or a chapter after game_change.
             _seenHello = _bridge.HelloCount; _welcomedPid = 0; _lobbyPushDue = true; _stateLogged = 0;
             _log.Info($"game context: {(_bridge.GameContext == 0 ? "launcher" : "chapter " + _bridge.GameChapter)}");
+            _bridge.SendPrefs(Prefs.Load());
             if (_session != null) foreach (var kv in _session.Remotes) if (kv.Value.Online) _bridge.SendPeerEvent(kv.Key, true);
         }
         if (gotState && _bridge.HasLocal)
@@ -144,7 +145,7 @@ public sealed class CoopRuntime
             case GameBridge.GPickChar: _session?.PickCharacter(c.A); _lobbyPushDue = true; break;
             case GameBridge.GReady: _session?.SetReady(c.A != 0); _lobbyPushDue = true; break;
             case GameBridge.GConfig:
-                _session?.SetConfig(c.A, unchecked((sbyte)c.B), c.Text, c.C, c.D, c.E != 0); _lobbyPushDue = true;
+                _session?.SetConfig(c.A, unchecked((sbyte)c.B), c.Text, c.C, c.D, c.E); _lobbyPushDue = true;
                 break;
             case GameBridge.GStart:
                 if (_session is null) break;
@@ -157,6 +158,7 @@ public sealed class CoopRuntime
                 if (_role == Role.Host) _backend.Invite(c.Text);
                 break;
             case GameBridge.GMsg: _session?.SendGameMsg(c.A != 0, c.B, c.Data); break;
+            case GameBridge.GPrefs: Prefs.Save(c.Text, _log); break;
         }
     }
 

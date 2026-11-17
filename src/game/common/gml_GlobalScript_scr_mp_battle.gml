@@ -1,0 +1,777 @@
+/// DeltaCoop — one shared battle, every player at the controls of their own character.
+///
+/// The original battle (decompiled, Chapter 1/2) is a deterministic state machine
+/// driven by input and by GameMaker's random generator:
+///   global.myfight 0 = command menu (global.charturn = the party slot choosing,
+///   scr_nexthero moves on), 1 = attack timing (obj_attackpress), 2/3 = actions,
+///   then global.mnfight 1/2 = the enemies' turn with the SOUL (obj_heart).
+/// Every game in the party runs the SAME battle; DeltaCoop keeps the copies in step:
+///   * START: whoever's game starts a battle tells the host (BT-START); the host gives
+///     it an id and a random SEED (BT-GO) and every other game enters the same
+///     encounter through the game's own code (the touched enemy's own event, or
+///     obj_encounterbasic). Everybody re-seeds the random generator at the same
+///     points (attack bars, start of each enemy turn), so bolt layouts, enemy choices
+///     and bullet patterns come out the same.
+///   * COMMANDS: during the menu, only the CONTROLLER of the current slot may press
+///     anything: the player who owns that character (characters nobody plays belong to
+///     the Kris player, as in single player). Their presses are sent (BT-IN, with the
+///     exact frame gaps) and injected into the other games' input, so the game's own
+///     menu code makes the same choice everywhere. Others cannot touch that slot.
+///   * ATTACK TIMING: each player presses Z for their own bar only (the game's own
+///     per-character bolt check, scr_boltcheck). The owner's game resolves that bar
+///     and sends the points (BT-BOLT); the others hold the bar until the result is in.
+///   * RUDE BUSTER: only Susie's player times the extra Z; the result (BT-BUST) is
+///     applied to the same bolt everywhere before it explodes.
+///   * SOULS: each player steers their own soul (the game's obj_heart on their own
+///     screen) and sees the others' souls in their colours (BT-SOUL, 20 Hz). A hit on
+///     your soul hurts YOUR character. TP gained by grazing is added up (BT-GRAZE).
+///   * The host sends a checkpoint at each new turn (BT-SYNC: enemy HP and mercy), and
+///     keeps a log of the battle so a player whose connection dropped catches up.
+///   * A player who is gone: their character DEFENDS each turn (safe, predictable)
+///     until they are back; nobody waits forever.
+
+function mp_bt_init()
+{
+    global.mp_bt = mp_bt_fresh();
+    global.mp_bt_go = undefined;            // pending { id, enc, seed, rm, inst, t } to join
+    global.mp_bt_touch_inst = noone;
+    global.mp_bt_touch_frame = -1000;
+    global.mp_bt_remote_start = false;
+    global.mp_bt_hcur = 0;                  // host: current battle id (0 = none)
+    global.mp_bt_hnext = 0;
+    global.mp_bt_hseed = 0;
+    global.mp_bt_henc = -1;
+    global.mp_bt_hinst = noone;
+    global.mp_bt_hobj = -1;
+    global.mp_bt_hroom = -1;
+    global.mp_bt_log = [];                  // host: [{ from, type, data }] for catch-up
+    global.mp_bt_souls = ds_map_create();   // pid -> { x, y, t, ch, vis }
+}
+
+function mp_bt_fresh()
+{
+    return {
+        active: false, id: 0, seed: 0, enc: -1, turn: 0,
+        last_my: -99, last_mn: -99,
+        inq: [], seq: 0, gapc: 0, injw: 0, lastgap: 0, injected: 0,
+        seen: ds_map_create(), parts: ds_map_create(),
+        bolts: ds_map_create(), bust: ds_map_create(), sync: undefined,
+        t0: 0, deadframes: 0, gameover: false, soul_timer: 0, autot: 0,
+        joined: false
+    };
+}
+
+function mp_bt_reset()
+{
+    var b = global.mp_bt;
+    ds_map_destroy(b.seen); ds_map_destroy(b.parts); ds_map_destroy(b.bolts); ds_map_destroy(b.bust);
+    global.mp_bt = mp_bt_fresh();
+    ds_map_clear(global.mp_bt_souls);
+}
+
+/// Co-op battle rules apply (a session with someone else in it, and a battle on).
+function mp_bt_coop()
+{
+    return mp_active() && global.mp_bt.active && global.mp_bt.id != 0;
+}
+
+function mp_bt_reseed(k)
+{
+    if (!mp_bt_coop()) exit;
+    random_set_seed((global.mp_bt.seed + (global.mp_bt.turn * 7919) + (k * 104729)) mod 2147483647);
+}
+
+/// Party slot (0..2) of a character in the current party, -1 if not in it.
+function mp_bt_slot_of(ch)
+{
+    if (ch == 0) return -1;
+    for (var s = 0; s < 3; s++) if (global.char[s] == ch) return s;
+    return -1;
+}
+
+function mp_bt_in_battle(pid)
+{
+    if (pid == global.mp_local_id) return global.mp_bt.active;
+    return ds_map_exists(global.mp_bt.parts, pid) && !is_undefined(mp_member(pid)) && mp_member(pid).online;
+}
+
+/// Who presses for party slot s, and whether it is the automatic safe state.
+/// Same answer in every game: the lobby (ownership) + who joined this battle.
+function mp_bt_ctl(s)
+{
+    var ch = global.char[s];
+    var own = 0;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++) if (m[i].char == ch && ch != 0) own = m[i].pid;
+    if (own != 0 && mp_bt_in_battle(own)) return own;
+    if (own == 0)
+    {
+        // nobody plays this character: the Kris player commands it, as in single player
+        var k = mp_owner_of(1);
+        if (k != 0 && mp_bt_in_battle(k)) return k;
+        return 1;
+    }
+    return 1;                                   // the owner is away: the host runs the safe state
+}
+
+function mp_bt_auto(s)
+{
+    var ch = global.char[s];
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+        if (m[i].char == ch && ch != 0) return !mp_bt_in_battle(m[i].pid);
+    return false;
+}
+
+// ---------------------------------------------------------------- start / end
+
+/// obj_chaseenemy User Event 0 (hook): this enemy was touched in our game.
+function mp_bt_touch(inst)
+{
+    global.mp_bt_touch_inst = inst;
+    global.mp_bt_touch_frame = global.mp_frames;
+}
+
+function mp_bt_step_begin()
+{
+    if (!mp_active()) exit;
+    var b = global.mp_bt;
+    if (!b.active || !instance_exists(obj_battlecontroller)) exit;
+    var my = global.myfight;
+    var mn = global.mnfight;
+    if (my != b.last_my)
+    {
+        if (my == 0)
+        {
+            b.turn += 1;
+            b.autot = 0;
+            if (mp_is_host()) mp_bt_send_sync();
+        }
+        b.last_my = my;
+    }
+    if (mn != b.last_mn)
+    {
+        if (mn == 1) mp_bt_reseed(2);
+        if (mn == 2) b.t0 = global.tension;
+        if (b.last_mn == 2 && mn != 2)
+        {
+            var gain = global.tension - b.t0;
+            if (gain > 0)
+            {
+                var m = mp_msg_begin(26);
+                buffer_write(m, buffer_u16, b.id);
+                buffer_write(m, buffer_u16, b.turn);
+                buffer_write(m, buffer_f32, gain);
+                mp_msg_send(1, 0);
+                mp_bt_log_own(26);
+            }
+        }
+        b.last_mn = mn;
+    }
+    // host checkpoint for this turn
+    if (!is_undefined(b.sync) && b.sync.turn == b.turn && my == 0 && !mp_is_host())
+    {
+        var sy = b.sync;
+        for (var i = 0; i < 3; i++)
+        {
+            if (global.monster[i] && global.monsterhp[i] != sy.hp[i]) { mp_log("battle checkpoint: enemy " + string(i) + " hp " + string(global.monsterhp[i]) + " -> " + string(sy.hp[i])); global.monsterhp[i] = sy.hp[i]; }
+            if (global.mercymod[i] != sy.mercy[i]) global.mercymod[i] = sy.mercy[i];
+        }
+        b.sync = undefined;
+    }
+}
+
+function mp_bt_step()
+{
+    if (!mp_active()) { if (global.mp_bt.active) mp_bt_reset(); exit; }
+    var b = global.mp_bt;
+    var inb = instance_exists(obj_battlecontroller) || instance_exists(obj_encounterbasic);
+    if (inb && !b.active)
+    {
+        b.active = true;
+        b.enc = global.encounterno;
+        b.joined = false;
+        var inst = (global.mp_frames - global.mp_bt_touch_frame < 90) ? global.mp_bt_touch_inst : noone;
+        if (!global.mp_bt_remote_start)
+        {
+            mp_log("battle started here (encounter " + string(b.enc) + ")");
+            if (mp_is_host()) mp_bt_host_start(global.mp_local_id, b.enc, room, inst, (inst != noone && instance_exists(inst)) ? inst.object_index : -1);
+            else
+            {
+                var m = mp_msg_begin(31);
+                buffer_write(m, buffer_s16, b.enc);
+                buffer_write(m, buffer_u16, room);
+                buffer_write(m, buffer_s32, inst);
+                buffer_write(m, buffer_s16, (inst != noone && instance_exists(inst)) ? inst.object_index : -1);
+                mp_msg_send(1, 255);
+            }
+        }
+        global.mp_bt_remote_start = false;
+        if (!is_undefined(global.mp_bt_go) && global.mp_bt_go.enc == b.enc) mp_bt_adopt(global.mp_bt_go);
+    }
+    else if (!inb && b.active)
+    {
+        mp_log("battle over");
+        if (mp_is_host()) { global.mp_bt_hcur = 0; global.mp_bt_log = []; }
+        mp_bt_reset();
+        global.mp_bt_go = undefined;
+        exit;
+    }
+    // join a battle another game started
+    var g = global.mp_bt_go;
+    if (!is_undefined(g) && !b.active)
+    {
+        if (current_time - g.t > 15000 || g.rm != room) { mp_log("could not join battle " + string(g.id)); global.mp_bt_go = undefined; }
+        else if (instance_exists(obj_mainchara) && global.interact == 0 && !mp_dlg_mirror_active())
+        {
+            mp_log("joining the party's battle (encounter " + string(g.enc) + ")");
+            global.mp_bt_remote_start = true;
+            if (g.inst != noone && instance_exists(g.inst) && g.inst.object_index == g.obj)
+                with (g.inst) event_user(0);                 // the same enemy, its own "touched" event
+            else
+            {
+                global.encounterno = g.enc;
+                instance_create_depth(0, 0, 0, obj_encounterbasic);
+            }
+        }
+        else if (global.interact == 5 && (global.mp_frames mod 60) == 0) mp_toast_show("The party is in a battle - close the menu to join");
+    }
+    if (!b.active) exit;
+    // tell everyone we are in (once we know the battle id)
+    if (b.id != 0 && !b.joined)
+    {
+        b.joined = true;
+        ds_map_replace(b.parts, global.mp_local_id, true);
+        var m = mp_msg_begin(35);
+        buffer_write(m, buffer_u16, b.id);
+        mp_msg_send(1, 0);
+        mp_bt_log_own(35);
+    }
+    mp_bt_apply_bolts();
+    mp_bt_souls_send();
+    // everyone is down in our copy (a hit in another game may have done it): game over here too
+    if (instance_exists(obj_battlecontroller) && !b.gameover)
+    {
+        var alive = false;
+        for (var s = 0; s < 3; s++) if (global.char[s] != 0 && global.hp[global.char[s]] > 0) alive = true;
+        if (!alive) b.deadframes += 1; else b.deadframes = 0;
+        if (b.deadframes > 3) { b.gameover = true; mp_log("party defeated - game over"); scr_gameover(); }
+    }
+}
+
+function mp_bt_adopt(g)
+{
+    var b = global.mp_bt;
+    if (b.id == g.id) exit;
+    b.id = g.id;
+    b.seed = g.seed;
+    mp_log("battle " + string(g.id) + " seed " + string(g.seed));
+}
+
+/// Host: a game began a battle. The first one defines it; later ones get the same.
+function mp_bt_host_start(from, enc, rm, inst, obj)
+{
+    if (global.mp_bt_hcur == 0)
+    {
+        global.mp_bt_hnext = (global.mp_bt_hnext mod 60000) + 1;
+        global.mp_bt_hcur = global.mp_bt_hnext;
+        global.mp_bt_hseed = irandom(2000000000) + 1;
+        global.mp_bt_henc = enc;
+        global.mp_bt_hinst = inst;
+        global.mp_bt_hobj = obj;
+        global.mp_bt_hroom = rm;
+        global.mp_bt_log = [];
+        mp_log("host: battle " + string(global.mp_bt_hcur) + " (encounter " + string(enc) + ", started by P" + string(from) + ")");
+        mp_bt_send_go(0);
+        mp_bt_on_go_local();
+    }
+    else mp_bt_send_go(from);
+}
+
+function mp_bt_send_go(target)
+{
+    var m = mp_msg_begin(32);
+    buffer_write(m, buffer_u16, global.mp_bt_hcur);
+    buffer_write(m, buffer_s16, global.mp_bt_henc);
+    buffer_write(m, buffer_u32, global.mp_bt_hseed);
+    buffer_write(m, buffer_u16, global.mp_bt_hroom);
+    buffer_write(m, buffer_s32, global.mp_bt_hinst);
+    buffer_write(m, buffer_s16, global.mp_bt_hobj);
+    mp_msg_send(1, target);
+}
+
+function mp_bt_on_go_local()
+{
+    var g = { id: global.mp_bt_hcur, enc: global.mp_bt_henc, seed: global.mp_bt_hseed, rm: global.mp_bt_hroom, inst: global.mp_bt_hinst, obj: global.mp_bt_hobj, t: current_time };
+    mp_bt_got_go(g);
+}
+
+function mp_bt_on_go(from, buf)
+{
+    if (from != 1) exit;
+    var g = {};
+    g.id = buffer_read(buf, buffer_u16);
+    g.enc = buffer_read(buf, buffer_s16);
+    g.seed = buffer_read(buf, buffer_u32);
+    g.rm = buffer_read(buf, buffer_u16);
+    g.inst = buffer_read(buf, buffer_s32);
+    g.obj = buffer_read(buf, buffer_s16);
+    g.t = current_time;
+    mp_bt_got_go(g);
+}
+
+function mp_bt_got_go(g)
+{
+    var b = global.mp_bt;
+    if (b.active) { mp_bt_adopt(g); exit; }
+    global.mp_bt_go = g;
+}
+
+function mp_bt_on_start(from, buf)
+{
+    if (!mp_is_host()) exit;
+    var enc = buffer_read(buf, buffer_s16);
+    var rm = buffer_read(buf, buffer_u16);
+    var inst = buffer_read(buf, buffer_s32);
+    var obj = buffer_read(buf, buffer_s16);
+    mp_bt_host_start(from, enc, rm, inst, obj);
+}
+
+function mp_bt_on_joined(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    if (bid != global.mp_bt.id && global.mp_bt.id != 0) exit;
+    ds_map_replace(global.mp_bt.parts, from, true);
+}
+
+// ---------------------------------------------------------------- the command menu
+
+function mp_bt_mask_local()
+{
+    var k = 0;
+    for (var d = 0; d < 4; d++) if (global.input_pressed[d]) k |= (1 << d);
+    if (global.input_pressed[4] || global.input_pressed[7]) k |= 16;
+    if (global.input_pressed[5] || global.input_pressed[8]) k |= 32;
+    return k;
+}
+
+function mp_bt_clear_input()
+{
+    for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
+}
+
+function mp_bt_inject(k)
+{
+    for (var d = 0; d < 4; d++) if (k & (1 << d)) { global.input_pressed[d] = 1; global.input_held[d] = 1; }
+    if (k & 16) { global.input_pressed[4] = 1; global.input_held[4] = 1; }
+    if (k & 32) { global.input_pressed[5] = 1; global.input_held[5] = 1; }
+}
+
+/// Input gate for battles (right after the game sampled the keyboard).
+function mp_bt_input()
+{
+    if (!mp_bt_coop() || !instance_exists(obj_battlecontroller)) exit;
+    var b = global.mp_bt;
+    b.gapc += 1;
+    if (global.myfight != 0) exit;
+    var ct = global.charturn;
+    if (ct < 0 || ct > 2) exit;
+    var ctl = mp_bt_ctl(ct);
+    if (ctl == global.mp_local_id)
+    {
+        if (mp_bt_auto(ct))
+        {
+            // the owner is away: DEFEND, through the menu's own buttons
+            mp_bt_clear_input();
+            b.autot += 1;
+            if (b.autot >= 8 && (b.autot mod 6) == 0)
+            {
+                var k = 0;
+                if (global.bmenuno != 0) k = 32;
+                else if (global.bmenucoord[0][ct] != 4) k = 8;
+                else k = 16;
+                mp_bt_inject(k);
+            }
+        }
+        // no going back into a slot somebody else commands
+        if ((global.input_pressed[5] || global.input_pressed[8]) && global.bmenuno == 0 && ct > 0)
+        {
+            var prev = ct - 1;
+            if (prev >= 0 && mp_bt_ctl(prev) != global.mp_local_id) { global.input_pressed[5] = 0; global.input_pressed[8] = 0; }
+        }
+        var mask = mp_bt_mask_local();
+        if (mask != 0)
+        {
+            b.seq += 1;
+            var m = mp_msg_begin(21);
+            buffer_write(m, buffer_u16, b.id);
+            buffer_write(m, buffer_u16, b.turn);
+            buffer_write(m, buffer_u8, ct);
+            buffer_write(m, buffer_u16, b.seq);
+            buffer_write(m, buffer_u8, min(b.gapc, 255));
+            buffer_write(m, buffer_u8, mask);
+            mp_msg_send(1, 0);
+            mp_bt_log_own(21);
+            b.gapc = 0;
+        }
+        exit;
+    }
+    // somebody else commands this slot: their presses only, at their pace
+    mp_bt_clear_input();
+    if (b.injw > 0) { b.injw -= 1; exit; }
+    var q = b.inq;
+    for (var i = 0; i < array_length(q); i++)
+    {
+        var e = q[i];
+        if (e.turn != b.turn || e.ct != ct) continue;
+        var need = (e.gap < 4) ? e.gap : 3;
+        if (b.gapc < need) exit;
+        mp_bt_inject(e.mask);
+        array_delete(q, i, 1);
+        b.inq = q;
+        b.gapc = 0;
+        b.injected += 1;
+        exit;
+    }
+}
+
+function mp_bt_on_input(from, buf)
+{
+    var b = global.mp_bt;
+    var bid = buffer_read(buf, buffer_u16);
+    var e = {};
+    e.turn = buffer_read(buf, buffer_u16);
+    e.ct = buffer_read(buf, buffer_u8);
+    e.seq = buffer_read(buf, buffer_u16);
+    e.gap = buffer_read(buf, buffer_u8);
+    e.mask = buffer_read(buf, buffer_u8);
+    e.from = from;
+    if (b.id != 0 && bid != b.id) exit;
+    var key = string(from) + ":" + string(e.seq);
+    if (ds_map_exists(b.seen, key)) exit;            // duplicate (catch-up replay)
+    ds_map_replace(b.seen, key, true);
+    if (e.turn < b.turn) exit;                       // a past turn
+    array_push(b.inq, e);
+}
+
+// ---------------------------------------------------------------- attack timing
+
+/// obj_attackpress Draw (hook, instance scope): our presses, for our bars only.
+function mp_bt_attack_input()
+{
+    if (!button1_p()) exit;
+    var best = -1, bestclose = 999;
+    for (var s = 0; s < 3; s++)
+    {
+        if (havechar[s] != 1 || attacked[s] != 0 || mp_bt_ctl(s) != global.mp_local_id) continue;
+        for (var i = 0; i < bolttotal; i++)
+        {
+            if (boltchar[i] != s || boltalive[i] != 1) continue;
+            var cl = boltframe[i] - boltx;
+            if (cl < 15 && cl > -5 && cl < bestclose) { bestclose = cl; best = s; }
+        }
+    }
+    if (best >= 0) scr_boltcheck(best);
+    else
+    {
+        // pressed early/late: the game's own miss feedback on our first bar
+        for (var s = 0; s < 3; s++) if (havechar[s] == 1 && attacked[s] == 0 && mp_bt_ctl(s) == global.mp_local_id) { pressbuffer[global.char[s]] = 5; break; }
+    }
+}
+
+/// May this game resolve bar s itself? (Otherwise it waits for the owner's result.)
+function mp_bt_slot_local(s)
+{
+    if (!mp_bt_coop()) return true;
+    return mp_bt_ctl(s) == global.mp_local_id;
+}
+
+/// Our bar s was resolved: send the points.
+function mp_bt_resolved(s)
+{
+    if (!mp_bt_coop()) exit;
+    var m = mp_msg_begin(22);
+    buffer_write(m, buffer_u16, global.mp_bt.id);
+    buffer_write(m, buffer_u16, global.mp_bt.turn);
+    buffer_write(m, buffer_u8, s);
+    buffer_write(m, buffer_f32, points[s]);
+    mp_msg_send(1, 0);
+    mp_bt_log_own(22);
+}
+
+function mp_bt_on_bolt(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var turn = buffer_read(buf, buffer_u16);
+    var s = buffer_read(buf, buffer_u8);
+    var p = buffer_read(buf, buffer_f32);
+    if (global.mp_bt.id != 0 && bid != global.mp_bt.id) exit;
+    ds_map_replace(global.mp_bt.bolts, string(turn) + ":" + string(s), p);
+}
+
+function mp_bt_apply_bolts()
+{
+    var b = global.mp_bt;
+    if (ds_map_size(b.bolts) == 0 || !instance_exists(obj_attackpress)) exit;
+    with (obj_attackpress)
+    {
+        for (var s = 0; s < 3; s++)
+        {
+            var key = string(b.turn) + ":" + string(s);
+            var p = ds_map_find_value(b.bolts, key);
+            if (is_undefined(p) || havechar[s] != 1 || attacked[s] != 0) continue;
+            for (var i = 0; i < bolttotal; i++) if (boltchar[i] == s) boltalive[i] = 0;
+            points[s] = p;
+            attacked[s] = 1;
+            target = s;
+            event_user(1);
+            ds_map_delete(b.bolts, key);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Rude Buster
+
+function mp_bt_buster_slot()
+{
+    return mp_bt_slot_of(2);
+}
+
+/// obj_rudebuster_bolt Step (hook): Susie's player's Z only.
+function mp_bt_buster_press()
+{
+    if (!mp_bt_coop()) return button1_p();
+    var s = mp_bt_buster_slot();
+    if (s < 0 || mp_bt_ctl(s) != global.mp_local_id) return false;
+    return button1_p();
+}
+
+/// obj_rudebuster_bolt Step (hook): may the bolt explode now? The owner sends its timing
+/// first; the others wait (up to 2 s) for it so the damage is the same everywhere.
+function mp_bt_buster_ready()
+{
+    if (!mp_bt_coop()) return true;
+    var s = mp_bt_buster_slot();
+    var key = string(global.mp_bt.turn);
+    if (s < 0 || mp_bt_ctl(s) == global.mp_local_id)
+    {
+        if (!variable_instance_exists(id, "mp_sent"))
+        {
+            mp_sent = true;
+            var m = mp_msg_begin(23);
+            buffer_write(m, buffer_u16, global.mp_bt.id);
+            buffer_write(m, buffer_u16, global.mp_bt.turn);
+            buffer_write(m, buffer_s16, chosen_bolt);
+            buffer_write(m, buffer_s16, bolt_timer);
+            mp_msg_send(1, 0);
+            mp_bt_log_own(23);
+        }
+        return true;
+    }
+    var v = ds_map_find_value(global.mp_bt.bust, key);
+    if (!is_undefined(v))
+    {
+        chosen_bolt = v[0];
+        bolt_timer = v[1];
+        ds_map_delete(global.mp_bt.bust, key);
+        return true;
+    }
+    if (!variable_instance_exists(id, "mp_wait")) mp_wait = 0;
+    mp_wait += 1;
+    return mp_wait > 60;
+}
+
+function mp_bt_on_bust(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var turn = buffer_read(buf, buffer_u16);
+    var cb = buffer_read(buf, buffer_s16);
+    var bt = buffer_read(buf, buffer_s16);
+    if (global.mp_bt.id != 0 && bid != global.mp_bt.id) exit;
+    ds_map_replace(global.mp_bt.bust, string(turn), [cb, bt]);
+    mp_log("buster timing from P" + string(from) + ": chosen " + string(cb) + " at " + string(bt));
+}
+
+// ---------------------------------------------------------------- souls
+
+function mp_bt_souls_send()
+{
+    var b = global.mp_bt;
+    if (!instance_exists(obj_heart) || global.mnfight != 2) exit;
+    b.soul_timer += 1;
+    if (b.soul_timer < 2) exit;
+    b.soul_timer = 0;
+    var cam = view_camera[0];
+    var m = mp_msg_begin(24);
+    buffer_write(m, buffer_u16, b.id);
+    buffer_write(m, buffer_f32, obj_heart.x - camera_get_view_x(cam));
+    buffer_write(m, buffer_f32, obj_heart.y - camera_get_view_y(cam));
+    buffer_write(m, buffer_u8, mp_my_char());
+    mp_msg_send(0, 0);
+}
+
+function mp_bt_on_soul(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var sx = buffer_read(buf, buffer_f32);
+    var sy = buffer_read(buf, buffer_f32);
+    var ch = buffer_read(buf, buffer_u8);
+    if (bid != global.mp_bt.id) exit;
+    ds_map_replace(global.mp_bt_souls, from, { x: sx, y: sy, t: current_time, ch: ch });
+}
+
+/// Room draw (obj_mp_net, on top): our soul in our colour, the others' souls dimmed.
+function mp_bt_draw_souls()
+{
+    if (!mp_bt_coop() || !instance_exists(obj_heart) || global.mnfight != 2) exit;
+    var h = obj_heart;
+    var spr = h.sprite_index;
+    if (spr < 0) exit;
+    var plain = !variable_instance_exists(h, "color") || h.color == 0;
+    var cam = view_camera[0];
+    var vx = camera_get_view_x(cam);
+    var vy = camera_get_view_y(cam);
+    var a = global.mp_prefs.soul_alpha;
+    var k = ds_map_find_first(global.mp_bt_souls);
+    while (!is_undefined(k))
+    {
+        var s = ds_map_find_value(global.mp_bt_souls, k);
+        var mem = mp_member(k);
+        if (current_time - s.t < 600 && !is_undefined(mem) && mem.online)
+        {
+            gpu_set_fog(true, mp_soul_color(s.ch), 0, 0);
+            draw_sprite_ext(spr, 0, vx + s.x, vy + s.y, h.image_xscale, h.image_yscale, 0, c_white, a);
+            gpu_set_fog(false, c_black, 0, 0);
+        }
+        k = ds_map_find_next(global.mp_bt_souls, k);
+    }
+    // our own soul in our character's colour (Kris keeps the original red)
+    var me = mp_my_char();
+    if (plain && me != 1 && h.visible)
+    {
+        gpu_set_fog(true, mp_soul_color(me), 0, 0);
+        draw_sprite_ext(spr, h.image_index, h.x, h.y, h.image_xscale, h.image_yscale, h.image_angle, c_white, h.image_alpha);
+        gpu_set_fog(false, c_black, 0, 0);
+    }
+}
+
+/// scr_damage / scr_damage_all (hook, bullet scope): a hit on OUR soul hurts OUR
+/// character. If ours is down (or not in the party), the game's own retargeting applies,
+/// but never onto a character another player is protecting.
+function mp_bt_retarget()
+{
+    var mine = mp_bt_slot_of(mp_my_char());
+    if (mine >= 0 && global.hp[global.char[mine]] > 0) { target = mine; exit; }
+    var best = -1;
+    for (var s = 0; s < 3; s++)
+    {
+        var ch = global.char[s];
+        if (ch == 0 || global.hp[ch] <= 0) continue;
+        var own = mp_owner_of(ch);
+        if (own == 0 || own == global.mp_local_id) { best = s; break; }
+    }
+    if (best >= 0) target = best;
+    else if (mine >= 0) target = mine;
+}
+
+function mp_bt_on_graze(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var turn = buffer_read(buf, buffer_u16);
+    var gain = buffer_read(buf, buffer_f32);
+    if (bid != global.mp_bt.id || !mp_bt_coop()) exit;
+    var key = "g" + string(from) + ":" + string(turn);
+    if (ds_map_exists(global.mp_bt.seen, key)) exit;
+    ds_map_replace(global.mp_bt.seen, key, true);
+    var mx = variable_global_exists("maxtension") ? global.maxtension : 250;
+    global.tension = min(global.tension + gain, mx);
+}
+
+// ---------------------------------------------------------------- host checkpoint + catch-up
+
+function mp_bt_send_sync()
+{
+    var b = global.mp_bt;
+    var m = mp_msg_begin(25);
+    buffer_write(m, buffer_u16, b.id);
+    buffer_write(m, buffer_u16, b.turn);
+    for (var i = 0; i < 3; i++) buffer_write(m, buffer_f32, global.monsterhp[i]);
+    for (var i = 0; i < 3; i++) buffer_write(m, buffer_f32, global.mercymod[i]);
+    mp_msg_send(1, 0);
+}
+
+function mp_bt_on_sync(from, buf)
+{
+    if (from != 1) exit;
+    var bid = buffer_read(buf, buffer_u16);
+    var s = { turn: buffer_read(buf, buffer_u16), hp: [0, 0, 0], mercy: [0, 0, 0] };
+    for (var i = 0; i < 3; i++) s.hp[i] = buffer_read(buf, buffer_f32);
+    for (var i = 0; i < 3; i++) s.mercy[i] = buffer_read(buf, buffer_f32);
+    if (bid != global.mp_bt.id) exit;
+    global.mp_bt.sync = s;
+}
+
+/// Host: remember every battle message so a player who drops out can catch up.
+/// Incoming: [0x86, from, type, payload...]; our own outgoing: [0x0C, rel, target, type, payload...].
+function mp_bt_log_msg(from, type, buf, size)
+{
+    if (!mp_is_host() || global.mp_bt_hcur == 0) exit;
+    if (type != 21 && type != 22 && type != 23 && type != 26 && type != 35) exit;
+    var len = size - 3;
+    if (len <= 0) exit;
+    array_push(global.mp_bt_log, { from: from, type: type, data: buffer_base64_encode(buf, 3, len) });
+}
+
+function mp_bt_log_own(type)
+{
+    if (!mp_is_host() || global.mp_bt_hcur == 0) exit;
+    var len = buffer_tell(global.mp_buf) - 4;
+    if (len <= 0) exit;
+    array_push(global.mp_bt_log, { from: global.mp_local_id, type: type, data: buffer_base64_encode(global.mp_buf, 4, len) });
+}
+
+/// Host: a player (re)joined during a battle - send them the battle so far.
+function mp_bt_catch_up(pid)
+{
+    if (!mp_is_host() || global.mp_bt_hcur == 0) exit;
+    mp_bt_send_go(pid);
+    var lg = global.mp_bt_log;
+    for (var i = 0; i < array_length(lg); i++)
+    {
+        var e = lg[i];
+        var tmp = buffer_base64_decode(e.data);
+        var m = mp_msg_begin(34);
+        buffer_write(m, buffer_u8, e.from);
+        buffer_write(m, buffer_u8, e.type);
+        var n = buffer_get_size(tmp);
+        for (var j = 0; j < n; j++) buffer_write(m, buffer_u8, buffer_peek(tmp, j, buffer_u8));
+        buffer_delete(tmp);
+        mp_msg_send(1, pid);
+    }
+    mp_log("battle catch-up: " + string(array_length(lg)) + " messages to P" + string(pid));
+}
+
+function mp_bt_on_replay(from, buf, size)
+{
+    if (from != 1) exit;
+    var ofrom = buffer_read(buf, buffer_u8);
+    var otype = buffer_read(buf, buffer_u8);
+    if (ofrom == global.mp_local_id) exit;
+    mp_on_msg(ofrom, otype, buf, size);
+}
+
+
+/// obj_encounterbasic Step (hook): with the host's "ready check before scripted battles"
+/// on, a battle that did not start from touching an enemy waits (party frozen, markers in
+/// place) until every online player confirmed they are ready.
+function mp_bt_hold()
+{
+    if (!mp_active() || (global.mp_lobby.options & 2) == 0 || !mp_exit_gated()) return false;
+    var g = global.mp_bt_go;
+    var touched = (global.mp_frames - global.mp_bt_touch_frame < 120);
+    if (!is_undefined(g) && g.inst != noone) touched = true;
+    if (touched) return false;
+    var key = "battle:" + string(global.encounterno) + ":" + string(room);
+    if (mp_is_host()) mp_ready_begin(key, "A big battle is starting");
+    return !mp_ready_done(key);
+}

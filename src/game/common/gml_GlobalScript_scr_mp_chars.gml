@@ -60,6 +60,45 @@ function mp_chars_init()
     mp_skin_define(4, 0, ["spr_noelle_walk_down_lw", "spr_noelle_d"], ["spr_noelle_walk_right_lw", "spr_noelle_r"],
                          ["spr_noelle_walk_up_lw", "spr_noelle_ut"], ["spr_noelle_walk_left_lw", "spr_noelle_l"]);
     mp_skin_define(4, 1, ["spr_noelle_walk_down_dw"], ["spr_noelle_walk_right_dw"], ["spr_noelle_walk_up_dw"], ["spr_noelle_walk_left_dw"]);
+
+    // Where each character's sprite sits relative to the player's position.
+    // obj_mainchara keeps KRIS's collision box (feet) whatever it looks like, and every
+    // sprite has a top-left origin. A taller sprite (Susie, Ralsei, Noelle) drawn at the
+    // same x/y therefore has its feet BELOW the collision box: the character looks as if
+    // it walked over walls. The game itself solves this for followers by drawing them up
+    // and to the left of Kris's recorded position (obj_caterpillarchara: Susie -6/-16,
+    // others -4/-12 at Dark World scale). We do the same, computed from the sprites'
+    // bounding boxes: feet bottom and centre aligned with Kris's. The collision box
+    // itself stays Kris's, so doors, walls and triggers behave exactly as in the game.
+    global.mp_skin_off = [];
+    for (var c = 0; c <= 4; c++)
+        for (var w = 0; w <= 1; w++)
+            global.mp_skin_off[c][w] = mp_skin_offset(c, w);
+}
+
+/// [dx, dy] in sprite pixels (multiply by the image scale) for character ch in world w.
+function mp_skin_offset(ch, w)
+{
+    if (ch <= 1 || !mp_skin_ok(ch, w) || !mp_skin_ok(1, w)) return [0, 0];
+    var k = global.mp_skin[1][w][0];
+    var o = global.mp_skin[ch][w][0];
+    var kb = sprite_get_bbox_bottom(k) - sprite_get_yoffset(k);
+    var ob = sprite_get_bbox_bottom(o) - sprite_get_yoffset(o);
+    var kc = ((sprite_get_bbox_left(k) + sprite_get_bbox_right(k)) * 0.5) - sprite_get_xoffset(k);
+    var oc = ((sprite_get_bbox_left(o) + sprite_get_bbox_right(o)) * 0.5) - sprite_get_xoffset(o);
+    var r = [round(kc - oc), kb - ob];
+    mp_log("sprite offset " + mp_char_name(ch) + (w ? " (dark)" : " (light)") + ": " + string(r[0]) + "," + string(r[1]) + " px");
+    return r;
+}
+
+/// The player object's own Draw (hook replaces its draw_self()): draw at the aligned spot.
+function mp_draw_self()
+{
+    var c = variable_instance_exists(id, "mp_skin_char") ? mp_skin_char : 1;
+    if (c <= 1 || !mp_active()) { draw_self(); exit; }
+    var w = (global.darkzone == 1) ? 1 : 0;
+    var off = global.mp_skin_off[c][w];
+    draw_sprite_ext(sprite_index, image_index, x + (off[0] * image_xscale), y + (off[1] * image_yscale), image_xscale, image_yscale, image_angle, image_blend, image_alpha);
 }
 
 /// Can this build draw the character in the given world (0 light, 1 dark)?
@@ -175,6 +214,7 @@ function mp_remote_upsert(buf)
     var rys     = buffer_read(buf, buffer_f32);
     var rhp     = buffer_read(buf, buffer_u16);
 
+    if (online) mp_pst_position(pid, rx, ry, rroom);
     var inst = ds_map_find_value(global.mp_remotes, pid);
     var have = !is_undefined(inst) && instance_exists(inst);
     if (!mp_active() || !online || rroom != room)
@@ -243,25 +283,45 @@ function mp_remote_draw()
     var sx = (net_xscale == 0) ? 1 : net_xscale;
     var sy = (net_yscale == 0) ? 1 : net_yscale;
     var w = 20 * abs(sx);
+    var dx = 0, dy = 0;
     if (net_sprite >= 0 && sprite_exists(net_sprite))
     {
+        // same feet alignment as the local player (see mp_skin_offset)
+        var ch = mp_char_from_sprite(net_sprite);
+        if (ch > 1)
+        {
+            var off = global.mp_skin_off[ch][(abs(sx) >= 2) ? 1 : 0];
+            dx = off[0] * sx; dy = off[1] * sy;
+        }
         var frames = sprite_get_number(net_sprite);
-        draw_sprite_ext(net_sprite, (frames > 0) ? (floor(net_image) mod frames) : 0, x, y, sx, sy, 0, c_white, 1);
+        draw_sprite_ext(net_sprite, (frames > 0) ? (floor(net_image) mod frames) : 0, x + dx, y + dy, sx, sy, 0, c_white, 1);
         w = sprite_get_width(net_sprite) * abs(sx);
     }
+    if (!global.mp_prefs.names && !global.mp_prefs.markers) exit;
     // Name label: a fixed distance above the sprite's top edge (DELTARUNE sprites have a
     // top-left origin, so y IS the top). The offset scales with the world, not the sprite.
     var k = (global.darkzone == 1) ? 1 : 0.5;
     scr_84_set_draw_font("main");
     draw_set_halign(fa_center);
     draw_set_valign(fa_bottom);
-    var label = mp_player_name(pid);
-    var lx = x + (w * 0.5);
-    var ly = y - (4 * k);
-    draw_set_color(c_black);
-    draw_text_transformed(lx + k, ly + k, label, k * 0.5, k * 0.5, 0);
-    draw_set_color(c_white);
-    draw_text_transformed(lx, ly, label, k * 0.5, k * 0.5, 0);
+    var mem = mp_member(pid);
+    var col = is_undefined(mem) ? c_white : mp_char_color(mem.char);
+    var lx = x + dx + (w * 0.5);
+    var ly = y + dy - (4 * k);
+    if (global.mp_prefs.markers)
+    {
+        draw_set_color(col);
+        draw_triangle(lx - (3 * k), ly - (1 * k), lx + (3 * k), ly - (1 * k), lx, ly + (2 * k), false);
+        ly -= 3 * k;
+    }
+    if (global.mp_prefs.names)
+    {
+        var label = mp_player_name(pid);
+        draw_set_color(c_black);
+        draw_text_transformed(lx + k, ly + k, label, k * 0.5, k * 0.5, 0);
+        draw_set_color(col);
+        draw_text_transformed(lx, ly, label, k * 0.5, k * 0.5, 0);
+    }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
 }

@@ -21,6 +21,20 @@ public sealed class UdpTransport : ITransport
         // Windows: ignore ICMP "port unreachable" resets so a dead peer can't kill the socket.
         try { _udp.Client.IOControl(unchecked((int)0x9800000C), new byte[] { 0 }, null); } catch { }
         Description = $"UDP :{LocalPort}";
+        // TEST ONLY: DELTACOOP_BLACKOUT="file" - while that file exists, every packet in and
+        // out is dropped (a simulated network outage for the reconnect tests).
+        _blackoutFile = Environment.GetEnvironmentVariable("DELTACOOP_BLACKOUT");
+    }
+
+    private readonly string? _blackoutFile;
+    private double _blackoutChecked;
+    private bool _blackout;
+    private bool Blackout()
+    {
+        if (string.IsNullOrEmpty(_blackoutFile)) return false;
+        double t = Environment.TickCount64 / 1000.0;
+        if (t - _blackoutChecked > 0.2) { _blackoutChecked = t; _blackout = File.Exists(_blackoutFile); }
+        return _blackout;
     }
 
     public static ulong Key(IPEndPoint ep)
@@ -57,6 +71,7 @@ public sealed class UdpTransport : ITransport
 
     public void Send(ulong peer, byte[] data)
     {
+        if (Blackout()) return;
         try { _udp.Send(data, data.Length, EndPoint(peer)); }
         catch (SocketException) { /* best-effort */ }
     }
@@ -70,6 +85,11 @@ public sealed class UdpTransport : ITransport
             IPEndPoint? from = null;
             data = _udp.Receive(ref from);
             if (from is null) return false;
+            if (Blackout())
+            {
+                while (_udp.Available > 0) { IPEndPoint? f2 = null; _udp.Receive(ref f2); }
+                return false;
+            }
             peer = Key(from);
             return true;
         }

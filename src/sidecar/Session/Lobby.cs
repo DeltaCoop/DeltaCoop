@@ -33,10 +33,14 @@ public sealed class LobbyModel
     public string SaveLabel = "";        // human-readable summary of the chosen save
     public byte CharMask = 0b0000_1110;  // bit c set => character c selectable (default Kris/Susie/Ralsei)
     public byte PartyMask = 0b0000_0010; // bit c set => character c is in the party in the chosen save
-    public bool KrisCanEquip;            // permission: the Kris player may manage shared equipment
+    public bool KrisCanEquip;            // permission: the Kris player manages characters nobody plays
+    public byte Options;                 // bit0 story votes, bit1 ready-check before boss battles (host setting)
     public bool Started;
     public byte StartNonce;              // bumps on every start, so clients can detect a (re)start
     public readonly List<LobbyMember> Members = new();
+
+    /// <summary>Wire flags: bit0 Kris manages unowned characters, bit1 started, bits2+ Options.</summary>
+    public byte Flags => (byte)((KrisCanEquip ? 1 : 0) | (Started ? 2 : 0) | (Options << 2));
 
     public LobbyMember? Find(byte pid) => Members.Find(m => m.Pid == pid);
     public byte OwnerOf(byte ch) { foreach (var m in Members) if (m.Char == ch && ch != 0) return m.Pid; return 0; }
@@ -121,7 +125,7 @@ public sealed class LobbyModel
     {
         w.U8(Chapter); w.U8(unchecked((byte)SaveSlot)); w.Str(SaveLabel);
         w.U8(CharMask); w.U8(PartyMask);
-        w.U8((byte)((KrisCanEquip ? 1 : 0) | (Started ? 2 : 0))); w.U8(StartNonce);
+        w.U8(Flags); w.U8(StartNonce);
         w.U8((byte)Members.Count);
         foreach (var m in Members)
         {
@@ -138,7 +142,7 @@ public sealed class LobbyModel
             Chapter = r.U8(), SaveSlot = unchecked((sbyte)r.U8()), SaveLabel = r.Str(),
             CharMask = r.U8(), PartyMask = r.U8(),
         };
-        byte f = r.U8(); l.KrisCanEquip = (f & 1) != 0; l.Started = (f & 2) != 0;
+        byte f = r.U8(); l.KrisCanEquip = (f & 1) != 0; l.Started = (f & 2) != 0; l.Options = (byte)(f >> 2);
         l.StartNonce = r.U8();
         int n = r.U8();
         for (int i = 0; i < n; i++)

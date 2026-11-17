@@ -16,6 +16,17 @@
 ///   event:NAME:TEXT     mp_event_send          claim:KEY
 ///   save:SLOT           scr_saveprocess(SLOT) (dev save area only!)
 ///   dump:TAG            write a state line     quit
+///   press:KEY           one press of z/x/c/d/r/u/l through the game's input arrays
+///   talk:TEXT           open a text box as if this player checked an object (pages split by |)
+///   ask:STORY           a two-option question (STORY 1 = story choice, 0 = from an object)
+///   battle:ENC          start encounter ENC here (obj_encounterbasic)
+///   setopt:N            host: lobby options (bit0 Kris manages unplayed chars, bit1 votes, bit2 boss ready)
+///   swap:SLOT:INV       equip weapon INV from the shared inventory on party slot SLOT (like the EQUIP menu)
+///   mash:KEY:N          press KEY every 3rd frame for N frames
+///   pos:X:Y             put the player at X,Y      touchdoor | neardoor | awaydoor  (first exit in the room)
+///   arr:NAME:I:V        global.NAME[I] = V         blackout:1|0  simulated network outage (test sidecars)
+///   until:flag:I:V | until:hasmirror | until:proposal
+///   until:dlg|nodlg|choice|nochoice|exitphase:N|battle|nobattle|myfight:N|charturn:N|mnfight:N|attack|rdactive|turn:N
 
 function mp_test_init()
 {
@@ -24,6 +35,9 @@ function mp_test_init()
     global.mp_test_wait = 0;
     global.mp_test_walk = [-1, 0];
     global.mp_test_dump_timer = 0;
+    global.mp_test_press = -1;
+    global.mp_test_ask = false;
+    global.mp_test_mash = [-1, 0];
     var t = environment_get_variable("DELTACOOP_TEST");
     if (!is_string(t) || string_length(t) == 0) exit;
     global.mp_dbg = true;
@@ -33,18 +47,47 @@ function mp_test_init()
 
 function mp_test_dir(s)
 {
-    switch (s) { case "d": return 0; case "r": return 1; case "u": return 2; case "l": return 3; }
+    switch (s) { case "d": return 0; case "r": return 1; case "u": return 2; case "l": return 3; case "z": return 4; case "x": return 5; case "c": return 6; }
     return 0;
+}
+
+function mp_test_drawoff()
+{
+    var c = 1;
+    with (obj_mainchara) if (variable_instance_exists(id, "mp_skin_char")) c = mp_skin_char;
+    var off = global.mp_skin_off[c][(global.darkzone == 1) ? 1 : 0];
+    return string(off[0] * obj_mainchara.image_xscale) + "," + string(off[1] * obj_mainchara.image_yscale);
+}
+
+function mp_test_texts(raw)
+{
+    var pages = string_split(raw, "|");
+    for (var i = 0; i < array_length(pages); i++) global.msg[i] = pages[i];
+    global.msg[array_length(pages)] = "%%";
 }
 
 /// Called right after the game sampled the keyboard (obj_time Begin Step hook).
 function mp_after_input()
 {
-    if (global.mp_test_walk[1] <= 0) exit;
-    global.mp_test_walk[1] -= 1;
-    var d = global.mp_test_walk[0];
-    if (global.input_held[d] == 0) global.input_pressed[d] = 1;
-    global.input_held[d] = 1;
+    if (global.mp_test_walk[1] > 0)
+    {
+        global.mp_test_walk[1] -= 1;
+        var d = global.mp_test_walk[0];
+        if (global.input_held[d] == 0) global.input_pressed[d] = 1;
+        global.input_held[d] = 1;
+    }
+    if (global.mp_test_mash[1] > 0)
+    {
+        global.mp_test_mash[1] -= 1;
+        if ((global.mp_test_mash[1] mod 3) == 0) { global.input_pressed[global.mp_test_mash[0]] = 1; global.input_held[global.mp_test_mash[0]] = 1; }
+    }
+    if (global.mp_test_press >= 0)
+    {
+        global.input_pressed[global.mp_test_press] = 1;
+        global.input_held[global.mp_test_press] = 1;
+        global.mp_test_press = -1;
+    }
+    mp_input_gate();
 }
 
 function mp_test_dump(tag)
@@ -58,7 +101,10 @@ function mp_test_dump(tag)
     if (variable_global_exists("char")) s += " party=" + string(global.char[0]) + "," + string(global.char[1]) + "," + string(global.char[2]);
     if (instance_exists(obj_mainchara))
         s += " me=(" + string(round(obj_mainchara.x)) + "," + string(round(obj_mainchara.y)) + ") spr=" + sprite_get_name(obj_mainchara.sprite_index)
-           + " scale=" + string(obj_mainchara.image_xscale);
+           + " scale=" + string(obj_mainchara.image_xscale)
+           + " bbox=" + string(obj_mainchara.bbox_right - obj_mainchara.bbox_left) + "x" + string(obj_mainchara.bbox_bottom - obj_mainchara.bbox_top)
+           + " mask=" + ((obj_mainchara.mask_index >= 0) ? sprite_get_name(obj_mainchara.mask_index) : "self")
+           + " drawoff=" + mp_test_drawoff();
     s += " lobby=";
     var m = global.mp_lobby.members;
     for (var i = 0; i < array_length(m); i++)
@@ -70,6 +116,31 @@ function mp_test_dump(tag)
     var hid = 0; var vis = 0;
     with (obj_caterpillarchara) { if (visible) vis++; else hid++; }
     s += " followers=" + string(vis) + "v/" + string(hid) + "h";
+    s += " ex=" + string(global.mp_ex.phase) + ":" + string(global.mp_ex_near) + string(global.mp_ex_ready);
+    s += " st=" + string(global.mp_st_flags);
+    var others = "";
+    var mm = global.mp_lobby.members;
+    for (var i = 0; i < array_length(mm); i++) if (mm[i].pid != global.mp_local_id) others += string(mm[i].pid) + ":" + string(mp_pst_get(mm[i].pid).flags) + "/" + mp_status_text(mm[i].pid) + ",";
+    s += " others=[" + others + "]";
+    var wr = 0; var pg = -1;
+    with (obj_writer) { wr++; pg = msgno; }
+    s += " writers=" + string(wr) + " page=" + string(pg) + " mirror=" + string(mp_dlg_mirror_active()) + " choice=" + string(variable_global_exists("choice") ? global.choice : -9);
+    s += " choicers=" + string(instance_number(obj_choicer_neo) + instance_number(obj_choicer_old)) + " vote=" + string(global.mp_vote_mine) + ":" + string(global.mp_vote.result);
+    s += " mychoice=" + string(mp_dlg_cur_choice());
+    s += " interact=" + string(global.interact) + " eqslots=" + string(array_length(mp_equip_slots()));
+    if (variable_global_exists("hp")) s += " hp=" + string(global.hp[1]) + "," + string(global.hp[2]) + "," + string(global.hp[3]);
+    if (variable_global_exists("weapon")) s += " weapon0=" + string(global.weapon[0]) + " cw=" + string(global.charweapon[1]) + "," + string(global.charweapon[2]) + "," + string(global.charweapon[3]);
+    if (variable_global_exists("item")) s += " items=" + string(global.item[0]) + "," + string(global.item[1]) + "," + string(global.item[2]) + "," + string(global.item[3]);
+    var b = global.mp_bt;
+    s += " bt=" + string(b.active) + "/" + string(b.id) + " turn=" + string(b.turn);
+    if (instance_exists(obj_battlecontroller))
+        s += " myfight=" + string(global.myfight) + " mnfight=" + string(global.mnfight) + " charturn=" + string(global.charturn)
+           + " act=" + string(global.charaction[0]) + "," + string(global.charaction[1]) + "," + string(global.charaction[2])
+           + " mhp=" + string(global.monsterhp[0]) + "," + string(global.monsterhp[1]) + "," + string(global.monsterhp[2])
+           + " tp=" + string(global.tension) + " inj=" + string(b.injected) + " souls=" + string(ds_map_size(global.mp_bt_souls))
+           + " parts=" + string(ds_map_size(b.parts));
+    if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
+    s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
     mp_log(s);
 }
 
@@ -77,6 +148,13 @@ function mp_test_step()
 {
     var n = array_length(global.mp_test);
     if (n == 0) exit;
+    if (global.mp_test_ask && (instance_exists(obj_choicer_neo) || instance_exists(obj_choicer_old)))
+    {
+        // what the dialogue continues with after the choice (scr_text has no test case)
+        global.mp_test_ask = false;
+        global.msg[0] = "* Noted./%";
+        global.msg[1] = "%%";
+    }
     global.mp_test_dump_timer += 1;
     if (global.mp_test_dump_timer >= 60) { global.mp_test_dump_timer = 0; mp_test_dump("tick"); }
     if (global.mp_test_wait > 0) { global.mp_test_wait -= 1; exit; }
@@ -99,6 +177,22 @@ function mp_test_step()
                 case "world":   ok = mp_active() && global.mp_world_ready; break;
                 case "room":    ok = (room_get_name(room) == c[2]); break;
                 case "char":    ok = (mp_char_of(real(c[2])) == real(c[3])); break;
+                case "dlg":      ok = instance_exists(obj_writer); break;
+                case "nodlg":    ok = !instance_exists(obj_writer) && !instance_exists(obj_dialoguer); break;
+                case "choice":   ok = instance_exists(obj_choicer_neo) || instance_exists(obj_choicer_old); break;
+                case "nochoice": ok = !instance_exists(obj_choicer_neo) && !instance_exists(obj_choicer_old); break;
+                case "exitphase": ok = (global.mp_ex.phase == real(c[2])); break;
+                case "battle":   ok = instance_exists(obj_battlecontroller); break;
+                case "nobattle": ok = !instance_exists(obj_battlecontroller) && !instance_exists(obj_encounterbasic); break;
+                case "myfight":  ok = instance_exists(obj_battlecontroller) && global.myfight == real(c[2]); break;
+                case "charturn": ok = instance_exists(obj_battlecontroller) && global.myfight == 0 && global.charturn == real(c[2]); break;
+                case "mnfight":  ok = instance_exists(obj_battlecontroller) && global.mnfight == real(c[2]); break;
+                case "attack":   ok = instance_exists(obj_attackpress); break;
+                case "rdactive": ok = global.mp_rd.active == 1; break;
+                case "turn":     ok = global.mp_bt.turn >= real(c[2]); break;
+                case "flag":     ok = variable_global_exists("flag") && global.flag[real(c[2])] == real(c[3]); break;
+                case "hasmirror": ok = mp_dlg_mirror_active(); break;
+                case "proposal": ok = global.mp_ex.phase > 0; break;
                 case "allready":
                     ok = array_length(l.members) > 1;
                     for (var i = 0; i < array_length(l.members); i++)
@@ -140,6 +234,73 @@ function mp_test_step()
                 break;
             case "save":  scr_saveprocess(real(c[1])); break;
             case "dump":  mp_test_dump(c[1]); break;
+            case "press": global.mp_test_press = mp_test_dir(c[1]); break;
+            case "mash":
+                global.mp_test_mash = [mp_test_dir(c[1]), real(c[2])];
+                global.mp_test_wait = real(c[2]) + 1;
+                exit;
+            case "pos": obj_mainchara.x = real(c[1]); obj_mainchara.y = real(c[2]); break;
+            case "touchdoor": case "neardoor": case "awaydoor":
+                var dr = instance_find(obj_doorparent, 0);
+                if (dr != noone && instance_exists(obj_mainchara))
+                {
+                    var p = obj_mainchara;
+                    var dcx = (dr.bbox_left + dr.bbox_right) * 0.5, dcy = (dr.bbox_top + dr.bbox_bottom) * 0.5;
+                    var pcx = (p.bbox_left + p.bbox_right) * 0.5, pcy = (p.bbox_top + p.bbox_bottom) * 0.5;
+                    var tx = dcx, ty = dcy;
+                    if (op != "touchdoor")
+                    {
+                        var dir = point_direction(dcx, dcy, room_width / 2, room_height / 2);
+                        var dist = (op == "neardoor") ? (((dr.bbox_bottom - dr.bbox_top) / 2) + ((p.bbox_bottom - p.bbox_top) / 2) + 6) : 220;
+                        tx = dcx + lengthdir_x(dist, dir); ty = dcy + lengthdir_y(dist, dir);
+                    }
+                    p.x += tx - pcx; p.y += ty - pcy;
+                    mp_log("TEST " + op + ": door " + string(dr) + " at " + string(dcx) + "," + string(dcy) + " player now " + string(p.x) + "," + string(p.y));
+                }
+                break;
+            case "arr":
+                var a = variable_global_get(c[1]);
+                a[real(c[2])] = real(c[3]);
+                variable_global_set(c[1], a);
+                break;
+            case "blackout":
+                if (real(c[1]) == 1) { var fb = file_text_open_write("blackout.flag"); file_text_write_string(fb, "x"); file_text_close(fb); }
+                else file_delete("blackout.flag");
+                break;
+            case "talk":
+                mp_on_interact(obj_mainchara.id);
+                mp_test_texts(c[1]);
+                global.typer = 2; global.fc = 0;
+                global.interact = 1;
+                var dl = instance_create_depth(0, 0, 0, obj_dialoguer);
+                dl.free = 1;
+                break;
+            case "ask":
+                if (real(c[1]) == 0) mp_on_interact(obj_mainchara.id);
+                global.choicemsg[0] = "#Yes"; global.choicemsg[1] = "#No"; global.choicemsg[2] = " "; global.choicemsg[3] = " ";
+                mp_test_texts("* A test question./|\\C2 ");
+                global.msc = 0;
+                global.typer = 2; global.fc = 0;
+                global.interact = 1;
+                global.mp_test_ask = true;
+                var dq = instance_create_depth(0, 0, 0, obj_dialoguer);
+                dq.free = 1;
+                break;
+            case "battle":
+                global.encounterno = real(c[1]);
+                instance_create_depth(0, 0, 0, obj_encounterbasic);
+                break;
+            case "setopt":
+                var lo = global.mp_lobby;
+                mp_lobby_config(lo.chapter, lo.slot, lo.charmask, lo.partymask, real(c[1]), lo.label);
+                break;
+            case "swap":
+                var ps = real(c[1]); var inv = real(c[2]);
+                var who = global.char[ps];
+                var tmp = global.charweapon[who];
+                global.charweapon[who] = global.weapon[inv];
+                global.weapon[inv] = tmp;
+                break;
             case "quit":  game_end(); break;
         }
     }

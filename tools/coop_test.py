@@ -114,6 +114,10 @@ SCENARIOS = {
 }
 
 
+from coop_scenarios import NEW_SCENARIOS, SCENARIO_CHECKS
+SCENARIOS.update(NEW_SCENARIOS)
+
+
 def make_test_save(inst, chapter):
     """A disposable save in the HOST's dev save area (never the real one)."""
     env = dict(os.environ, DELTACOOP_PORT="27099", DELTACOOP_DEBUG="1",
@@ -145,22 +149,31 @@ def main():
     dr = find_deltarune()
     subprocess.run(["taskkill", "/F", "/IM", "DeltaCoopSidecar.exe"], capture_output=True)
     inst = []
-    for tag, gport, pport in (("A", 27060, 27050), ("B", 27061, 27051)):
+    tags = sc.get("players", ["A", "B"])
+    names = {"A": "Host", "B": "Guest", "C": "Guest2"}
+    for n, tag in enumerate(tags):
+        gport, pport = 27060 + n, 27050 + n
         d = stage(tag, chapter, dr)
         save = os.path.join(LOCAL, f"DELTARUNE_coop{tag}")
         os.makedirs(save, exist_ok=True)
         log = os.path.join(save, f"deltacoop_{gport}.log")
         if os.path.exists(log): os.remove(log)
+        bo = os.path.join(save, "blackout.flag")
+        if os.path.exists(bo): os.remove(bo)
+        prefs = os.path.join(DEV, f"prefs_{tag}.json")
+        open(prefs, "w").write(sc.get("prefs", {}).get(tag, "{}"))
+        senv = dict(os.environ, DELTACOOP_BLACKOUT=bo, DELTACOOP_PREFS=prefs)
         slog = open(os.path.join(DEV, f"sidecar_{tag}.log"), "w")
         side = subprocess.Popen([SIDECAR, "run", "--backend", "udp", "--peer-port", str(pport), "--game-port", str(gport),
-                                 "--name", "Host" if tag == "A" else "Guest"], stdout=slog, stderr=subprocess.STDOUT,
-                                cwd=os.path.dirname(SIDECAR))
+                                 "--name", names[tag]], stdout=slog, stderr=subprocess.STDOUT,
+                                cwd=os.path.dirname(SIDECAR), env=senv)
         inst.append(dict(tag=tag, dir=d, log=log, side=side, gport=gport))
     time.sleep(1.0)
     use_launcher = sc.get("launcher", False)
-    gdir = os.path.join(LOCAL, "DELTARUNE_coopB")
-    for f in os.listdir(gdir):
-        if f.startswith("filech"): os.remove(os.path.join(gdir, f))
+    for i in inst[1:]:
+        gdir = os.path.join(LOCAL, f"DELTARUNE_coop{i['tag']}")
+        for f in os.listdir(gdir):
+            if f.startswith("filech"): os.remove(os.path.join(gdir, f))
     if use_launcher:
         for i in inst:
             save = os.path.join(LOCAL, f"DELTARUNE_coop{i['tag']}")
@@ -187,6 +200,8 @@ def main():
     A, ta = dumps(inst[0]["log"]); B, tb = dumps(inst[1]["log"])
     print("\n--- host dumps ---");  [print(k, "|", v) for k, v in A.items() if k != "tick"]
     print("--- guest dumps ---"); [print(k, "|", v) for k, v in B.items() if k != "tick"]
+    C, tc = dumps(inst[2]["log"]) if len(inst) > 2 else ({}, "")
+    if len(inst) > 2: print("--- guest 2 dumps ---"); [print(k, "|", v) for k, v in C.items() if k != "tick"]
 
     checks = []
     def ck(name, ok): checks.append((name, bool(ok)))
@@ -212,7 +227,7 @@ def main():
         wa = re.findall(r"CLAIM result won=(\d) winner=P(\d)", ta); wb = re.findall(r"CLAIM result won=(\d) winner=P(\d)", tb)
         ck("claim: exactly one winner, both agree", len(wa) == 1 and len(wb) == 1 and wa[0][1] == wb[0][1] and wa[0][0] != wb[0][0])
         ck("custom mod event delivered", "EVENT test from P1: hello-from-host" in tb)
-        ck("equipment permission: host yes, guest no", field(A.get("H2"), "equip") == "1" and field(B.get("G2"), "equip") == "0")
+        ck("equipment: each player may equip exactly their own character (Kris / Susie)", field(A.get("H3"), "eqslots") == "1" and field(B.get("G2"), "eqslots") == "1")
         ck("guest save attempt wrote nothing to disk", not any(f.startswith("filech") for f in os.listdir(os.path.join(LOCAL, "DELTARUNE_coopB"))))
     if scen == "smoke":
         ck("guest owns Noelle and got the host world (plot 10)", "P2:4r" in (B.get("G1") or "") and field(B.get("G1"), "plot") == "10")
@@ -226,7 +241,7 @@ def main():
         LA, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopA", "deltacoop_lobby_27060.log"))
         LB, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopB", "deltacoop_lobby_27061.log"))
         print("--- lobby dumps ---"); print("LA |", LA.get("LA")); print("LB |", LB.get("LB"))
-        ck("two game processes alive at the end", alive == 2)
+        ck("two game processes alive at the end", alive == len(inst))
         ck("lobby: host chose chapter 1 + its save file", "chapter=1" in (LA.get("LA") or "") and "slot=0" in (LA.get("LA") or "") and "File 1" in (LA.get("LA") or ""))
         ck("lobby: guest could not take Kris, got Susie, is ready", "P1:1" in (LA.get("LA") or "") and "P2:2r" in (LA.get("LA") or ""))
         ck("lobby: guest sees the same lobby", "chapter=1" in (LB.get("LB") or "") and "P2:2r" in (LB.get("LB") or ""))
@@ -236,12 +251,14 @@ def main():
         ck("guest is in the host's room as Susie", field(B.get("C1"), "room") == "room_krisroom" and "susie" in (field(B.get("C1"), "spr") or ""))
         gsave = os.path.join(LOCAL, "DELTARUNE_coopB")
         ck("no save file was written on the guest's disk", not any(f.startswith("filech") for f in os.listdir(gsave)))
+    extra = SCENARIO_CHECKS.get(scen)
+    if extra: extra(ck, A, B, C, ta, tb, tc)
     print()
     for name, ok in checks: print(("PASS  " if ok else "FAIL  ") + name)
     bad = sum(1 for _, ok in checks if not ok)
     print(f"\n{len(checks) - bad}/{len(checks)} checks passed")
     if bad or "--keep" in sys.argv:
-        print("logs:", inst[0]["log"], inst[1]["log"], os.path.join(DEV, "sidecar_A.log"))
+        print("logs:", *[i["log"] for i in inst], os.path.join(DEV, "sidecar_A.log"))
     return 1 if bad else 0
 
 

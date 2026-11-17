@@ -7,7 +7,7 @@
 
 function mp_init()
 {
-    global.mp_version      = "0.6.0";
+    global.mp_version      = "0.7.0";
     global.mp_api_version  = 1;
     global.mp_chapter      = variable_global_exists("chapter") ? global.chapter : 1;
     global.mp_local_id     = 0;
@@ -32,8 +32,12 @@ function mp_init()
     global.mp_hello_timer = 0;
     global.mp_send_accum  = 0;
 
+    mp_coop_init();
     mp_chars_init();
     mp_world_init();
+    mp_exit_init();
+    mp_dlg_init();
+    mp_bt_init();
     mp_api_init();
     mp_test_init();
     mp_log("init: chapter " + string(global.mp_chapter) + ", sidecar port " + string(global.mp_port));
@@ -43,7 +47,7 @@ function mp_lobby_reset()
 {
     global.mp_lobby = {
         id: "", role: 0, phase: 0, self: 0, chapter: 0, slot: -1, charmask: 14, partymask: 2,
-        kris_equip: false, started: false, nonce: 0, label: "", status: "", backend: "", members: []
+        kris_equip: false, started: false, options: 0, nonce: 0, label: "", status: "", backend: "", members: []
     };
 }
 
@@ -60,6 +64,7 @@ function mp_step_begin()
         buffer_write(b, buffer_u8, global.mp_chapter);
         mp_link_send();
     }
+    if (mp_active()) mp_bt_step_begin();
 }
 
 function mp_step()
@@ -67,6 +72,7 @@ function mp_step()
     global.mp_frames += 1;
     mp_ui_step();
     mp_test_step();
+    mp_prefs_tick();
     if (!mp_active()) exit;
     mp_host_autoload();
     mp_chars_step();
@@ -96,6 +102,12 @@ function mp_step_end()
     if (!mp_active()) exit;
     mp_chars_step_end();
     mp_world_step_end();
+    mp_dlg_step();
+    mp_exit_step();
+    mp_exit_host_step();
+    mp_ready_step();
+    mp_bt_step();
+    mp_status_step();
 }
 
 function mp_cleanup()
@@ -205,7 +217,7 @@ function mp_lobby_config(chapter, slot, charmask, partymask, kris_equip, label)
     buffer_write(b, buffer_s8, slot);
     buffer_write(b, buffer_u8, charmask);
     buffer_write(b, buffer_u8, partymask);
-    buffer_write(b, buffer_u8, kris_equip);
+    buffer_write(b, buffer_u8, kris_equip);              // bit0 Kris manages unplayed characters, bits1+ options
     buffer_write(b, buffer_string, label);
     mp_link_send();
 }
@@ -301,6 +313,8 @@ function mp_async()
             var joined = buffer_read(buf, buffer_u8);
             mp_on_peer(ppid, joined);
             break;
+
+        case 0x88: mp_prefs_receive(buffer_read(buf, buffer_string)); break;
     }
 }
 
@@ -320,6 +334,7 @@ function mp_lobby_read(buf)
     var fl      = buffer_read(buf, buffer_u8);
     l.kris_equip = (fl & 1) != 0;
     l.started   = (fl & 2) != 0;
+    l.options   = fl >> 2;                               // bit0 story votes, bit1 ready-check before scripted battles
     l.nonce     = buffer_read(buf, buffer_u8);
     l.label     = buffer_read(buf, buffer_string);
     l.status    = buffer_read(buf, buffer_string);
@@ -369,7 +384,8 @@ function mp_on_peer(pid, joined)
     mp_log("P" + string(pid) + (joined ? " joined" : " left"));
     if (joined) mp_toast_show(mp_player_name(pid) + " joined");
     else        mp_toast_show(mp_player_name(pid) + " left");
-    if (joined && mp_active() && mp_is_host()) mp_world_send_snapshot(pid);
+    if (joined) mp_status_resend();
+    if (joined && mp_active() && mp_is_host()) { mp_world_send_snapshot(pid); mp_bt_catch_up(pid); }
     mp_api_fire(joined ? "player_joined" : "player_left", pid);
 }
 

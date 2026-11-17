@@ -40,7 +40,7 @@ function mpl_init()
 function mpl_lobby_reset()
 {
     global.mpl_lobby = { id: "", role: 0, phase: 0, self: 0, chapter: 0, slot: -1, charmask: 14, partymask: 2,
-                         kris_equip: false, started: false, nonce: 0, label: "", status: "", backend: "", members: [] };
+                         kris_equip: false, perm: 1, started: false, nonce: 0, label: "", status: "", backend: "", members: [] };
 }
 
 function mpl_begin(op)
@@ -115,7 +115,9 @@ function mpl_scan_saves(chapter)
     global.mpl_saves_chapter = chapter;
 }
 
-function mpl_send_config(chapter, slot, kris_equip)
+/// perm: bit0 Kris equips characters nobody plays, bit1 party votes on story choices,
+/// bit2 ready check before scripted battles.
+function mpl_send_config(chapter, slot, perm)
 {
     if (global.mpl_saves_chapter != chapter) mpl_scan_saves(chapter);
     var label = "New Game";
@@ -129,7 +131,7 @@ function mpl_send_config(chapter, slot, kris_equip)
     buffer_write(b, buffer_s8, slot);
     buffer_write(b, buffer_u8, mpl_charmask(chapter));
     buffer_write(b, buffer_u8, pmask);
-    buffer_write(b, buffer_u8, kris_equip ? 1 : 0);
+    buffer_write(b, buffer_u8, perm);
     buffer_write(b, buffer_string, label);
     mpl_send();
 }
@@ -171,6 +173,7 @@ function mpl_async()
     var f       = buffer_read(buf, buffer_u8);
     l.kris_equip = (f & 1) != 0;
     l.started   = (f & 2) != 0;
+    l.perm      = (f & 1) | (((f >> 2) & 1) << 1) | (((f >> 3) & 1) << 2);
     l.nonce     = buffer_read(buf, buffer_u8);
     l.label     = buffer_read(buf, buffer_string);
     l.status    = buffer_read(buf, buffer_string);
@@ -200,7 +203,7 @@ function mpl_async()
         global.mpl_seen_nonce = l.started ? l.nonce : -1;
         if (l.started && l.role == 1) mpl_cmd(0x0D);
     }
-    if (l.role == 1 && l.phase == 2 && l.chapter == 0) mpl_send_config(mpl_default_chapter(), -1, false);
+    if (l.role == 1 && l.phase == 2 && l.chapter == 0) mpl_send_config(mpl_default_chapter(), -1, 5);
     if (was_role == 0 && l.role == 1 && l.id != "") { clipboard_set_text(l.id); mpl_say("Lobby created - ID copied to clipboard"); }
     if (l.started && l.chapter > 0 && l.self != 0 && l.nonce != global.mpl_seen_nonce && !global.mpl_launched) mpl_launch(l.chapter);
 }
@@ -295,7 +298,9 @@ function mpl_build_items()
         {
             array_push(it, { kind: "chapter", text: "Chapter", value: 0 });
             array_push(it, { kind: "save", text: "Save", value: 0 });
-            array_push(it, { kind: "perm", text: "Kris can change equipment", value: 0 });
+            array_push(it, { kind: "perm", text: "Party votes on story choices", value: 2 });
+            array_push(it, { kind: "perm", text: "Ready check before big battles", value: 4 });
+            array_push(it, { kind: "perm", text: "Kris equips unplayed characters", value: 1 });
         }
         for (var c = 1; c <= 4; c++) array_push(it, { kind: "char", text: mpl_char_name(c), value: c });
         array_push(it, { kind: "char", text: "(no character)", value: 0 });
@@ -326,16 +331,16 @@ function mpl_activate(item, dir)
             var ch = l.chapter + ((dir == 0) ? 1 : dir);
             if (ch > 5) ch = 1;
             if (ch < 1) ch = 5;
-            mpl_send_config(ch, -1, l.kris_equip);
+            mpl_send_config(ch, -1, l.perm);
             break;
         case "save":
             if (global.mpl_saves_chapter != l.chapter) mpl_scan_saves(l.chapter);
             var idx = 0;
             for (var i = 0; i < array_length(global.mpl_saves); i++) if (global.mpl_saves[i].slot == l.slot) idx = i;
             idx = (idx + ((dir == 0) ? 1 : dir) + array_length(global.mpl_saves)) mod array_length(global.mpl_saves);
-            mpl_send_config(l.chapter, global.mpl_saves[idx].slot, l.kris_equip);
+            mpl_send_config(l.chapter, global.mpl_saves[idx].slot, l.perm);
             break;
-        case "perm": mpl_send_config(l.chapter, l.slot, !l.kris_equip); break;
+        case "perm": mpl_send_config(l.chapter, l.slot, l.perm ^ item.value); break;
         case "char":
             if (item.value != 0 && (l.charmask & (1 << item.value)) == 0) { mpl_say(mpl_char_name(item.value) + " is not available in this chapter."); break; }
             var o = mpl_owner(item.value);
@@ -482,7 +487,7 @@ function mpl_draw_canvas()
         draw_set_color(c_gray);
         draw_text(410, 270, "CHAPTER " + string(l.chapter));
         draw_text(410, 286, string_copy(l.label, 1, 22));
-        draw_text(410, 302, "Equip: " + (l.kris_equip ? "Host + Kris" : "Host only"));
+        draw_text(410, 302, "Votes: " + ((l.perm & 2) ? "on" : "off") + "  Boss ready: " + ((l.perm & 4) ? "on" : "off"));
     }
 
     for (var i = 0; i < array_length(it); i++)
@@ -493,7 +498,7 @@ function mpl_draw_canvas()
         var col = c_white;
         if (e.kind == "chapter") txt = "Chapter:  < " + string(l.chapter) + " >";
         else if (e.kind == "save") txt = "Save:  < " + l.label + " >";
-        else if (e.kind == "perm") txt = "Kris may change equipment:  " + (l.kris_equip ? "YES" : "NO");
+        else if (e.kind == "perm") txt = e.text + ":  " + ((l.perm & e.value) ? "ON" : "OFF");
         else if (e.kind == "char" && e.value != 0)
         {
             var o = mpl_owner(e.value);
@@ -560,7 +565,7 @@ function mpl_test_step()
         case "open":   mpl_open(); break;
         case "create": mpl_cmd(0x03); break;
         case "join":   mpl_cmd_str(0x04, c[1] + ":" + c[2]); break;
-        case "config": mpl_send_config(real(c[1]), real(c[2]), false); break;
+        case "config": mpl_send_config(real(c[1]), real(c[2]), (array_length(c) > 3) ? real(c[3]) : 5); break;
         case "pick":   mpl_cmd_u8(0x08, real(c[1])); break;
         case "ready":  mpl_cmd_u8(0x05, 1); break;
         case "start":  mpl_cmd(0x0A); break;

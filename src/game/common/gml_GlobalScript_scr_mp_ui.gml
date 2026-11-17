@@ -9,15 +9,86 @@ function mp_ui_key(ch)
     return keyboard_check_pressed(ord(ch));
 }
 
+// ---------------------------------------------------------------- settings rows
+
+/// Rows of the settings list: [label, kind, key]. kind 0 = personal (saved locally),
+/// 1 = host option (lobby flag bit).
+function mp_ui_rows()
+{
+    return [
+        ["Other players' souls", 0, "soul_alpha"],
+        ["Player names", 0, "names"],
+        ["Player markers", 0, "markers"],
+        ["Player list", 0, "hud"],
+        ["Multiplayer HUD opacity", 0, "hud_alpha"],
+        ["AFK after", 0, "afk_seconds"],
+        ["Story choices: party vote", 1, 2],
+        ["Ready check before scripted battles", 1, 4],
+        ["Kris equips unplayed characters", 1, 1]
+    ];
+}
+
+function mp_ui_row_value(r)
+{
+    if (r[1] == 1) return ((mp_lobby_perm() & r[2]) != 0) ? "ON" : "off";
+    var v = variable_struct_get(global.mp_prefs, r[2]);
+    switch (r[2])
+    {
+        case "soul_alpha": case "hud_alpha": return string(round(v * 100)) + "%";
+        case "afk_seconds": return string(v) + " s";
+    }
+    return v ? "ON" : "off";
+}
+
+/// The lobby's permission/option byte as the sidecar wants it (bit0 Kris manages
+/// unplayed characters, bit1 story votes, bit2 ready check before scripted battles).
+function mp_lobby_perm()
+{
+    var l = global.mp_lobby;
+    return (l.kris_equip ? 1 : 0) | ((l.options & 1) ? 2 : 0) | ((l.options & 2) ? 4 : 0);
+}
+
+function mp_ui_row_change(r, dir)
+{
+    if (r[1] == 1)
+    {
+        var l = global.mp_lobby;
+        if (l.role != 1) { mp_toast_show("Only the host changes this"); exit; }
+        mp_lobby_config(l.chapter, l.slot, l.charmask, l.partymask, mp_lobby_perm() ^ r[2], l.label);
+        exit;
+    }
+    var p = global.mp_prefs;
+    switch (r[2])
+    {
+        case "soul_alpha":  p.soul_alpha += dir * 0.05; break;
+        case "hud_alpha":   p.hud_alpha += dir * 0.05; break;
+        case "afk_seconds": p.afk_seconds += dir * 15; break;
+        default: variable_struct_set(p, r[2], variable_struct_get(p, r[2]) ? 0 : 1);
+    }
+    mp_prefs_changed();
+}
+
 function mp_ui_step()
 {
     if (keyboard_check_pressed(vk_f3)) global.mp_hud_visible = !global.mp_hud_visible;
-    if (keyboard_check_pressed(vk_f2)) global.mp_menu_open = !global.mp_menu_open;
+    if (keyboard_check_pressed(vk_f2)) { global.mp_menu_open = !global.mp_menu_open; global.mp_ui_row = 0; }
+    if (!variable_global_exists("mp_ui_row")) global.mp_ui_row = 0;
+    if (global.mp_menu_open)
+    {
+        var rows = mp_ui_rows();
+        var n = array_length(rows);
+        if (keyboard_check_pressed(vk_up)) global.mp_ui_row = (global.mp_ui_row + n - 1) mod n;
+        if (keyboard_check_pressed(vk_down)) global.mp_ui_row = (global.mp_ui_row + 1) mod n;
+        var r = rows[global.mp_ui_row];
+        if (keyboard_check_pressed(vk_left)) mp_ui_row_change(r, -1);
+        if (keyboard_check_pressed(vk_right) || keyboard_check_pressed(ord("Z")) || keyboard_check_pressed(vk_enter)) mp_ui_row_change(r, 1);
+        if (keyboard_check_pressed(vk_escape) || keyboard_check_pressed(ord("X"))) global.mp_menu_open = false;
+    }
 
     var l = global.mp_lobby;
     // A lobby created from inside a chapter plays "the game the host is in right now".
     if (l.role == 1 && l.phase == 2 && l.chapter == 0)
-        mp_lobby_config(global.mp_chapter, -1, mp_chars_mask(), mp_party_mask(), 0, "Current game");
+        mp_lobby_config(global.mp_chapter, -1, mp_chars_mask(), mp_party_mask(), 1, "Current game");
 
     if (!global.mp_menu_open) exit;
     if (l.role == 0)
@@ -42,8 +113,7 @@ function mp_ui_step()
             if (!is_undefined(me)) mp_lobby_ready(me.ready ? 0 : 1);
         }
         if (l.role == 1 && mp_ui_key("S")) mp_lobby_start();
-        if (l.role == 1 && mp_ui_key("E"))
-            mp_lobby_config(l.chapter, l.slot, l.charmask, l.partymask, l.kris_equip ? 0 : 1, l.label);
+
     }
 }
 
@@ -86,6 +156,8 @@ function mp_draw_gui()
         draw_set_halign(fa_left);
     }
 
+    mp_draw_coop_gui(s);
+
     if (mp_active() && !global.mp_world_ready)
     {
         draw_set_halign(fa_center);
@@ -107,8 +179,8 @@ function mp_draw_gui()
 
     if (!global.mp_menu_open) { draw_set_color(c_white); exit; }
 
-    var pw = 380 * s;
-    var ph = 250 * s;
+    var pw = 400 * s;
+    var ph = 400 * s;
     var px = (gw - pw) * 0.5;
     var py = 40 * s;
     var tx = px + (14 * s);
@@ -173,10 +245,25 @@ function mp_draw_gui()
         if (!l.started)
         {
             mp_ui_text(tx, ty, "[1-4] choose   [0] none   [R] ready" + (l.role == 1 ? "   [S] start" : ""), k, c_ltgray); ty += lh;
-            if (l.role == 1) { mp_ui_text(tx, ty, "[E] Kris may change equipment: " + (l.kris_equip ? "YES" : "no"), k, c_ltgray); ty += lh; }
         }
         mp_ui_text(tx, ty, "[L] leave", k, c_ltgray); ty += lh;
     }
-    mp_ui_text(tx, py + ph - lh - (4 * s), "[F2] close", k, c_gray);
+    // settings: personal (only on this PC) and the host's options
+    ty += lh * 0.5;
+    mp_ui_text(tx, ty, "SETTINGS", k, c_white); ty += lh;
+    var rows = mp_ui_rows();
+    for (var i = 0; i < array_length(rows); i++)
+    {
+        var r = rows[i];
+        var sel = (i == global.mp_ui_row);
+        var col = sel ? c_yellow : c_white;
+        if (r[1] == 1 && l.role != 1) col = sel ? c_yellow : c_ltgray;
+        mp_ui_text(tx, ty, (sel ? "> " : "  ") + r[0] + ((r[1] == 1) ? "  (host)" : ""), k, col);
+        draw_set_halign(fa_right);
+        mp_ui_text(px + pw - (14 * s), ty, mp_ui_row_value(r), k, col);
+        draw_set_halign(fa_left);
+        ty += lh;
+    }
+    mp_ui_text(tx, py + ph - lh - (4 * s), "[Up/Down] choose  [Left/Right] change  [F2/X] close", k, c_gray);
     draw_set_color(c_white);
 }

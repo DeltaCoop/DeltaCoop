@@ -96,7 +96,7 @@ public static class SelfTests
     {
         var (w, host, cs) = Make(LinkProfile.Lan, 2);
         w.Run(2);
-        host.SetConfig(1, -1, "New game", 0b1110, 0b0010, false);
+        host.SetConfig(1, -1, "New game", 0b1110, 0b0010, 0);
         host.PickCharacter(CharId.Kris);
         cs[0].PickCharacter(CharId.Kris);                 // taken -> must be refused
         cs[1].PickCharacter(CharId.Noelle);               // not in this chapter -> refused
@@ -202,7 +202,7 @@ public static class SelfTests
     {
         var (w, host, cs) = Make(LinkProfile.Lan, 2);
         w.Run(2);
-        host.SetConfig(1, 0, "save", 0b1110, 0b1110, false);
+        host.SetConfig(1, 0, "save", 0b1110, 0b1110, 0);
         host.PickCharacter(CharId.Kris); cs[0].PickCharacter(CharId.Susie); cs[1].PickCharacter(CharId.Ralsei); w.Run(0.5);
         cs[0].SetReady(true); cs[1].SetReady(true); w.Run(0.5);
         Check(host.Start() == "", "could not start");
@@ -268,7 +268,7 @@ public static class SelfTests
     {
         var (w, host, cs) = Make(LinkProfile.GoodWan, 2);
         w.Run(3);
-        host.SetConfig(1, -1, "", 0b1110, 0b0010, false);
+        host.SetConfig(1, -1, "", 0b1110, 0b0010, 0);
         int sent = 0; float x = 0; int tick = 0;
         w.Run(600, () =>
         {
