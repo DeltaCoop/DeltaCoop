@@ -464,7 +464,8 @@ function mpl_draw_canvas()
     var it = global.mpl_items;
     var ix = 70;
     var iy = 96;
-    var lh = 24;
+    // the list fits above the status line whatever its length (host options added rows)
+    var lh = min(24, floor((380 - iy) / max(1, array_length(global.mpl_items))));
 
     if (l.role != 0 && global.mpl_sub == 0)
     {

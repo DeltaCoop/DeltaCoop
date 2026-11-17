@@ -415,6 +415,25 @@ function mp_log(s)
     }
 }
 
+/// A DeltaCoop bug must never stop the game: entry points catch, log (once per place
+/// and message) and carry on. The game's own code is not affected.
+function mp_error(where, e)
+{
+    var msg = is_struct(e) ? (variable_struct_exists(e, "longMessage") ? e.longMessage : string(e)) : string(e);
+    if (!variable_global_exists("mp_errors")) global.mp_errors = ds_map_create();
+    var key = where + ":" + string_copy(msg, 1, 120);
+    if (ds_map_exists(global.mp_errors, key)) exit;
+    ds_map_replace(global.mp_errors, key, true);
+    show_debug_message("[DeltaCoop] ERROR in " + where + ": " + msg);
+    if (variable_global_exists("mp_dbg"))
+    {
+        var dbg = global.mp_dbg;
+        global.mp_dbg = true;                      // always write errors to the log
+        mp_log("ERROR in " + where + ": " + string_replace_all(msg, chr(10), " | "));
+        global.mp_dbg = dbg;
+    }
+}
+
 function mp_toast_show(s)
 {
     global.mp_toast = s;

@@ -346,7 +346,7 @@ function mp_draw_name_labels(s)
         var col = is_undefined(mem) ? c_white : mp_char_color(mem.char);
         var px = (label_x - vx) * gx;
         var py = (label_y - vy) * gy;
-        mp_ui_text(px, py, mp_player_name(pid), k * 0.8, col);
+        mp_ui_text(px, py, mp_player_name(pid), max(1, round(k)), col);
     }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);

@@ -355,12 +355,12 @@ function mp_draw_coop_gui(s)
                 var nm = mp_char_name(m[i].char);
                 if (global.mp_prefs.names) nm += " (" + mp_player_name(pid) + ")";
                 if (string_length(nm) > 22) nm = string_copy(nm, 1, 21) + ".";
-                mp_ui_text(x0 + (13 * s), yy, nm, k * 0.9, col);
+                mp_ui_text(x0 + (13 * s), yy, nm, k, col);
                 var scol = c_ltgray;
                 if (st == "AFK" || st == "disconnected") scol = c_orange;
                 else if (st == "ready to go") scol = c_lime;
                 draw_set_halign(fa_right);
-                mp_ui_text(x0 + w - (4 * s), yy, st, k * 0.9, scol);
+                mp_ui_text(x0 + w - (4 * s), yy, st, k, scol);
                 draw_set_halign(fa_left);
                 yy += lh;
             }

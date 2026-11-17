@@ -127,7 +127,7 @@ function mp_test_dump(tag)
     s += " writers=" + string(wr) + " page=" + string(pg) + " mirror=" + string(mp_dlg_mirror_active()) + " choice=" + string(variable_global_exists("choice") ? global.choice : -9);
     s += " choicers=" + string(instance_number(obj_choicer_neo) + instance_number(obj_choicer_old)) + " vote=" + string(global.mp_vote_mine) + ":" + string(global.mp_vote.result);
     s += " mychoice=" + string(mp_dlg_cur_choice());
-    if (variable_global_exists("menuno")) s += " menuno=" + string(global.menuno) + " submenu=" + string(global.submenu) + " charselect=" + string(global.charselect);
+    if (variable_global_exists("menuno") && variable_global_exists("submenu") && variable_global_exists("charselect")) s += " menuno=" + string(global.menuno) + " submenu=" + string(global.submenu) + " charselect=" + string(global.charselect);
     s += " interact=" + string(global.interact) + " eqslots=" + string(array_length(mp_equip_slots()));
     if (variable_global_exists("hp")) s += " hp=" + string(global.hp[1]) + "," + string(global.hp[2]) + "," + string(global.hp[3]);
     if (variable_global_exists("weapon")) s += " weapon0=" + string(global.weapon[0]) + " cw=" + string(global.charweapon[1]) + "," + string(global.charweapon[2]) + "," + string(global.charweapon[3]);

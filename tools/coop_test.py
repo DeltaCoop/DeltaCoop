@@ -106,9 +106,9 @@ SCENARIOS = {
     # -> both launch the chapter -> host auto-loads the chosen save -> guest gets it in memory.
     "lobby": dict(
         seconds=80, launcher=True,
-        LA="until:linked;wait:60;select;wait:30;open;create;until:phase:2;until:chapter:1;config:1:0;until:members:2;pick:1;until:allready;dump:LA;wait:30;start",
+        LA="until:linked;wait:60;select;wait:30;open;create;until:phase:2;until:chapter:1;config:1:0;until:members:2;pick:1;until:allready;dump:LA;shot:lobby;wait:30;start",
         LB="until:linked;wait:90;select;wait:30;open;join:127.0.0.1:27050;until:members:2;pick:1;wait:30;pick:2;wait:20;ready;wait:20;dump:LB",
-        A="until:active;until:room:room_krisroom;wait:240;dump:C1;wait:900",
+        A="until:active;until:room:room_krisroom;wait:240;dump:C1;shot:krisroom;wait:900",
         B="until:world;until:room:room_krisroom;wait:150;dump:C1;wait:900",
     ),
 }
@@ -194,6 +194,7 @@ def main():
                          "Get-Process DELTARUNE -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }"],
                         capture_output=True, text=True).stdout
     gm_errors = [t for t in ps.splitlines() if "error" in t.lower()]
+    if gm_errors: print("GAMEMAKER ERROR WINDOWS:", gm_errors)
     alive = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DELTARUNE.exe"], capture_output=True, text=True).stdout.count("DELTARUNE.exe")
     subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)   # game_change re-spawns the runner
     for i in inst:
