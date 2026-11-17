@@ -84,6 +84,14 @@ SCENARIOS = {
           "until:world;until:room:room_krisroom;wait:150;dump:G1;until:room:room_field_start;wait:90;dump:G2;"
           "set:gold:1234;item:0:9;set:plot:1;claim:chest1;walk:d:8;wait:100;dump:G3;warp:room_field1;wait:120;dump:G4;wait:600",
     ),
+    # chapter-agnostic smoke test (used for chapters 2-5): guest plays Noelle.
+    "smoke": dict(
+        seconds=60,
+        A="until:linked;warp:room_krisroom;wait:30;set:plot:10;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;dump:H1;"
+          "dark:1;party:1:2:3;warp:room_dw_castle_area_1;wait:200;dump:H2;wait:900",
+        B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:4;until:char:2:4;ready;until:world;until:room:room_krisroom;wait:120;dump:G1;"
+          "until:room:room_dw_castle_area_1;wait:100;dump:G2;wait:900",
+    ),
     # full flow: chapter-select lobby (create/join, save + character selection, ready, start)
     # -> both launch the chapter -> host auto-loads the chosen save -> guest gets it in memory.
     "lobby": dict(
@@ -187,9 +195,18 @@ def main():
         ck("plot cannot be moved backwards by a guest", field(A.get("H4"), "plot") == "50" and field(B.get("G4"), "plot") == "50")
         ck("host followed the guest's room change", field(A.get("H4"), "room") == "room_field1")
         ck("owned follower (Susie) hidden, unowned (Ralsei) visible", field(A.get("H3"), "followers") == "1v/1h")
+        ck("pulled guest builds the room with the synced party (Ralsei follows, Susie hidden)", field(B.get("G2"), "followers") == "1v/1h")
         wa = re.findall(r"CLAIM result won=(\d) winner=P(\d)", ta); wb = re.findall(r"CLAIM result won=(\d) winner=P(\d)", tb)
         ck("claim: exactly one winner, both agree", len(wa) == 1 and len(wb) == 1 and wa[0][1] == wb[0][1] and wa[0][0] != wb[0][0])
         ck("custom mod event delivered", "EVENT test from P1: hello-from-host" in tb)
+    if scen == "smoke":
+        ck("guest owns Noelle and got the host world (plot 10)", "P2:4r" in (B.get("G1") or "") and field(B.get("G1"), "plot") == "10")
+        ck("guest's player wears Noelle's Light World sprites", "noelle" in (field(B.get("G1"), "spr") or ""))
+        ck("host sees the guest as Noelle", "noelle" in (re.search(r"remote\[P2\]=\S+ spr=(\S+)", A.get("H1") or "") or [None, ""])[1])
+        ck("guest followed into the Dark World room", field(B.get("G2"), "room") == "room_dw_castle_area_1" and field(B.get("G2"), "dark") == "1")
+        ck("guest wears Noelle's Dark World sprites", "noelle" in (field(B.get("G2"), "spr") or "") and "_dw" in (field(B.get("G2"), "spr") or ""))
+        ck("remote players have matching scale on both sides", field(B.get("G2"), "scale") is not None and
+           ("scale=" + field(B.get("G2"), "scale")) in (re.search(r"remote\[P2\]=.*?scale=\S+", A.get("H2") or "") or [""])[0])
     if scen == "lobby":
         LA, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopA", "deltacoop_lobby_27060.log"))
         LB, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopB", "deltacoop_lobby_27061.log"))

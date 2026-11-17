@@ -1,0 +1,58 @@
+"""Assemble the distributable package in builds/package/DeltaCoop (+ .zip).
+
+Contents: self-contained sidecar and patcher (no .NET needed), the mod sources the
+patcher applies (src/game), DeltaCoop.ps1 + .cmd wrappers, player docs. It contains NO
+game files — the zip is scanned and the build fails if anything game-like is inside.
+"""
+import os, shutil, subprocess, sys, zipfile, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "builds", "package", "DeltaCoop")
+ZIP = os.path.join(ROOT, "builds", "package", "DeltaCoop.zip")
+STEAM_DLL = os.path.join(ROOT, "src", "sidecar", "bin", "Release", "net10.0", "steam_api64.dll")
+
+
+def run(*a):
+    r = subprocess.run(a, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout[-2000:], r.stderr[-2000:]); sys.exit("command failed: " + " ".join(a))
+
+
+def main():
+    if os.path.exists(OUT): shutil.rmtree(OUT)
+    os.makedirs(OUT)
+    print("publishing sidecar + patcher (self-contained win-x64)...")
+    run("dotnet", "publish", os.path.join(ROOT, "src", "sidecar", "DeltaCoop.Sidecar.csproj"), "-c", "Release", "-r", "win-x64",
+        "--self-contained", "true", "-p:DebugType=none", "-o", os.path.join(OUT, "sidecar"))
+    run("dotnet", "publish", os.path.join(ROOT, "tools", "patcher", "DeltaCoop.Patcher.csproj"), "-c", "Release", "-r", "win-x64",
+        "--self-contained", "true", "-p:DebugType=none", "-o", os.path.join(OUT, "patcher"))
+    os.makedirs(os.path.join(OUT, "patcher", "umt"))
+    for dll in ("UndertaleModLib.dll", "Underanalyzer.dll"):
+        shutil.copy2(os.path.join(ROOT, "UndertaleModTool", dll), os.path.join(OUT, "patcher", "umt"))
+    if not os.path.exists(STEAM_DLL): sys.exit("steam_api64.dll (flat-API redistributable) not found at " + STEAM_DLL)
+    shutil.copy2(STEAM_DLL, os.path.join(OUT, "sidecar"))
+    open(os.path.join(OUT, "sidecar", "steam_appid.txt"), "w").write("480")
+    shutil.rmtree(os.path.join(OUT, "sidecar", "logs"), ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, "src", "game"), os.path.join(OUT, "mod"))
+    for f in os.listdir(os.path.join(ROOT, "dist")):
+        shutil.copy2(os.path.join(ROOT, "dist", f), OUT)
+
+    if os.path.exists(ZIP): os.remove(ZIP)
+    with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as z:
+        for d, _, files in os.walk(OUT):
+            for f in files:
+                full = os.path.join(d, f)
+                z.write(full, os.path.join("DeltaCoop", os.path.relpath(full, OUT)))
+    bad = re.compile(r"(\.win$|\.ogg$|\.wav$|DELTARUNE\.exe$|audiogroup.*\.dat$|[\\/]lang[\\/]|options\.ini$|dr\.ini$|filech|[\\/]mus[\\/]|[\\/]work[\\/]|\.xdelta$)", re.I)
+    with zipfile.ZipFile(ZIP) as z:
+        names = z.namelist()
+    hits = [n for n in names if bad.search(n)]
+    if hits:
+        os.remove(ZIP); sys.exit("GAME FILES IN PACKAGE: " + ", ".join(hits[:10]))
+    top = sorted({n.split("/")[1] for n in names if n.count("/") >= 1})
+    print(f"package: {ZIP}  ({os.path.getsize(ZIP) / 1e6:.1f} MB, {len(names)} files)")
+    print("scan: no game files.  top level:", ", ".join(top))
+
+
+if __name__ == "__main__":
+    main()

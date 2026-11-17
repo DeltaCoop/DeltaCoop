@@ -152,6 +152,11 @@ function mp_world_scan_entry(tid, lo, hi)
     global.mp_shadow[tid] = sh;
 }
 
+function mp_world_scan_all()
+{
+    for (var tid = 0; tid < array_length(global.mp_track); tid++) mp_world_scan_entry(tid, 0, 100000);
+}
+
 function mp_world_scan()
 {
     var n = array_length(global.mp_track);
@@ -559,6 +564,11 @@ function mp_world_step_end()
     if (global.mp_room_announce && instance_exists(obj_mainchara))
     {
         global.mp_room_announce = false;
+        // Everything that changed before the door (flags, party, items) must reach the
+        // others BEFORE they build the new room, so flush the whole state first: the
+        // reliable channel keeps this order.
+        mp_world_scan_all();
+        mp_world_flush();
         mp_room_send(mp_is_host() ? 0 : 255);
         mp_api_fire("room_changed", room);
     }

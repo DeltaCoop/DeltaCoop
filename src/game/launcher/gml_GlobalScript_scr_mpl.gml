@@ -405,7 +405,29 @@ function mpl_box(x1, y1, x2, y2)
     draw_rectangle(x1 + 2, y1 + 2, x2 - 2, y2 - 2, true);
 }
 
+/// Draw GUI event. The chapter select runs in a 1x or a 2x room depending on the
+/// player's display settings, so the lobby is drawn on the GUI layer in a virtual
+/// 640x480 canvas (the game's native layout), scaled and centred to the window.
 function mpl_draw()
+{
+    if (!global.mpl_open && global.mpl_msg_timer <= 0) exit;
+    var gw = display_get_gui_width();
+    var gh = display_get_gui_height();
+    var sc = min(gw / 640, gh / 480);
+    var ox = (gw - (640 * sc)) * 0.5;
+    var oy = (gh - (480 * sc)) * 0.5;
+    if (global.mpl_open)
+    {
+        draw_set_alpha(1);
+        draw_set_color(c_black);
+        draw_rectangle(0, 0, gw, gh, false);
+    }
+    matrix_set(matrix_world, matrix_build(ox, oy, 0, 0, 0, 0, sc, sc, 1));
+    mpl_draw_canvas();
+    matrix_set(matrix_world, matrix_build_identity());
+}
+
+function mpl_draw_canvas()
 {
     if (global.mpl_msg_timer > 0 && !global.mpl_open)
     {
@@ -416,8 +438,6 @@ function mpl_draw()
     if (!global.mpl_open) exit;
     var l = global.mpl_lobby;
     draw_set_alpha(1);
-    draw_set_color(c_black);
-    draw_rectangle(0, 0, 640, 480, false);
     draw_set_font(2);
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
