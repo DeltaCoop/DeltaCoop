@@ -2,7 +2,9 @@
 
 Three layers. All integers little-endian.
 
-## 1. Peer protocol v5 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
+## 1. Peer protocol v7 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
+
+v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages). Different versions refuse each other.
 
 Datagram header (9 bytes): `'D' 'C'`, `u16 version`, `u8 type`, `u8 flags`, `u8 senderPid`, `u16 seq`.
 A packet with another version is dropped; the peer is told once (`Reject: VersionMismatch`) and the
@@ -51,6 +53,7 @@ Game → sidecar
 | 0x0C | MSG | `u8 reliable, u8 target, payload` |
 | 0x0D | UNSTART | — (host, back in chapter select) |
 | 0x0E | PREFS | `str json` — personal settings to store (sidecar writes `%LOCALAPPDATA%\DeltaCoop\prefs.json`) |
+| 0x0F | LOG | `str line` — a game log line / error, written to the sidecar log as `[game] …` |
 
 Sidecar → game
 
@@ -71,7 +74,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 
 | Type | Name | Dir | Body |
 |---|---|---|---|
-| 1 | SET | client→host (request), host→all (truth) | `u8 flags, u8 n, n × { u8 trackId, u16 i, u8 j, value [, old value if flags bit0] }` — bit0 = atomic compare-and-swap batch (items / equipment / money, one family per batch) |
+| 1 | SET | client→host (request), host→all (truth); held by a game while its copy of the party's scene runs | `u8 flags, u8 n, n × { u8 trackId, u16 i, u8 j, value [, old value if flags bit0] }` — bit0 = atomic compare-and-swap batch (items / equipment / money, one family per batch) |
 | 2 | SNAPSHOT | host→one | `u16 room, f32 x, f32 y, u8 darkzone, u8 facing, u8 trackCount`, then every tracked entry (scalars; arrays; `flag` sparse as `u16 n, n × { u16 index, value }`) |
 | 3 | SNAPSHOT-REQUEST | client→host | — (repeated every 1.5 s until answered) |
 | 4 | ROOM | mover→host→others | `u16 room, u8 entrance, u8 darkzone, f32 x, f32 y, u8 facing` |
@@ -100,6 +103,11 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 34 | BT-REPLAY | host→returning player | `u8 originalFrom, u8 originalType, original payload` (catch-up log) |
 | 35 | BT-JOINED | any→all | `u16 battle` |
 | 36 | TOAST | host→one | `str text` |
+| 37 | PRE-IN | host→all | `u16 seq, u8 gapFrames, u16 pressedMask (input 0–9), u16 room` — host's presses before there is a player object |
+| 38 | EV-START | player→host | `u16 room, f32 x, f32 y, u8 facing, s32 checkedInstance (-4 none), s16 itsObject` |
+| 39 | EV-STATE | host→all | `u16 event, u8 phase (1 running, 2 done), u8 owner, u16 room, f32 x, f32 y, u8 facing, s32 checkedInstance, s16 itsObject` |
+| 40 | EV-END | player→host | `u16 event, u8 watched (our copy could not start)` |
+| 41 | DLG-AT | any→all | `str key, u8 page` — the page this game shows fully (repeated every 2 s while waiting) |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

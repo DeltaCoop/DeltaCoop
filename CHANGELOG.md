@@ -5,6 +5,22 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-11-18 — Fixes from the first two-PC Steam playtest (v0.7.1)
+Analysis, screenshots and root causes: `docs/PLAYTEST_2026-11-17.md`.
+- **Empty text boxes** (mirror box drawn over its own text and portrait) fixed.
+- **Story presence separated from lobby ownership**: a player whose character is not in the save's party
+  watches until the story adds the character; nothing in the save or story is changed.
+- **Synchronized story events**: the host coordinates scenes; every game runs its own copy from the same
+  start (same checked object / same spot), holds shared-state updates meanwhile, and nobody moves on before
+  all finished. Fixes a duplicate `scr_getchar` (party 1,2,2) found while testing.
+- **Legend / intros** played by the host and replayed in the guests' games.
+- **Crashes fixed**: following into a room without the announced entrance marker (`obj_markerA`); the
+  Lancer chase `charinstance[3]` error (shared Kris HP hit from every game).
+- Dialogue page barrier, catch-up after a dropped connection, repeated identical lines.
+- Hooks fall back to the original behaviour on errors; game log lines in the sidecar log.
+- Peer protocol v7. Test sidecar latency/jitter simulation; the rig reads GameMaker error dialogs.
+- **Tested only on one PC (loopback, plus simulated latency).** Not re-tested between two PCs over Steam.
+
 ### 2026-11-18 — Cooperative play (v0.7)
 - **Audit** of the original input, text, choice, door, collision, battle (menu, attack bars, Rude Buster,
   soul, damage, enemy turn), equipment and inventory code; every hook point listed in `docs/COOP_GAMEPLAY.md`.

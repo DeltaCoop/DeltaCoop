@@ -155,10 +155,25 @@ sprite with its feet bottom and centre aligned with Kris's (from the sprites' bo
 −3/−8 (Light) and −3/−7 (Dark, ×2 = −6/−14 px), Ralsei −2/−6 (= the game's own −4/−12), Noelle −2/−7.
 The collision box, doors and triggers are unchanged; remote players use the same offset.
 
+## 3b. Story coordination (0.7.1, after the first two-PC playtest - see docs/PLAYTEST_2026-11-17.md)
+
+- **Presence is not ownership.** A character is in the story when the game's party (`global.char`)
+  contains it (Kris always). A player whose character is absent **watches** (hidden, camera with the
+  party, no doors/objects/bullets/soul) and takes over when the story adds the character.
+- **Story events.** A scene that takes control in one game becomes the party's event (host-coordinated).
+  The other games start their own copy (check the same object, or the protagonist at the same spot), hold
+  the host's state updates while it runs, and wait until every copy has finished. During a scene
+  everyone is shown as its protagonist with the game's own actors and followers.
+- **Pre-game sequences** (Legend, intros, before a player object exists) are played by the host; the
+  guests' games replay the host's presses.
+- **Dialogue** additions: page reports, page barrier (Kris's press waits until everyone shows the page),
+  catch-up after missed page turns, repeated identical lines each get their box.
+
 ## 4. Robustness
-Every DeltaCoop entry point (controller events, the input hook) runs inside `try/catch`; an error is
-logged once (`ERROR in …` in the debug log) and the game carries on. This caught a real bug during
-testing.
+Every DeltaCoop entry point (controller events, the input hook) and every function the game's own code
+calls through a hook runs inside `try/catch`; an error is logged once (`ERROR in …`, in the sidecar log)
+and hooks fall back to the original behaviour. Game log lines go to the sidecar log, never to the save
+folder.
 
 ## 5. Tested how (real games, `tools/coop_test.py`, `tools/coop_scenarios.py`)
 All scenarios run patched copies of the game with their own save areas and UDP sidecars on one PC

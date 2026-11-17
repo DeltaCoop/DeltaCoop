@@ -7,7 +7,7 @@
 
 function mp_init()
 {
-    global.mp_version      = "0.7.0";
+    global.mp_version      = "0.7.1";
     global.mp_api_version  = 2;
     global.mp_chapter      = variable_global_exists("chapter") ? global.chapter : 1;
     global.mp_local_id     = 0;

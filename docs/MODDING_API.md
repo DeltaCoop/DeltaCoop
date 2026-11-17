@@ -78,6 +78,8 @@ mp_on("state_changed", function(variable_name) { });// a shared variable changed
 mp_on("snapshot_applied", function(host_pid) { });  // client: received the host's world
 mp_on("exit_go",       function(door_instance) { });// the party goes through a door together (v0.7)
 mp_on("ready_done",    function(key) { });          // a ready check passed (v0.7)
+mp_on("story_event",   function(event_id) { });     // the party's story scene started (v0.7.1)
+mp_on("story_event_done", function(event_id) { });  // ...and every game finished it (v0.7.1)
 ```
 
 ## Custom network events
@@ -147,6 +149,9 @@ mp_bt_coop()            // a shared battle is running
 mp_bt_ctl(slot)         // pid that commands party slot 0..2 in this battle
 mp_status_text(pid)     // "nearby", "in battle", "at the exit", "AFK", ... (what the HUD shows)
 mp_char_color(ch), mp_soul_color(ch)
+mp_char_present(ch)     // is this character in the story right now (the game's party, global.char)? (0.7.1)
+mp_spectating()         // this player's character is not present: they only watch (0.7.1)
+mp_ev_busy()            // a synchronized story scene is playing in this room (0.7.1)
 global.mp_prefs         // the player's personal visual settings (read-only for mods)
 ```
 
