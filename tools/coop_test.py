@@ -202,7 +202,7 @@ def main():
             except OSError: pass
     time.sleep(0.5)
 
-    A, ta = dumps(inst[0]["log"]); B, tb = dumps(inst[1]["log"])
+    A, ta = dumps(inst[0]["log"]); B, tb = dumps(inst[1]["log"]) if len(inst) > 1 else ({}, "")
     print("\n--- host dumps ---");  [print(k, "|", v) for k, v in A.items() if k != "tick"]
     print("--- guest dumps ---"); [print(k, "|", v) for k, v in B.items() if k != "tick"]
     C, tc = dumps(inst[2]["log"]) if len(inst) > 2 else ({}, "")

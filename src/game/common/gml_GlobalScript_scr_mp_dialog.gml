@@ -31,6 +31,7 @@ function mp_dlg_init()
 {
     global.mp_dlg_mirror   = noone;           // our mirror obj_dialoguer
     global.mp_dlg_mirror_key = "";
+    global.mp_dlg_mirror_from = 0;
     global.mp_dlg_froze    = false;
     global.mp_dlg_tokens   = [];              // [{ key, page, kind, t }]  kind 0 next, 1 skip
     global.mp_dlg_choice   = ds_map_create(); // key -> chosen value (from the authority / vote)
@@ -392,6 +393,7 @@ function mp_dlg_mirror_open(d)
     dl.free = 1;                                          // the game's own clean-up resets interact
     global.mp_dlg_mirror = dl;
     global.mp_dlg_mirror_key = d.key;
+    global.mp_dlg_mirror_from = d.from;
     ds_map_replace(global.mp_dlg_known, d.key, global.mp_frames);
     mp_log("mirroring P" + string(d.from) + "'s dialogue (" + string(array_length(d.pages)) + " pages)");
 }
@@ -656,4 +658,21 @@ function mp_vote_draw_gui(s)
     }
     if (waiting != "") mp_ui_text(x0 + (10 * s), yy, "Waiting: " + waiting + " (tie: Kris decides)", k * 0.9, c_ltgray);
     draw_set_alpha(1);
+}
+
+
+/// A player left: their dialogue can no longer move on - close our mirror of it, and
+/// forget their announced dialogues. (The authority falls back to the host by itself:
+/// mp_owner_of only counts players who are online.)
+function mp_dlg_on_player_left(pid)
+{
+    if (mp_dlg_mirror_active() && global.mp_dlg_mirror_from == pid)
+    {
+        mp_log("closing the mirrored dialogue of P" + string(pid) + " (disconnected)");
+        mp_dlg_mirror_close();
+    }
+    var p = global.mp_dlg_pending;
+    var np = [];
+    for (var i = 0; i < array_length(p); i++) if (p[i].from != pid) array_push(np, p[i]);
+    global.mp_dlg_pending = np;
 }

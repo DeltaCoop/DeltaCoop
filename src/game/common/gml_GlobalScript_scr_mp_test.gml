@@ -127,6 +127,7 @@ function mp_test_dump(tag)
     s += " writers=" + string(wr) + " page=" + string(pg) + " mirror=" + string(mp_dlg_mirror_active()) + " choice=" + string(variable_global_exists("choice") ? global.choice : -9);
     s += " choicers=" + string(instance_number(obj_choicer_neo) + instance_number(obj_choicer_old)) + " vote=" + string(global.mp_vote_mine) + ":" + string(global.mp_vote.result);
     s += " mychoice=" + string(mp_dlg_cur_choice());
+    if (variable_global_exists("menuno")) s += " menuno=" + string(global.menuno) + " submenu=" + string(global.submenu) + " charselect=" + string(global.charselect);
     s += " interact=" + string(global.interact) + " eqslots=" + string(array_length(mp_equip_slots()));
     if (variable_global_exists("hp")) s += " hp=" + string(global.hp[1]) + "," + string(global.hp[2]) + "," + string(global.hp[3]);
     if (variable_global_exists("weapon")) s += " weapon0=" + string(global.weapon[0]) + " cw=" + string(global.charweapon[1]) + "," + string(global.charweapon[2]) + "," + string(global.charweapon[3]);
@@ -251,8 +252,17 @@ function mp_test_step()
                     if (op != "touchdoor")
                     {
                         var dir = point_direction(dcx, dcy, room_width / 2, room_height / 2);
-                        var dist = (op == "neardoor") ? (((dr.bbox_bottom - dr.bbox_top) / 2) + ((p.bbox_bottom - p.bbox_top) / 2) + 6) : 220;
-                        tx = dcx + lengthdir_x(dist, dir); ty = dcy + lengthdir_y(dist, dir);
+                        // walk out of the door's box towards the room centre until the
+                        // player's box is just clear of it (near) or well away (away)
+                        var hw = (p.bbox_right - p.bbox_left) / 2, hh = (p.bbox_bottom - p.bbox_top) / 2;
+                        var gap = (op == "neardoor") ? 6 * ((global.darkzone == 1) ? 2 : 1) : 220;
+                        var t = 0;
+                        while (t < 2000)
+                        {
+                            tx = dcx + lengthdir_x(t, dir); ty = dcy + lengthdir_y(t, dir);
+                            if (tx - hw > dr.bbox_right + gap || tx + hw < dr.bbox_left - gap || ty - hh > dr.bbox_bottom + gap || ty + hh < dr.bbox_top - gap) break;
+                            t += 2;
+                        }
                     }
                     p.x += tx - pcx; p.y += ty - pcy;
                     mp_log("TEST " + op + ": door " + string(dr) + " at " + string(dcx) + "," + string(dcy) + " player now " + string(p.x) + "," + string(p.y));

@@ -16,6 +16,16 @@ Q_A = "until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_field1;wait:30;host
 Q_B = "until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_field1;wait:120;"
 
 NEW_SCENARIOS = {
+    # One player: first with no session at all, then a session with only the host.
+    # Doors, text and battles must behave exactly as in the original game.
+    "solo": dict(
+        seconds=95, players=["A"],
+        A="until:linked;dark:1;set:plot:10;party:1:2:3;arr:charauto:2:0;warp:room_field1;wait:60;dump:S0;touchdoor;wait:90;dump:S1;"
+          "warp:room_field1;wait:60;host;until:phase:2;pick:1;wait:30;start;until:active;wait:60;dump:S2;touchdoor;wait:90;dump:S3;"
+          "warp:room_field1;wait:60;talk:* Solo text./;until:dlg;wait:50;press:z;wait:40;dump:S4;"
+          "battle:4;until:charturn:0;wait:20;press:z;wait:8;press:z;until:charturn:1;wait:20;press:z;wait:8;press:z;"
+          "until:charturn:2;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;wait:3;dump:S5;wait:200;mash:z:200;wait:200;dump:S7;wait:600",
+    ),
     # Cooperative exit: proposal, gathering, AFK marker, confirmation, walking away resets
     # readiness, and the whole party goes through the door only after the last confirm.
     "exits": dict(
@@ -72,8 +82,10 @@ NEW_SCENARIOS = {
     # equipping the same weapon at the same moment, and who may equip whom.
     "items": dict(
         seconds=70, players=["A", "B", "C"],
-        A=P_A + "arr:weapon:0:7;arr:item:2:0;arr:item:3:0;arr:item:4:0;wait:90;flag:600:1;wait:150;dump:I1;wait:600",
-        B=P_B + "until:flag:600:1;item:2:4;wait:6;swap:1:0;wait:120;dump:I1;wait:600",
+        A=P_A + "arr:weapon:0:7;arr:item:2:0;arr:item:3:0;arr:item:4:0;wait:90;flag:600:1;wait:150;dump:I1;"
+                "press:c;wait:20;press:r;wait:10;press:z;wait:15;dump:M1;press:r;wait:10;dump:M2;press:l;wait:10;dump:M3;press:x;wait:10;press:x;wait:10;press:x;wait:600",
+        B=P_B + "until:flag:600:1;item:2:4;wait:6;swap:1:0;wait:120;dump:I1;"
+                "press:c;wait:20;press:r;wait:10;press:z;wait:15;dump:M1;press:l;wait:10;dump:M2;press:r;wait:10;press:r;wait:10;dump:M3;press:x;wait:10;press:x;wait:10;press:x;wait:600",
         C=P_C + "until:flag:600:1;item:2:5;wait:6;swap:2:0;wait:120;dump:I1;wait:600",
     ),
     # Collision: Susie keeps Kris's collision box; her sprite is drawn with its feet on it.
@@ -170,6 +182,10 @@ def check_items(ck, A, B, C, ta, tb, tc):
     ck("two players took the same weapon at once: exactly one has it, no copy", all(count7(t) == 1 for t in w) and w[0] == w[1] == w[2])
     ck("refused player was told", "Someone else got to it first" in tb + tc or "refused" in ta)
     ck("each player may equip only their own character", all(_f(x.get("I1"), "eqslots") == "1" for x in (A, B, C)))
+    ck("EQUIP menu opened with C on Susie's game starts on Susie and arrows never leave her",
+       _f(B.get("M1"), "submenu") == "10" and all(_f(B.get(k), "charselect") == "1" for k in ("M1", "M2", "M3")))
+    ck("EQUIP menu on Kris's game stays on Kris (Ralsei belongs to his player)",
+       _f(A.get("M1"), "submenu") == "10" and all(_f(A.get(k), "charselect") == "0" for k in ("M1", "M2", "M3")))
 
 
 def check_collision(ck, A, B, C, ta, tb, tc):
@@ -182,5 +198,78 @@ def check_collision(ck, A, B, C, ta, tb, tc):
     ck("offsets computed for Susie and Ralsei in both worlds", len(m) >= 4)
 
 
-SCENARIO_CHECKS = {"exits": check_exits, "dialog": check_dialog, "vote": check_vote, "battle": check_battle,
+def check_solo(ck, A, B, C, ta, tb, tc):
+    ck("no session: walking into a door changes the room at once (original behaviour)",
+       _f(A.get("S0"), "room") == "room_field1" and _f(A.get("S1"), "room") not in (None, "room_field1"))
+    ck("session with only the host: doors still work at once", _f(A.get("S2"), "active") == "1" and _f(A.get("S3"), "room") not in (None, "room_field1"))
+    ck("the only player advances and closes text normally", _f(A.get("S4"), "writers") == "0" and "page 0 -> 1" in ta)
+    ck("one player commands all three characters (Kris, Susie, Ralsei chose FIGHT)", _f(A.get("S5"), "act") == "1,1,1")
+    ck("the attacks landed (enemy defeated in one turn)", (_f(A.get("S5"), "mhp") or "1").startswith("-") or _f(A.get("S5"), "mhp", ).startswith("0"))
+    ck("the battle ended normally and the player is back in the room", _f(A.get("S7"), "bt") == "0/0" and _f(A.get("S7"), "room") == "room_field1" and "battle over" in ta)
+
+
+SCENARIO_CHECKS = {"solo": check_solo, "exits": check_exits, "dialog": check_dialog, "vote": check_vote, "battle": check_battle,
                    "buster": check_buster, "items": check_items, "collision": check_collision}
+
+
+# ---------------------------------------------------------------- disconnects, consecutive exits, ready check
+_J = "until:linked;wait:{w};join:127.0.0.1:27050;until:members:{n};pick:{c};until:char:{pid}:{c};ready;until:world;until:room:room_field1;wait:120;"
+
+NEW_SCENARIOS.update({
+    # Dialogue with disconnects: the Kris player drops out (the host takes over moving the
+    # text), then the player whose dialogue is mirrored drops out (the mirrors close).
+    # Host plays Ralsei, P2 Kris, P3 Susie.
+    "dialog2": dict(
+        seconds=110, players=["A", "B", "C"],
+        A="until:linked;dark:1;set:plot:10;party:1:2:3;warp:room_field1;wait:30;host;until:members:3;pick:3;until:allready;start;until:active;wait:150;"
+          "until:hasmirror;wait:20;dump:X1;until:flag:602:1;wait:220;press:z;wait:40;dump:X2;wait:30;press:z;wait:40;dump:X3;"
+          "until:hasmirror;wait:20;dump:X4;wait:450;dump:X5;wait:900",
+        B=_J.format(w=60, n=2, c=1, pid=2) + "until:hasmirror;wait:30;dump:X1;flag:602:1;wait:10;blackout:1;wait:600;blackout:0;wait:700;dump:X6;wait:900",
+        C=_J.format(w=90, n=3, c=2, pid=3) + "talk:* Hello from Susie./|* Second page./;until:dlg;wait:20;dump:X1;until:nodlg;wait:10;dump:X3;"
+          "wait:60;talk:* Leaving soon./|* Bye./;until:dlg;wait:60;blackout:1;wait:600;blackout:0;wait:400;dump:X6;wait:900",
+    ),
+    # Exits with a disconnect, then a second exit right after: the party is not held
+    # hostage by a player who left, and the returning player is brought to the party.
+    "exits2": dict(
+        seconds=120, players=["A", "B", "C"],
+        A=P_A + "touchdoor;until:exitphase:2;wait:20;press:z;wait:420;dump:Y1;wait:60;touchdoor;until:exitphase:2;wait:20;press:z;wait:200;dump:Y2;wait:1100;dump:Y3",
+        B=P_B + "until:proposal;neardoor;until:exitphase:2;wait:20;press:z;wait:420;dump:Y1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;wait:200;dump:Y2;wait:1100;dump:Y3",
+        C=P_C + "until:proposal;neardoor;until:exitphase:2;wait:5;blackout:1;wait:900;blackout:0;wait:700;dump:Y3",
+    ),
+    # Ready check before a scripted battle (host option): the battle waits for everyone.
+    "ready": dict(
+        seconds=80, players=["A", "B", "C"],
+        A=P_A + "setopt:5;wait:60;battle:4;until:rdactive;wait:30;dump:R0;press:z;wait:30;dump:R1;until:battle;wait:30;dump:R3;wait:900",
+        B=P_B + "until:rdactive;wait:20;press:z;until:battle;wait:30;dump:R3;wait:900",
+        C=P_C + "until:rdactive;wait:150;dump:R2;press:z;until:battle;wait:30;dump:R3;wait:900",
+    ),
+})
+
+
+def check_dialog2(ck, A, B, C, ta, tb, tc):
+    ck("Susie's text is mirrored to the host (Ralsei) and Kris", _f(A.get("X1"), "mirror") == "1" and _f(B.get("X1"), "mirror") == "1")
+    ck("Kris's player dropped out: the host moved the text on instead (page 1)", _f(A.get("X2"), "page") == "1" and "page 0 -> 1" in tc)
+    ck("...and closed it everywhere", _f(A.get("X3"), "writers") == "0" and _f(C.get("X3"), "writers") == "0")
+    ck("the next text of Susie's player is mirrored again", _f(A.get("X4"), "mirror") == "1")
+    ck("Susie's player dropped out: the mirror closed and the host can move again",
+       _f(A.get("X5"), "mirror") == "0" and _f(A.get("X5"), "interact") == "0" and "closing the mirrored dialogue of P3" in ta)
+    ck("Kris's player is back as Kris", "P2:1" in (B.get("X6") or ""))
+
+
+def check_exits2(ck, A, B, C, ta, tb, tc):
+    r1 = (_f(A.get("Y1"), "room"), _f(B.get("Y1"), "room"))
+    ck("a player who disconnected at the exit does not block the others", r1[0] == r1[1] and r1[0] not in (None, "room_field1"))
+    r2 = (_f(A.get("Y2"), "room"), _f(B.get("Y2"), "room"))
+    ck("a second exit right after the first: again together", r2[0] == r2[1] and r2[0] not in (None, r1[0]))
+    ck("the returning player is brought to the party's room", _f(C.get("Y3"), "room") == _f(A.get("Y3"), "room") and _f(A.get("Y3"), "room") is not None)
+    ck("host log: two GOs", ta.count("exit GO: everybody is at door") == 2)
+
+
+def check_ready(ck, A, B, C, ta, tb, tc):
+    ck("scripted battle opened a ready check on all three", all(_f(x.get(k), "rd") not in (None, "0:") for x, k in ((A, "R0"), (C, "R2"))))
+    ck("with one player not ready the battle has not started", "myfight=" not in (A.get("R1") or "myfight=") and "myfight=" not in (C.get("R2") or "myfight="))
+    ck("after everyone was ready the battle started in all three games", all("myfight=" in (x.get("R3") or "") for x in (A, B, C)))
+    ck("host log: ready check passed", "ready check passed" in ta)
+
+
+SCENARIO_CHECKS.update({"dialog2": check_dialog2, "exits2": check_exits2, "ready": check_ready})

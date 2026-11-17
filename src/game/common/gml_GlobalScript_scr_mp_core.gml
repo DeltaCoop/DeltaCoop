@@ -352,6 +352,17 @@ function mp_lobby_read(buf)
         m.name = buffer_read(buf, buffer_string);
         array_push(l.members, m);
     }
+    // players going offline / coming back (clients only hear about the host directly)
+    var old = global.mp_lobby.members;
+    for (var i = 0; i < array_length(l.members); i++)
+    {
+        var nm = l.members[i];
+        for (var j = 0; j < array_length(old); j++)
+        {
+            if (old[j].pid != nm.pid) continue;
+            if (old[j].online && !nm.online && nm.pid != l.self) mp_dlg_on_player_left(nm.pid);
+        }
+    }
     global.mp_lobby = l;
     if (l.self != 0) global.mp_local_id = l.self;
     if (l.role == 0) global.mp_local_id = 0;
@@ -385,6 +396,7 @@ function mp_on_peer(pid, joined)
     if (joined) mp_toast_show(mp_player_name(pid) + " joined");
     else        mp_toast_show(mp_player_name(pid) + " left");
     if (joined) mp_status_resend();
+    else mp_dlg_on_player_left(pid);
     if (joined && mp_active() && mp_is_host()) { mp_world_send_snapshot(pid); mp_bt_catch_up(pid); }
     mp_api_fire(joined ? "player_joined" : "player_left", pid);
 }
