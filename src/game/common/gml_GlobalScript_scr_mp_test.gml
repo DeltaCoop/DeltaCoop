@@ -38,6 +38,7 @@ function mp_test_init()
     global.mp_test_press = -1;
     global.mp_test_ask = false;
     global.mp_test_mash = [-1, 0];
+    global.mp_test_watch = [];
     var t = environment_get_variable("DELTACOOP_TEST");
     if (!is_string(t) || string_length(t) == 0) exit;
     global.mp_dbg = true;
@@ -125,6 +126,9 @@ function mp_test_dump(tag)
     var wr = 0; var pg = -1;
     with (obj_writer) { wr++; pg = msgno; }
     s += " writers=" + string(wr) + " page=" + string(pg) + " mirror=" + string(mp_dlg_mirror_active()) + " choice=" + string(variable_global_exists("choice") ? global.choice : -9);
+    with (obj_writer) s += " wtext='" + string_copy(string_replace_all(string(mystring), " ", "_"), 1, 40) + "' wpos=" + string(pos) + " wlen=" + string(length) + " halt=" + string(halt) + " typer=" + string(global.typer);
+    if (variable_global_exists("fc")) s += " fc=" + string(global.fc);
+    with (obj_dialoguer) s += " dlgside=" + string(side) + " dlgwriter=" + string(writer);
     s += " choicers=" + string(instance_number(obj_choicer_neo) + instance_number(obj_choicer_old)) + " vote=" + string(global.mp_vote_mine) + ":" + string(global.mp_vote.result);
     s += " mychoice=" + string(mp_dlg_cur_choice());
     if (variable_global_exists("menuno") && variable_global_exists("submenu") && variable_global_exists("charselect")) s += " menuno=" + string(global.menuno) + " submenu=" + string(global.submenu) + " charselect=" + string(global.charselect);
@@ -142,6 +146,18 @@ function mp_test_dump(tag)
            + " parts=" + string(ds_map_size(b.parts));
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
+    s += " spec=" + string(mp_spectating()) + " ev=" + string(global.mp_ev.id) + ":" + string(global.mp_ev.phase) + ":" + string(global.mp_ev_local) + ":" + string(global.mp_ev_watch);
+    if (instance_exists(obj_mainchara)) s += " vis=" + string(obj_mainchara.visible) + " skin=" + string(variable_instance_exists(obj_mainchara, "mp_skin_char") ? obj_mainchara.mp_skin_char : -1);
+    with (obj_mp_remote) s += " rvis[P" + string(pid) + "]=" + string(net_visible);
+    for (var wi = 0; wi < array_length(global.mp_test_watch); wi++)
+    {
+        var wo = asset_get_index(global.mp_test_watch[wi]);
+        if (wo < 0) continue;
+        with (wo) s += " " + object_get_name(object_index) + "=" + (variable_instance_exists(id, "con") ? string(con) : "?") + "@" + string(round(x)) + "," + string(round(y));
+    }
+    var nsu = 0;
+    with (obj_caterpillarchara) if (visible) nsu++;
+    s += " vfollow=" + string(nsu);
     mp_log(s);
 }
 
@@ -194,6 +210,15 @@ function mp_test_step()
                 case "flag":     ok = variable_global_exists("flag") && global.flag[real(c[2])] == real(c[3]); break;
                 case "hasmirror": ok = mp_dlg_mirror_active(); break;
                 case "proposal": ok = global.mp_ex.phase > 0; break;
+                case "obj":      ok = asset_get_index(c[2]) >= 0 && instance_exists(asset_get_index(c[2])); break;
+                case "noobj":    ok = asset_get_index(c[2]) < 0 || !instance_exists(asset_get_index(c[2])); break;
+                case "spectating": ok = mp_spectating(); break;
+                case "present":  ok = mp_active() && instance_exists(obj_mainchara) && !mp_spectating(); break;
+                case "event":    ok = mp_ev_busy(); break;
+                case "noevent":  ok = !mp_ev_busy() && global.mp_ev.phase == 0; break;
+                case "plot":     ok = variable_global_exists("plot") && global.plot >= real(c[2]); break;
+                case "mainchara": ok = instance_exists(obj_mainchara); break;
+                case "notroom":  ok = (room_get_name(room) != c[2]); break;
                 case "allready":
                     ok = array_length(l.members) > 1;
                     for (var i = 0; i < array_length(l.members); i++)
@@ -237,6 +262,34 @@ function mp_test_step()
             case "dump":  mp_test_dump(c[1]); break;
             case "shot":  screen_save("shot_" + c[1] + ".png"); mp_log("TEST shot saved: shot_" + c[1] + ".png"); break;
             case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
+            case "watch": array_push(global.mp_test_watch, c[1]); break;
+            case "faceobj":
+                // stand just above the first instance of an object, facing down, so the
+                // player's own "check" rectangle (obj_mainchara Step, facing 0) covers it
+                var fo = asset_get_index(c[1]);
+                var ft = (fo >= 0) ? instance_find(fo, 0) : noone;
+                if (ft != noone && instance_exists(obj_mainchara))
+                {
+                    var pm = obj_mainchara;
+                    var dd = global.darkzone + 1;
+                    pm.x = ((ft.bbox_left + ft.bbox_right) / 2) - (pm.sprite_width / 2);
+                    pm.y = ft.bbox_top - pm.sprite_height - (15 * dd) + (6 * dd);
+                    global.facing = 0;
+                    mp_log("TEST faceobj " + c[1] + " bbox " + string(ft.bbox_left) + "," + string(ft.bbox_top) + "-" + string(ft.bbox_right) + "," + string(ft.bbox_bottom) + " player " + string(pm.x) + "," + string(pm.y));
+                }
+                break;
+            case "fakeroom":
+                // what a mover's game announces after a non-door room change (test only)
+                var fr = asset_get_index(c[1]);
+                var fb = mp_msg_begin(4);
+                buffer_write(fb, buffer_u16, fr);
+                buffer_write(fb, buffer_u8, real(c[2]));
+                buffer_write(fb, buffer_u8, global.darkzone);
+                buffer_write(fb, buffer_f32, real(c[3]));
+                buffer_write(fb, buffer_f32, real(c[4]));
+                buffer_write(fb, buffer_u8, 0);
+                mp_msg_send(1, mp_is_host() ? 0 : 255);
+                break;
             case "pref":  variable_struct_set(global.mp_prefs, c[1], real(c[2])); mp_prefs_changed(); break;
             case "press": global.mp_test_press = mp_test_dir(c[1]); break;
             case "mash":
@@ -285,7 +338,7 @@ function mp_test_step()
                 mp_test_texts(c[1]);
                 global.typer = 2; global.fc = 0;
                 global.interact = 1;
-                var dl = instance_create_depth(0, 0, 0, obj_dialoguer);
+                var dl = instance_create_depth(0, 0, object_get_depth(obj_dialoguer), obj_dialoguer);
                 dl.free = 1;
                 break;
             case "ask":
@@ -296,12 +349,12 @@ function mp_test_step()
                 global.typer = 2; global.fc = 0;
                 global.interact = 1;
                 global.mp_test_ask = true;
-                var dq = instance_create_depth(0, 0, 0, obj_dialoguer);
+                var dq = instance_create_depth(0, 0, object_get_depth(obj_dialoguer), obj_dialoguer);
                 dq.free = 1;
                 break;
             case "battle":
                 global.encounterno = real(c[1]);
-                instance_create_depth(0, 0, 0, obj_encounterbasic);
+                instance_create_depth(0, 0, object_get_depth(obj_encounterbasic), obj_encounterbasic);
                 break;
             case "setopt":
                 var lo = global.mp_lobby;

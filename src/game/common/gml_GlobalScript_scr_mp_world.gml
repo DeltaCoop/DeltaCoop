@@ -200,6 +200,12 @@ function mp_world_flush()
     var q = global.mp_out;
     var total = array_length(q);
     if (total == 0) exit;
+    if (mp_ev_copy_running())
+    {
+        // our copy of someone else's scene: its results are reported by the owner
+        global.mp_out = [];
+        exit;
+    }
     global.mp_out = [];
     var host = mp_is_host();
     var target = host ? 0 : 255;
@@ -582,7 +588,7 @@ function mp_world_on_snapshot(from, buf)
     mp_log("world snapshot applied (plot " + string(global.plot) + ", host room " + string(hroom) + ")");
     mp_api_fire("snapshot_applied", from);
     if (room != hroom || !instance_exists(obj_mainchara))
-        global.mp_follow = { rm: hroom, entrance: 0, dark: hdark, x: hx, y: hy, facing: hface };
+        global.mp_follow = { rm: hroom, entrance: 0, dark: hdark, x: hx, y: hy, facing: hface, from: 1 };
 }
 
 // ---------------------------------------------------------------- room follow
@@ -599,6 +605,8 @@ function mp_room_start()
         global.mp_room_followed = false;
         exit;
     }
+    // a game over is personal: never pull the party into the game-over room
+    if (string_pos("gameover", room_get_name(room)) > 0) { global.mp_room_followed = false; exit; }
     if (global.mp_room_followed) global.mp_room_followed = false;     // we were pulled here: nothing to announce
     else global.mp_room_announce = true;                              // a story / scripted room change: the others follow
 }
@@ -624,6 +632,9 @@ function mp_world_on_room(from, buf)
     f.x        = buffer_read(buf, buffer_f32);
     f.y        = buffer_read(buf, buffer_f32);
     f.facing   = buffer_read(buf, buffer_u8);
+    f.from     = from;
+    if (!room_exists(f.rm)) { mp_log("room change by P" + string(from) + " to an unknown room " + string(f.rm) + " ignored"); exit; }
+    if (string_pos("gameover", room_get_name(f.rm)) > 0) exit;
     if (mp_is_host())
     {
         // A client moved: everyone else follows (the host decides the order).
@@ -649,6 +660,7 @@ function mp_world_on_room(from, buf)
 /// True while this player must not be yanked to another room.
 function mp_follow_blocked()
 {
+    if (mp_ev_busy()) return true;                 // a synchronized story event is still playing here
     if (variable_global_exists("fighting") && global.fighting == 1) return true;
     if (instance_exists(obj_battlecontroller)) return true;
     return false;
@@ -660,7 +672,7 @@ function mp_world_follow_tick()
     if (!is_undefined(global.mp_place) && instance_exists(obj_mainchara))
     {
         var p = global.mp_place;
-        if (p.entrance == 0)
+        if (p.rm == room)
         {
             obj_mainchara.x = p.x;
             obj_mainchara.y = p.y;
@@ -675,10 +687,16 @@ function mp_world_follow_tick()
         global.mp_follow = undefined;
         if (f.rm != room && room_exists(f.rm))
         {
-            global.entrance = f.entrance;
+            // Followed (non-door) transitions enter with entrance 0 and take the mover's
+            // position. The mover's entrance number refers to markers of ITS route into
+            // the room; obj_mainchara's Create looks that marker up and halts the game
+            // when the room has none (playtest 2026-11-17: obj_markerA missing).
+            mp_log("following P" + string(f.from) + " to room " + room_get_name(f.rm) + " (their entrance " + string(f.entrance) + ", placed at " + string(round(f.x)) + "," + string(round(f.y)) + ")");
+            f.entrance = 0;
+            global.entrance = 0;
             global.darkzone = f.dark;
             global.facing = f.facing;
-            global.interact = (f.entrance > 0) ? 3 : 0;
+            global.interact = 0;
             global.mp_room_followed = true;
             global.mp_room_announce = false;
             global.mp_place = f;
@@ -726,8 +744,8 @@ function mp_on_msg(from, type, buf, size)
 {
     switch (type)
     {
-        case 1:      mp_world_on_set(from, buf); break;
-        case 2:     mp_world_on_snapshot(from, buf); break;
+        case 1:      if (!mp_ev_hold_set(from, buf, size, 1)) mp_world_on_set(from, buf); break;
+        case 2:     if (!mp_ev_hold_set(from, buf, size, 2)) mp_world_on_snapshot(from, buf); break;
         case 3:  if (mp_is_host()) mp_world_send_snapshot(from); break;
         case 4:     mp_world_on_room(from, buf); break;
         case 7:    mp_api_on_event(from, buf); break;
@@ -755,6 +773,11 @@ function mp_on_msg(from, type, buf, size)
         case 34: mp_bt_on_replay(from, buf, size); break;
         case 35: mp_bt_log_msg(from, type, buf, size); mp_bt_on_joined(from, buf); break;
         case 36: if (from == 1) mp_toast_show(buffer_read(buf, buffer_string)); break;
+        case 37: mp_pre_on_input(from, buf); break;
+        case 38: mp_ev_on_start(from, buf); break;
+        case 39: mp_ev_on_state(from, buf); break;
+        case 40: mp_ev_on_end(from, buf); break;
+        case 41: mp_dlg_on_at(from, buf); break;
     }
 }
 
@@ -762,7 +785,7 @@ function mp_on_msg(from, type, buf, size)
 
 /// Clients never write save files during a session: shared progress lives with the
 /// host, and a guest's personal saves must stay untouched.
-function mp_save_blocked()
+function mp_save_blocked_do()
 {
     if (!mp_active() || mp_is_host()) return false;
     mp_toast_show("Saved on the host (your own saves are untouched)");
@@ -789,12 +812,12 @@ function mp_equip_slots()
     return out;
 }
 
-function mp_can_equip()
+function mp_can_equip_do()
 {
     return !mp_active() || array_length(mp_equip_slots()) > 0;
 }
 
-function mp_equip_denied()
+function mp_equip_denied_do()
 {
     mp_toast_show(mp_char_name(mp_my_char()) + " is not in the party yet - nothing to equip");
     var snd = asset_get_index("snd_cantselect");
@@ -825,4 +848,28 @@ function mp_equip_input()
         global.submenucoord[10] = slots[at];
         snd_play_safe("snd_menumove");
     }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_save_blocked()
+{
+    try { return mp_save_blocked_do(); }
+    catch (e) { mp_error("mp_save_blocked", e); return false; }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_can_equip()
+{
+    try { return mp_can_equip_do(); }
+    catch (e) { mp_error("mp_can_equip", e); return true; }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_equip_denied()
+{
+    try { mp_equip_denied_do(); }
+    catch (e) { mp_error("mp_equip_denied", e);  }
 }

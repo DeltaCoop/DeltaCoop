@@ -92,7 +92,7 @@ function mp_skin_offset(ch, w)
 }
 
 /// The player object's own Draw (hook replaces its draw_self()): draw at the aligned spot.
-function mp_draw_self()
+function mp_draw_self_do()
 {
     var c = variable_instance_exists(id, "mp_skin_char") ? mp_skin_char : 1;
     if (c <= 1 || !mp_active()) { draw_self(); exit; }
@@ -140,7 +140,20 @@ function mp_chars_step()
 function mp_chars_step_end()
 {
     var ch = mp_my_char();
+    // Presence and events decide what the player object shows - not the lobby pick alone:
+    //  - a character who is not in the story yet is not shown at all (the player watches);
+    //  - during a party story event every game plays the scene as the game wrote it, with
+    //    its protagonist and its own actors/followers.
+    var busy = mp_ev_busy();
+    var spec = mp_spectating();
+    if (busy || spec) ch = 1;
     var world = (global.darkzone == 1) ? 1 : 0;
+    with (obj_mainchara)
+    {
+        if (!variable_instance_exists(id, "mp_spec_hid")) mp_spec_hid = false;
+        if (spec && !busy) { if (visible) { visible = false; mp_spec_hid = true; } }
+        else if (mp_spec_hid) { visible = true; mp_spec_hid = false; }
+    }
     if (instance_exists(obj_mainchara))
     {
         with (obj_mainchara)
@@ -168,7 +181,7 @@ function mp_chars_step_end()
     with (obj_caterpillarchara)
     {
         if (!variable_instance_exists(id, "mp_char")) { mp_char = mp_char_from_sprite(dsprite); mp_hidden = false; }
-        if (mp_char != 0 && mp_owner_of(mp_char) != 0)
+        if (mp_char != 0 && mp_owner_of(mp_char) != 0 && !busy)
         {
             if (visible) { visible = false; mp_hidden = true; }
         }
@@ -281,7 +294,7 @@ function mp_remote_step()
 
 function mp_remote_draw()
 {
-    if (net_visible == 0) exit;
+    if (net_visible == 0 || mp_ev_busy()) exit;
     var sx = (net_xscale == 0) ? 1 : net_xscale;
     var sy = (net_yscale == 0) ? 1 : net_yscale;
     var w = 20 * abs(sx);
@@ -328,7 +341,7 @@ function mp_remote_draw()
 /// GUI layer: player names over the puppets, in the game's font at 1:1 pixels.
 function mp_draw_name_labels(s)
 {
-    if (!global.mp_prefs.names) exit;
+    if (!global.mp_prefs.names || mp_ev_busy()) exit;
     var cam = view_camera[0];
     var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
     var vw = camera_get_view_width(cam), vh = camera_get_view_height(cam);
@@ -350,4 +363,12 @@ function mp_draw_name_labels(s)
     }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_draw_self()
+{
+    try { mp_draw_self_do(); }
+    catch (e) { mp_error("mp_draw_self", e); draw_self(); }
 }

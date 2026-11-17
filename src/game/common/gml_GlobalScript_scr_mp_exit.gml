@@ -46,10 +46,13 @@ function mp_exit_gated()
 }
 
 /// Called by obj_mainchara (hook) with the door it overlaps this frame (or noone).
-function mp_door_touch(door)
+function mp_door_touch_do(door)
 {
     global.mp_ex_touch = door;
     if (door == noone) exit;
+    // a player who only watches (character not in the story yet) never uses doors on
+    // their own; they go along when the party goes
+    if (mp_spectating() && mp_exit_gated()) { if (global.mp_ex_go_door == door) with (door) event_user(9); exit; }
     if (!mp_exit_gated() || global.mp_ex_go_door == door)
     {
         with (door) event_user(9);
@@ -187,7 +190,7 @@ function mp_exit_host_step()
         var all_near = true, all_ready = true, any_near = false;
         for (var i = 0; i < array_length(m); i++)
         {
-            if (!m[i].online) continue;
+            if (!m[i].online || mp_exit_watcher(m[i].pid)) continue;
             var n = ds_map_find_value(h.near, m[i].pid);
             var r = ds_map_find_value(h.ready, m[i].pid);
             n = !is_undefined(n) && n;
@@ -578,4 +581,20 @@ function mp_ready_draw_gui(s)
         yy += lh;
     }
     draw_set_alpha(1);
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_door_touch(door)
+{
+    try { mp_door_touch_do(door); }
+    catch (e) { mp_error("mp_door_touch", e); if (door != noone && instance_exists(door)) with (door) event_user(9); }
+}
+
+
+/// Players whose character is not in the story yet only watch: exits do not wait for them.
+function mp_exit_watcher(pid)
+{
+    if (pid == global.mp_local_id) return mp_spectating();
+    return (mp_pst_get(pid).flags & MP_ST_SPECTATE()) != 0;
 }

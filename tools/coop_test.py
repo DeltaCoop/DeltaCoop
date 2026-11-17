@@ -163,6 +163,7 @@ def main():
         prefs = os.path.join(DEV, f"prefs_{tag}.json")
         open(prefs, "w").write(sc.get("prefs", {}).get(tag, "{}"))
         senv = dict(os.environ, DELTACOOP_BLACKOUT=bo, DELTACOOP_PREFS=prefs)
+        if sc.get("lag"): senv["DELTACOOP_LAG"] = sc["lag"]
         slog = open(os.path.join(DEV, f"sidecar_{tag}.log"), "w")
         side = subprocess.Popen([SIDECAR, "run", "--backend", "udp", "--peer-port", str(pport), "--game-port", str(gport),
                                  "--name", names[tag]], stdout=slog, stderr=subprocess.STDOUT,
@@ -194,7 +195,26 @@ def main():
                          "Get-Process DELTARUNE -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }"],
                         capture_output=True, text=True).stdout
     gm_errors = [t for t in ps.splitlines() if "error" in t.lower()]
-    if gm_errors: print("GAMEMAKER ERROR WINDOWS:", gm_errors)
+    if gm_errors:
+        print("GAMEMAKER ERROR WINDOWS:", gm_errors)
+        # read the error text of the DELTARUNE windows only (UI Automation)
+        ua = r"""
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$ids = (Get-Process DELTARUNE -ErrorAction SilentlyContinue).Id
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+  if ($ids -notcontains $w.Current.ProcessId -or $w.Current.Name -notmatch 'Error') { continue }
+  foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $t = ""
+    try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); $t = $vp.Current.Value } catch {}
+    if (-not $t) { try { $tp = $e.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern); $t = $tp.DocumentRange.GetText(4000) } catch {} }
+    if (-not $t) { $t = $e.Current.Name }
+    if ($t) { "PID " + $w.Current.ProcessId + ": " + $t }
+  }
+}"""
+        txt = subprocess.run(["powershell", "-NoProfile", "-Command", ua], capture_output=True, text=True).stdout
+        print(txt[:4000])
+        open(os.path.join(DEV, "gm_error.txt"), "w", encoding="utf-8").write(txt)
     alive = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DELTARUNE.exe"], capture_output=True, text=True).stdout.count("DELTARUNE.exe")
     subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)   # game_change re-spawns the runner
     for i in inst:

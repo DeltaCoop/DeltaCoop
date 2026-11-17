@@ -70,7 +70,7 @@ function mp_bt_reset()
 }
 
 /// Co-op battle rules apply (a session with someone else in it, and a battle on).
-function mp_bt_coop()
+function mp_bt_coop_do()
 {
     return mp_active() && global.mp_bt.active && global.mp_bt.id != 0;
 }
@@ -82,7 +82,7 @@ function mp_bt_catching_up()
     return !mp_is_host() && b.turn < b.host_turn;
 }
 
-function mp_bt_reseed(k)
+function mp_bt_reseed_do(k)
 {
     if (!mp_bt_coop()) exit;
     random_set_seed((global.mp_bt.seed + (global.mp_bt.turn * 7919) + (k * 104729)) mod 2147483647);
@@ -148,7 +148,7 @@ function mp_bt_auto(s)
 // ---------------------------------------------------------------- start / end
 
 /// obj_chaseenemy User Event 0 (hook): this enemy was touched in our game.
-function mp_bt_touch(inst)
+function mp_bt_touch_do(inst)
 {
     global.mp_bt_touch_inst = inst;
     global.mp_bt_touch_frame = global.mp_frames;
@@ -195,6 +195,8 @@ function mp_bt_step_begin()
     // Replaying turns we missed while disconnected: the others already lived through
     // them, so nothing that happens to our idle soul now may count (no damage, no TP).
     if (mp_bt_catching_up() && mn == 2) global.inv = max(global.inv, 5);
+    // a player whose character is not in the story has no soul in this battle
+    if (mp_spectating() && mn == 2) { global.inv = max(global.inv, 5); with (obj_heart) visible = false; }
     // host checkpoint for this turn
     if (!is_undefined(b.sync) && b.sync.turn == b.turn && my == 0 && !mp_is_host())
     {
@@ -258,7 +260,7 @@ function mp_bt_step()
             else
             {
                 global.encounterno = g.enc;
-                instance_create_depth(0, 0, 0, obj_encounterbasic);
+                instance_create_depth(0, 0, object_get_depth(obj_encounterbasic), obj_encounterbasic);
             }
         }
         else if (global.interact == 5 && (global.mp_frames mod 60) == 0) mp_toast_show("The party is in a battle - close the menu to join");
@@ -494,7 +496,7 @@ function mp_bt_on_input(from, buf)
 // ---------------------------------------------------------------- attack timing
 
 /// obj_attackpress Draw (hook, instance scope): our presses, for our bars only.
-function mp_bt_attack_input()
+function mp_bt_attack_input_do()
 {
     if (!button1_p()) exit;
     var best = -1, bestclose = 999;
@@ -517,14 +519,14 @@ function mp_bt_attack_input()
 }
 
 /// May this game resolve bar s itself? (Otherwise it waits for the owner's result.)
-function mp_bt_slot_local(s)
+function mp_bt_slot_local_do(s)
 {
     if (!mp_bt_coop()) return true;
     return mp_bt_ctl(s) == global.mp_local_id;
 }
 
 /// Our bar s was resolved: send the points.
-function mp_bt_resolved(s)
+function mp_bt_resolved_do(s)
 {
     if (!mp_bt_coop()) exit;
     var m = mp_msg_begin(22);
@@ -576,7 +578,7 @@ function mp_bt_buster_slot()
 }
 
 /// obj_rudebuster_bolt Step (hook): Susie's player's Z only.
-function mp_bt_buster_press()
+function mp_bt_buster_press_do()
 {
     if (!mp_bt_coop()) return button1_p();
     var s = mp_bt_buster_slot();
@@ -586,7 +588,7 @@ function mp_bt_buster_press()
 
 /// obj_rudebuster_bolt Step (hook): may the bolt explode now? The owner sends its timing
 /// first; the others wait (up to 2 s) for it so the damage is the same everywhere.
-function mp_bt_buster_ready()
+function mp_bt_buster_ready_do()
 {
     if (!mp_bt_coop()) return true;
     var s = mp_bt_buster_slot();
@@ -636,7 +638,7 @@ function mp_bt_on_bust(from, buf)
 function mp_bt_souls_send()
 {
     var b = global.mp_bt;
-    if (!instance_exists(obj_heart) || global.mnfight != 2) exit;
+    if (!instance_exists(obj_heart) || global.mnfight != 2 || mp_spectating()) exit;
     b.soul_timer += 1;
     if (b.soul_timer < 2) exit;
     b.soul_timer = 0;
@@ -697,15 +699,16 @@ function mp_bt_draw_souls()
 /// scr_damage / scr_damage_all (hook, bullet scope): a hit on OUR soul hurts OUR
 /// character. If ours is down (or not in the party), the game's own retargeting applies,
 /// but never onto a character another player is protecting.
-function mp_bt_retarget()
+function mp_bt_retarget_do()
 {
     var mine = mp_bt_slot_of(mp_my_char());
+    if (!mp_slot_hittable(mine)) mine = -1;
     if (mine >= 0 && global.hp[global.char[mine]] > 0) { target = mine; exit; }
     var best = -1;
     for (var s = 0; s < 3; s++)
     {
         var ch = global.char[s];
-        if (ch == 0 || global.hp[ch] <= 0) continue;
+        if (ch == 0 || global.hp[ch] <= 0 || !mp_slot_hittable(s)) continue;
         var own = mp_owner_of(ch);
         if (own == 0 || own == global.mp_local_id) { best = s; break; }
     }
@@ -808,7 +811,7 @@ function mp_bt_on_replay(from, buf, size)
 /// obj_encounterbasic Step (hook): with the host's "ready check before scripted battles"
 /// on, a battle that did not start from touching an enemy waits (party frozen, markers in
 /// place) until every online player confirmed they are ready.
-function mp_bt_hold()
+function mp_bt_hold_do()
 {
     if (!mp_active() || (global.mp_lobby.options & 2) == 0 || !mp_exit_gated()) return false;
     var g = global.mp_bt_go;
@@ -818,4 +821,134 @@ function mp_bt_hold()
     var key = "battle:" + string(global.encounterno) + ":" + string(room);
     if (mp_is_host()) mp_ready_begin(key, "A big battle is starting");
     return !mp_ready_done(key);
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_reseed(k)
+{
+    try { mp_bt_reseed_do(k); }
+    catch (e) { mp_error("mp_bt_reseed", e);  }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_coop()
+{
+    try { return mp_bt_coop_do(); }
+    catch (e) { mp_error("mp_bt_coop", e); return false; }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_attack_input()
+{
+    try { mp_bt_attack_input_do(); }
+    catch (e) { mp_error("mp_bt_attack_input", e); if (button1_p()) scr_boltcheck_onebutton(0); }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_slot_local(s)
+{
+    try { return mp_bt_slot_local_do(s); }
+    catch (e) { mp_error("mp_bt_slot_local", e); return true; }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_resolved(s)
+{
+    try { mp_bt_resolved_do(s); }
+    catch (e) { mp_error("mp_bt_resolved", e);  }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_buster_press()
+{
+    try { return mp_bt_buster_press_do(); }
+    catch (e) { mp_error("mp_bt_buster_press", e); return button1_p(); }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_buster_ready()
+{
+    try { return mp_bt_buster_ready_do(); }
+    catch (e) { mp_error("mp_bt_buster_ready", e); return true; }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_retarget()
+{
+    try { mp_bt_retarget_do(); }
+    catch (e) { mp_error("mp_bt_retarget", e);  }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_touch(inst)
+{
+    try { mp_bt_touch_do(inst); }
+    catch (e) { mp_error("mp_bt_touch", e);  }
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_bt_hold()
+{
+    try { return mp_bt_hold_do(); }
+    catch (e) { mp_error("mp_bt_hold", e); return false; }
+}
+
+
+/// Can a hit be applied to party slot s here? The damage code uses the slot's battle /
+/// overworld instance (global.charinstance[s]); in overworld bullet sections only the
+/// characters the game set up have one (the Lancer chase: Kris only).
+function mp_slot_hittable(s)
+{
+    if (s < 0 || s > 2 || global.char[s] == 0) return false;
+    if (!variable_global_exists("charinstance") || !is_array(global.charinstance)) return false;
+    if (s >= array_length(global.charinstance)) return false;
+    return instance_exists(global.charinstance[s]);
+}
+
+function mp_party_all_down()
+{
+    for (var s = 0; s < 3; s++) if (global.char[s] != 0 && global.hp[global.char[s]] > 0) return false;
+    return true;
+}
+
+/// scr_damage / scr_damage_all (hook, bullet scope), in battles AND overworld bullet
+/// sections. Playtest 2026-11-17 (Lancer chase): every game's player object was hit "as
+/// Kris", the shared HP fell twice as fast, reached 0 through the sync (so the game's own
+/// game-over check never ran) and the next hit made the original code index
+/// charinstance[3] -> GameMaker error. Now: a hit on YOUR avatar hurts YOUR character
+/// (only slots that exist here); a player who only watches is not hit; with nobody left
+/// standing the hit is ignored and each game runs its own game over (mp_overworld_gameover).
+function mp_damage_gate_do()
+{
+    if (!mp_active()) exit;
+    if (mp_spectating() || mp_party_all_down()) { global.inv = max(global.inv, 2); exit; }
+    if (mp_bt_coop() || !mp_in_battle()) mp_bt_retarget();
+    // nothing valid to hit here: skip this hit rather than let the original index a slot
+    // that does not exist
+    if (!is_real(target) || (target < 3 && !mp_slot_hittable(target))) global.inv = max(global.inv, 2);
+}
+
+/// The party is down in OUR game (also when the last hit came in from another game).
+function mp_overworld_gameover()
+{
+    if (!mp_active() || mp_in_battle() || !instance_exists(obj_mainchara)) { global.mp_ow_down = 0; exit; }
+    if (!variable_global_exists("mp_ow_down")) global.mp_ow_down = 0;
+    if (mp_party_all_down()) global.mp_ow_down += 1; else global.mp_ow_down = 0;
+    if (global.mp_ow_down == 4) { mp_log("party defeated (overworld) - game over here"); scr_gameover(); }
+}
+
+function mp_damage_gate()
+{
+    try { mp_damage_gate_do(); }
+    catch (e) { mp_error("mp_damage_gate", e); }
 }

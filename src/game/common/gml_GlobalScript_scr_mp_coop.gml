@@ -83,7 +83,7 @@ function mp_prefs_tick()
 // ---------------------------------------------------------------- local status
 
 /// The player pressed Z on an object (hook in scr_interact).
-function mp_on_interact(inst)
+function mp_on_interact_do(inst)
 {
     if (!mp_active()) exit;
     global.mp_interact_frame = global.mp_frames;
@@ -150,6 +150,8 @@ function mp_status_compute()
     if (global.mp_ex_ready) f |= MP_ST_EXITOK();
     if (global.mp_rd_mine) f |= MP_ST_READY();
     if (global.mp_vote_mine >= 0) f |= MP_ST_VOTE();
+    if (mp_spectating()) f |= MP_ST_SPECTATE();
+    if (mp_ev_busy()) f |= MP_ST_EVENT();
     // AFK: no input for a while while free to act. Reading, menus, battles and
     // waiting for others never count (the timer is held there).
     if (dlg || bat || men || global.mp_menu_open) global.mp_last_input = global.mp_frames;
@@ -246,7 +248,9 @@ function mp_status_text(pid)
     if (!m.online) return "disconnected";
     var s = mp_pst_get(pid);
     var f = s.flags;
+    if (f & MP_ST_SPECTATE()) return "watching (joins later)";
     if (f & MP_ST_AFK()) return "AFK";
+    if (f & MP_ST_EVENT()) return "in a scene";
     if (f & MP_ST_BATTLE()) return "in battle";
     if (f & MP_ST_EXITOK()) return "ready to go";
     if (f & MP_ST_EXIT()) return "at the exit";
@@ -294,8 +298,8 @@ function mp_draw_world()
             draw_set_color(col);
             draw_text_transformed(s.ox, s.oy - (2 * k) + bob, "!", k, k, 0);
         }
-        // edge arrow for a same-room player outside the view
-        if (global.mp_prefs.markers && s.rm == room && current_time - s.t < 3000)
+        // edge arrow for a same-room player outside the view (not for players who only watch)
+        if (global.mp_prefs.markers && !(s.flags & MP_ST_SPECTATE()) && !mp_ev_busy() && s.rm == room && current_time - s.t < 3000)
         {
             var px = s.x + (10 * k);
             var py = s.y + (20 * k);
@@ -367,6 +371,12 @@ function mp_draw_coop_gui(s)
             draw_set_alpha(1);
         }
     }
+    if (global.mp_ev.phase == 1 && global.mp_ev.rm == room && !global.mp_ev_local)
+    {
+        draw_set_halign(fa_center);
+        mp_ui_text(gw * 0.5, display_get_gui_height() - (30 * s), global.mp_ev_watch ? "Watching the scene..." : "Waiting for the others to finish the scene...", k, c_ltgray);
+        draw_set_halign(fa_left);
+    }
     mp_exit_draw_gui(s);
     mp_ready_draw_gui(s);
     mp_vote_draw_gui(s);
@@ -390,9 +400,21 @@ function mp_input_gate()
         exit;
     }
     if (!mp_active()) exit;
+    // before there is a player (Legend, intros): the host plays, everyone follows
+    if (mp_pre_active()) { mp_pre_input(); exit; }
+    mp_spec_input();
+    mp_ev_input();
     mp_bt_input();
     mp_dlg_input();
     mp_equip_input();
     mp_ready_input();
     mp_exit_input();
+}
+
+/// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
+/// original behaviour is used instead, so the game never stops on our account.
+function mp_on_interact(inst)
+{
+    try { mp_on_interact_do(inst); }
+    catch (e) { mp_error("mp_on_interact", e);  }
 }

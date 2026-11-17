@@ -159,6 +159,7 @@ public sealed class CoopRuntime
                 break;
             case GameBridge.GMsg: _session?.SendGameMsg(c.A != 0, c.B, c.Data); break;
             case GameBridge.GPrefs: Prefs.Save(c.Text, _log); break;
+            case GameBridge.GLog: _log.Info("[game] " + c.Text); break;
         }
     }
 

@@ -101,7 +101,7 @@ if (point_distance(x, y, cx, cy) <= 40 && mp_bt_buster_ready()
 (function scr_damage\([^)]*\)\s*\{)
 [with]
 $1
-    if (mp_bt_coop()) mp_bt_retarget();
+    mp_damage_gate();
 [end]
 
 [regex gml_GlobalScript_scr_damage_all]
@@ -110,7 +110,7 @@ $1
 $1
     if (mp_bt_coop())
     {
-        mp_bt_retarget();
+        mp_damage_gate();
         scr_damage();
         exit;
     }
@@ -132,4 +132,17 @@ if (fightcon == 1 && counttimer >= 9 && mp_bt_hold())
     for (var mpq = 0; mpq < (count + 1); mpq++) c[mpq].speed = 0;
     exit;
 }
+[end]
+
+;; Overworld "hit everyone" bullets: in a session a hit on your avatar hurts your character.
+[optional regex gml_GlobalScript_scr_damage_all_overworld]
+(function scr_damage_all_overworld\([^)]*\)\s*\{)
+[with]
+$1
+    if (mp_active())
+    {
+        mp_damage_gate();
+        if (global.inv < 0) scr_damage();
+        exit;
+    }
 [end]

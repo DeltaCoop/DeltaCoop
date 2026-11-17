@@ -35,11 +35,16 @@ function mp_dlg_init()
     global.mp_dlg_froze    = false;
     global.mp_dlg_tokens   = [];              // [{ key, page, kind, t }]  kind 0 next, 1 skip
     global.mp_dlg_choice   = ds_map_create(); // key -> chosen value (from the authority / vote)
-    global.mp_dlg_known    = ds_map_create(); // key -> frame we last had that writer ourselves
+    global.mp_dlg_known    = ds_map_create(); // key -> { n, t }: our OWN (non-mirror) boxes with this text not yet matched to an announcement
     global.mp_dlg_pending  = [];              // DLG-BEGINs waiting to become mirrors
     global.mp_dlg_tracked  = [];              // [{ inst, key, page, halt, begun }]
     global.mp_dlg_inter    = ds_map_create(); // key -> true: started by checking an object
     global.mp_dlg_auth_has = ds_map_create(); // key -> true: the authority runs this text too (shared scene)
+    global.mp_dlg_at       = ds_map_create(); // pid -> { key, page, t }: the page each game is showing
+    global.mp_dlg_barrier_t = -1;             // authority: since when the barrier holds the current page
+    global.mp_dlg_kept_press = "";            // authority: a page turn waiting for the others ("key:page")
+    global.mp_dlg_catch_t = 0;
+    global.mp_dlg_auth_seen = ds_map_create(); // key -> furthest page the authority showed (999 = it closed that text)
     global.mp_dlg_skipsent = "";
     global.mp_vote_mine    = -1;
     global.mp_vote         = { key: "", active: 0, counts: [0, 0, 0, 0], voters: [], done: 0, result: -1 };
@@ -150,6 +155,17 @@ function mp_dlg_input()
     }
     if (mp_dlg_is_auth())
     {
+        // Page barrier: Kris's press only turns a page once every other game that shows
+        // this dialogue has the same page fully on screen (at most 5 s, offline players
+        // and players not in this dialogue are not waited for).
+        // the press is kept and applied as soon as everyone has the page on screen
+        if (global.input_pressed[4] || global.input_pressed[7]) global.mp_dlg_kept_press = mp_dlg_waiting_page();
+        if (global.mp_dlg_kept_press != "")
+        {
+            if (global.mp_dlg_kept_press != mp_dlg_waiting_page()) global.mp_dlg_kept_press = "";
+            else if (mp_dlg_others_caught_up()) { global.input_pressed[4] = 1; global.mp_dlg_kept_press = ""; }
+            else { global.input_pressed[4] = 0; global.input_pressed[7] = 0; }
+        }
         // the authority plays normally; tell the others when it fast-forwards a page
         if (global.input_held[5] || global.input_held[8])
         {
@@ -178,6 +194,9 @@ function mp_dlg_input()
     global.input_held[7] = 0; global.input_held[8] = 0; global.input_held[9] = 0;
     if (choicing)
         for (var d = 0; d < 4; d++) { global.input_pressed[d] = 0; global.input_held[d] = 0; }
+    // catching up: the authority already shows a later page of the same text (we missed
+    // its page turns, e.g. our connection dropped), or it has left this text long ago
+    mp_dlg_catch_up();
     // the authority's presses, one per waiting page
     var t = global.mp_dlg_tokens;
     for (var i = 0; i < array_length(t); i++)
@@ -218,8 +237,14 @@ function mp_dlg_step()
             mp_key = mp_writer_key(id);
             mp_page = msgno;
             mp_mirror = (global.mp_dlg_mirror != noone && instance_exists(global.mp_dlg_mirror) && global.mp_dlg_mirror.writer == id);
-            ds_map_replace(global.mp_dlg_known, mp_key, global.mp_frames);
-            var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false, wait: 0 };
+            if (!mp_mirror)
+            {
+                var kn = ds_map_find_value(global.mp_dlg_known, mp_key);
+                if (is_undefined(kn) || global.mp_frames - kn.t > 400) kn = { n: 0, t: 0 };
+                kn.n += 1; kn.t = global.mp_frames;
+                ds_map_replace(global.mp_dlg_known, mp_key, kn);
+            }
+            var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false, wait: 0, at_sent: -1, at_t: 0 };
             if (dialoguer == 1 && !mp_mirror && !mp_dlg_battle_menu())
             {
                 entry.begun = true;
@@ -240,11 +265,18 @@ function mp_dlg_step()
             {
                 mp_log("text " + string_copy(e.key, 1, 6) + " page " + string(e.page) + " -> " + string(w.msgno));
                 if (auth) mp_dlg_send_adv(e.key, e.page, 0);
-                mp_dlg_drop_tokens(e.key, w.msgno);
+                mp_dlg_consume_token(e.key, e.page);
                 e.page = w.msgno;
             }
             e.halt = w.halt;
-            if (e.begun && w.halt != 0 && w.halt != 5) e.wait += 1; else e.wait = 0;
+            // tell the others which page we show once it is fully on screen
+            if (w.halt != 0 && w.halt != 5 && (e.at_sent != e.page || global.mp_frames - e.at_t > 60))
+            {
+                // (repeated every 2 s while waiting: a player who reconnects learns it)
+                e.at_sent = e.page; e.at_t = global.mp_frames;
+                mp_dlg_send_at(e.key, e.page);
+            }
+            if (w.halt != 0 && w.halt != 5) e.wait += 1; else e.wait = 0;
             array_push(keep, e);
         }
         else
@@ -252,7 +284,7 @@ function mp_dlg_step()
             // closed: by the authority's Z (it was waiting) - tell the others to close too
             if (auth && e.halt != 0 && e.halt != 5) mp_dlg_send_adv(e.key, e.page, 0);
             if (e.begun) mp_dlg_send_end(e.key);
-            mp_dlg_drop_tokens(e.key, 100000);
+            if (e.halt != 0 && e.halt != 5) mp_dlg_consume_token(e.key, e.page);
         }
     }
     global.mp_dlg_tracked = keep;
@@ -349,6 +381,7 @@ function mp_dlg_on_begin(from, buf)
 function mp_dlg_on_end(from, buf)
 {
     var key = buffer_read(buf, buffer_string);
+    if (from == mp_dlg_authority()) ds_map_replace(global.mp_dlg_auth_seen, key, 999);
     if (global.mp_dlg_mirror_key == key) mp_dlg_mirror_close();
     var p = global.mp_dlg_pending;
     var np = [];
@@ -378,10 +411,15 @@ function mp_dlg_mirror_step()
     for (var i = 0; i < array_length(p); i++)
     {
         var d = p[i];
-        var seen = ds_map_find_value(global.mp_dlg_known, d.key);
-        if (!is_undefined(seen) && global.mp_frames - seen < 400) continue;     // we run it ourselves
+        // we show this very text box ourselves (one of our own boxes per announcement:
+        // two identical lines in a row are two boxes)
+        var kn = ds_map_find_value(global.mp_dlg_known, d.key);
+        if (!is_undefined(kn) && kn.n > 0 && global.mp_frames - kn.t < 400) { kn.n -= 1; continue; }
         if (global.mp_frames > d.expire) continue;
-        if (global.mp_frames < d.due || mp_dlg_mirror_active() || instance_exists(obj_dialoguer) || mp_in_battle()
+        // a party story event is starting our own copy of this scene: its text will be ours,
+        // not a mirror (unless our game could not start the scene - then we watch)
+        var ev_here = global.mp_ev.phase == 1 && global.mp_ev.rm == room && !global.mp_ev_watch;
+        if (global.mp_frames < d.due || ev_here || mp_dlg_mirror_active() || instance_exists(obj_dialoguer) || mp_in_battle()
             || !instance_exists(obj_mainchara) || d.rm != room || global.interact != 0)
         {
             if (d.rm == room || global.mp_frames < d.due) array_push(np, d);
@@ -401,12 +439,12 @@ function mp_dlg_mirror_open(d)
     global.fe = d.fe;
     global.interact = 1;
     global.mp_dlg_froze = true;
-    var dl = instance_create_depth(0, 0, 0, obj_dialoguer);
+    var dl = instance_create_depth(0, 0, object_get_depth(obj_dialoguer), obj_dialoguer);
     dl.free = 1;                                          // the game's own clean-up resets interact
     global.mp_dlg_mirror = dl;
     global.mp_dlg_mirror_key = d.key;
     global.mp_dlg_mirror_from = d.from;
-    ds_map_replace(global.mp_dlg_known, d.key, global.mp_frames);
+    // (a mirror is not "our own" box: it never counts as already shown)
     mp_log("mirroring P" + string(d.from) + "'s dialogue (" + string(array_length(d.pages)) + " pages)");
 }
 
@@ -687,4 +725,100 @@ function mp_dlg_on_player_left(pid)
     var np = [];
     for (var i = 0; i < array_length(p); i++) if (p[i].from != pid) array_push(np, p[i]);
     global.mp_dlg_pending = np;
+}
+
+
+/// One page turn consumes exactly one press from the authority (identical repeated lines
+/// each keep their own).
+function mp_dlg_consume_token(key, page)
+{
+    var t = global.mp_dlg_tokens;
+    for (var i = 0; i < array_length(t); i++)
+        if (t[i].key == key && t[i].page == page && t[i].kind == 0) { array_delete(t, i, 1); break; }
+    // a skip token for a page we already left is useless
+    for (var i = array_length(t) - 1; i >= 0; i--)
+        if (t[i].key == key && t[i].page == page && t[i].kind == 1) array_delete(t, i, 1);
+    global.mp_dlg_tokens = t;
+}
+
+function mp_dlg_send_at(key, page)
+{
+    var b = mp_msg_begin(41);
+    buffer_write(b, buffer_string, key);
+    buffer_write(b, buffer_u8, page);
+    mp_msg_send(1, 0);
+}
+
+function mp_dlg_on_at(from, buf)
+{
+    var key = buffer_read(buf, buffer_string);
+    var page = buffer_read(buf, buffer_u8);
+    ds_map_replace(global.mp_dlg_at, from, { key: key, page: page, t: current_time });
+    if (from == mp_dlg_authority())
+    {
+        var seen = ds_map_find_value(global.mp_dlg_auth_seen, key);
+        if (is_undefined(seen) || page > seen) ds_map_replace(global.mp_dlg_auth_seen, key, page);
+    }
+}
+
+/// Authority: may the waiting page be turned (has everyone who shows this text caught up)?
+function mp_dlg_others_caught_up()
+{
+    var w = noone;
+    with (obj_writer) if (variable_instance_exists(id, "mp_key") && halt != 0 && halt != 5) w = id;
+    if (w == noone) { global.mp_dlg_barrier_t = -1; return true; }
+    var key = w.mp_key, page = w.msgno;
+    var behind = false;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+    {
+        var pid = m[i].pid;
+        if (pid == global.mp_local_id || !m[i].online) continue;
+        if (mp_pst_get(pid).rm != room) continue;                  // elsewhere: not part of this text
+        var r = ds_map_find_value(global.mp_dlg_at, pid);
+        // everyone in the room shows this text (their own copy or a mirror): wait until
+        // they have this page fully on screen
+        if (is_undefined(r) || r.key != key || r.page < page) behind = true;
+    }
+    if (!behind) { global.mp_dlg_barrier_t = -1; return true; }
+    if (global.mp_dlg_barrier_t < 0) { global.mp_dlg_barrier_t = current_time; mp_log("dialogue: waiting for the others to show page " + string(page) + " before turning it"); }
+    if (current_time - global.mp_dlg_barrier_t > 5000) { mp_log("dialogue: a player is still behind after 5 s - continuing"); global.mp_dlg_barrier_t = -1; return true; }
+    return false;
+}
+
+
+/// "key:page" of the page waiting for a press in our game ("" if none).
+function mp_dlg_waiting_page()
+{
+    var r = "";
+    with (obj_writer) if (variable_instance_exists(id, "mp_key") && halt != 0 && halt != 5) r = mp_key + ":" + string(msgno);
+    return r;
+}
+
+
+/// Non-authority, every frame while text is up: never stay behind for good.
+function mp_dlg_catch_up()
+{
+    if (global.mp_frames - global.mp_dlg_catch_t < 10) exit;
+    var r = ds_map_find_value(global.mp_dlg_at, mp_dlg_authority());
+    var tr = global.mp_dlg_tracked;
+    for (var i = 0; i < array_length(tr); i++)
+    {
+        var e = tr[i];
+        if (!instance_exists(e.inst)) continue;
+        var w = e.inst;
+        if (w.halt == 0 || w.halt == 5 || w.siner <= 0) continue;
+        var seen = ds_map_find_value(global.mp_dlg_auth_seen, e.key);
+        var ahead = (!is_undefined(r) && r.key == e.key && r.page > w.msgno) || (!is_undefined(seen) && seen > w.msgno && e.wait > 30);
+        var moved_on = e.wait > 600 && (is_undefined(r) || r.key != e.key || current_time - r.t > 10000);
+        if (e.begun == false) moved_on = moved_on && e.wait > 600;
+        if (ahead || moved_on)
+        {
+            global.input_pressed[4] = 1;
+            global.mp_dlg_catch_t = global.mp_frames;
+            if (moved_on && e.wait == 601) mp_log("dialogue: the Kris player left this text 20 s ago - continuing it here");
+            if (ahead) mp_log("dialogue: catching up with the Kris player (we show page " + string(w.msgno) + " of a text they already passed)");
+            exit;
+        }
+    }
 }

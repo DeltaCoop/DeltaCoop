@@ -298,3 +298,22 @@ NEW_SCENARIOS.update({
     ),
 })
 SCENARIO_CHECKS.update({"visual": lambda ck, A, B, C, ta, tb, tc: ck("screenshots saved", "shot saved: shot_souls" in ta)})
+
+
+# ---------------------------------------------------------------- reproductions of the 2026-11-17 Steam playtest
+NEW_SCENARIOS.update({
+    # Lancer scene: host = Kris walks into the trigger; guest = Susie elsewhere in the room.
+    "repro_lancer": dict(
+        seconds=70,
+        A="until:linked;dark:1;set:plot:14;party:1:2:0;warp:room_dark_chase1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;"
+          "dump:L0;pos:1080:530;wait:40;dump:L1;wait:60;dump:L2;shot:lancer_a1;wait:900",
+        B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_dark_chase1;wait:120;"
+          "dump:L0;wait:40;dump:L1;wait:60;dump:L2;shot:lancer_b1;wait:60;shot:lancer_b2;dump:L3;wait:900",
+    ),
+})
+SCENARIO_CHECKS.update({"repro_lancer": lambda ck, A, B, C, ta, tb, tc: ck("ran", True)})
+
+
+from coop_playtest import SCENARIOS as _PT, CHECKS as _PTC
+NEW_SCENARIOS.update(_PT)
+SCENARIO_CHECKS.update(_PTC)

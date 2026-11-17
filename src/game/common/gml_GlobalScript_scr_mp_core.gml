@@ -38,6 +38,7 @@ function mp_init()
     mp_exit_init();
     mp_dlg_init();
     mp_bt_init();
+    mp_story_init();
     mp_api_init();
     mp_test_init();
     mp_log("init: chapter " + string(global.mp_chapter) + ", sidecar port " + string(global.mp_port));
@@ -65,6 +66,7 @@ function mp_step_begin()
         mp_link_send();
     }
     if (mp_active()) mp_bt_step_begin();
+    if (instance_exists(obj_mainchara)) { global.mp_ev_px = obj_mainchara.x; global.mp_ev_py = obj_mainchara.y; }
 }
 
 function mp_step()
@@ -100,6 +102,11 @@ function mp_step_end()
 {
     if (global.mp_toast_timer > 0) global.mp_toast_timer -= 1;
     if (!mp_active()) exit;
+    mp_spec_step();
+    mp_overworld_gameover();
+    mp_ev_step();
+    mp_ev_release_held();
+    mp_spec_follow();
     mp_chars_step_end();
     mp_world_step_end();
     mp_dlg_step();
@@ -406,6 +413,15 @@ function mp_on_peer(pid, joined)
 function mp_log(s)
 {
     show_debug_message("[DeltaCoop] " + s);
+    // also into the sidecar's log (%LOCALAPPDATA%\DeltaCoop\logs) - players send those files
+    if (variable_global_exists("mp_linked") && global.mp_linked && string_pos("DUMP ", s) != 1)
+    {
+        var lb = buffer_create(16, buffer_grow, 1);
+        buffer_write(lb, buffer_u8, 0x0F);
+        buffer_write(lb, buffer_string, string_copy(s, 1, 900));
+        network_send_udp(global.mp_socket, "127.0.0.1", global.mp_port, lb, buffer_tell(lb));
+        buffer_delete(lb);
+    }
     if (global.mp_dbg)
     {
         var f = file_text_open_append("deltacoop_" + string(global.mp_port) + ".log");
@@ -424,14 +440,9 @@ function mp_error(where, e)
     var key = where + ":" + string_copy(msg, 1, 120);
     if (ds_map_exists(global.mp_errors, key)) exit;
     ds_map_replace(global.mp_errors, key, true);
-    show_debug_message("[DeltaCoop] ERROR in " + where + ": " + msg);
-    if (variable_global_exists("mp_dbg"))
-    {
-        var dbg = global.mp_dbg;
-        global.mp_dbg = true;                      // always write errors to the log
-        mp_log("ERROR in " + where + ": " + string_replace_all(msg, chr(10), " | "));
-        global.mp_dbg = dbg;
-    }
+    // logged (sidecar log; debug builds also the local file) - never into the save folder
+    // of a normal install
+    mp_log("ERROR in " + where + ": " + string_replace_all(msg, chr(10), " | "));
 }
 
 function mp_toast_show(s)

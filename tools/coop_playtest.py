@@ -1,0 +1,160 @@
+"""Regression scenarios for the 2026-11-17 two-PC Steam playtest (see docs/PLAYTEST_2026-11-17.md).
+
+Host = A, guest = B. Every run uses separate patched copies of the game with their own test
+save areas (never the real save folder). The original story content of Chapter 1 is used:
+the Susie meeting (obj_dustpile_susie, started by checking an object, Susie not yet in the
+party), the Lancer scene (obj_lancerchaseevent, started by Kris's position), the Legend.
+"""
+import re
+
+
+def _f(d, name):
+    m = re.search(r"(?:^| )" + re.escape(name) + r"=(\S+)", d or "")
+    return m.group(1) if m else None
+
+
+def _w(d, obj):
+    m = re.search(re.escape(obj) + r"=([^ @]+)@", d or "")
+    return m.group(1) if m else None
+
+
+def _P2(room, plot, party, extra_a="", host_char=1, guest_char=2):
+    a = ("until:linked;dark:1;set:plot:%d;party:%s;warp:%s;wait:30;host;until:members:2;pick:%d;"
+         "until:allready;start;until:active;wait:150;%s") % (plot, party, room, host_char, extra_a)
+    b = ("until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:%d;until:char:2:%d;ready;"
+         "until:world;until:room:%s;wait:120;") % (guest_char, guest_char, room)
+    return a, b
+
+
+_sa, _sb = _P2("room_dark7", 12, "1:0:0", "watch:obj_dustpile_susie;")
+_la, _lb = _P2("room_dark_chase1", 14, "1:0:0", "watch:obj_lancerchaseevent;")   # the real story: Susie left
+_ra, _rb = _P2("room_dark_eyepuzzle", 12, "1:0:0")
+_da, _db = _P2("room_field1", 14, "1:2:0")
+
+_LANCER_A = _la + "dump:L0;pos:1080:530;wait:50;dump:L1;mash:z:1500;wait:30;dump:L3;wait:600"
+_LANCER_B = _lb + "watch:obj_lancerchaseevent;dump:L0;until:event;wait:50;dump:L1;until:noevent;wait:60;dump:L3;wait:600"
+
+SCENARIOS = {
+    # Control: the Lancer chase in plain single player (no session at all), same warped state.
+    "control_lancer_solo": dict(
+        seconds=70, players=["A"],
+        A="until:linked;dark:1;set:plot:14;party:1:0:0;warp:room_dark_chase1;wait:60;watch:obj_lancerchaseevent;pos:1080:530;wait:50;dump:C1;mash:z:1200;wait:30;dump:C2;wait:600",
+    ),
+    # The real Susie meeting: Susie NOT in the party (like the playtest save); the guest picked
+    # her. Kris checks the dust pile; the scene must run in both games and Susie must only
+    # appear when the story adds her.
+    "story_susie": dict(
+        seconds=170,
+        A=_sa + "dump:S0;faceobj:obj_dustpile_susie;wait:20;press:z;wait:45;dump:S1;mash:z:1050;until:noevent;wait:30;dump:S2;"
+                "pos:450:600;wait:10;mash:z:600;until:plot:14;wait:60;dump:S4;wait:600",
+        B=_sb + "watch:obj_dustpile_susie;dump:S0;walk:r:20;wait:10;dump:SW;until:event;mash:z:40;wait:20;dump:S1;"
+                "until:present;wait:20;dump:S2;until:plot:14;wait:90;dump:S3;wait:600",
+    ),
+    # The guest's connection drops in the middle of the Susie scene and comes back.
+    "story_disconnect": dict(
+        seconds=200,
+        A=_sa + "faceobj:obj_dustpile_susie;wait:20;press:z;wait:45;mash:z:2400;until:noevent;wait:30;dump:D2;wait:900;dump:D4;wait:600",
+        B=_sb + "watch:obj_dustpile_susie;until:event;wait:200;dump:D0;blackout:1;wait:330;blackout:0;wait:30;dump:D1;until:noevent;wait:60;dump:D3;wait:600",
+    ),
+    # The Lancer scene starts from the position (obj_mainchara.x >= 1060) in Kris's game.
+    "story_lancer": dict(seconds=120, A=_LANCER_A, B=_LANCER_B),
+    # Same with 120-200 ms latency and reordering on every packet in both directions.
+    "story_lancer_lag": dict(seconds=140, lag="120,80", A=_LANCER_A, B=_LANCER_B),
+    # The Legend: the host skips with Z; the guest's own presses do not skip it.
+    "legend": dict(
+        seconds=70,
+        A=_ra + "wait:60;warp:room_legend;until:obj:obj_legend;wait:150;dump:G0;press:z;wait:6;press:z;until:noobj:obj_legend;wait:20;dump:G1;wait:600",
+        B=_rb + "wait:40;warp:room_legend;until:obj:obj_legend;wait:20;mash:z:60;wait:10;dump:G0;until:noobj:obj_legend;wait:20;dump:G1;wait:600",
+    ),
+    # Playtest crash: a non-door room change announced with an entrance whose marker the target
+    # room does not have (obj_markerA in room_dark_wobbles).
+    "follow_marker": dict(
+        seconds=50,
+        A=_ra + "dump:F0;until:room:room_dark_wobbles;wait:60;dump:F1;wait:600",
+        B=_rb + "fakeroom:room_dark_wobbles:1:400:300;wait:600",
+    ),
+    # Presence before / after the story adds a character, and when it leaves again.
+    "presence": dict(
+        seconds=80,
+        A=_ra + "dump:P0;wait:60;party:1:2:0;wait:90;dump:P1;wait:60;party:1:0:0;wait:90;dump:P2;wait:600",
+        B=_rb + "dump:P0;until:present;wait:60;dump:P1;until:spectating;wait:60;dump:P2;wait:600",
+    ),
+    # Two identical text boxes in a row.
+    "repeat_text": dict(
+        seconds=80,
+        A=_da + "talk:* Same line./;until:dlg;wait:60;dump:T1;press:z;until:nodlg;wait:3;talk:* Same line./;until:dlg;wait:60;dump:T2;press:z;until:nodlg;wait:40;dump:T3;wait:600",
+        B=_db + "until:hasmirror;wait:5;dump:T1;until:nodlg;until:hasmirror;wait:5;dump:T2;until:nodlg;wait:40;dump:T3;wait:600",
+    ),
+}
+
+
+def check_story_susie(ck, A, B, C, ta, tb, tc):
+    ck("save state: Susie not in the party in both games (1,0,0)", _f(A.get("S0"), "party") == "1,0,0" and _f(B.get("S0"), "party") == "1,0,0")
+    ck("guest picked Susie but is not shown: watching, invisible, hidden on the host",
+       _f(B.get("S0"), "spec") == "1" and _f(B.get("S0"), "vis") == "0" and "rvis[P2]=0" in (A.get("S0") or ""))
+    ck("lobby ownership kept (guest still owns Susie)", "P2:2" in (B.get("S0") or ""))
+    rk = re.search(r"remote\[P1\]=(\S+)", B.get("SW") or "")
+    ck("a watching player cannot walk off on their own (stays with Kris)", rk is not None and _f(B.get("SW"), "me") == rk.group(1))
+    ck("Kris checked the dust pile: the guest's game ran the same scene (not a mirror)",
+       "by checking obj_dustpile_susie" in tb and _f(B.get("S1"), "mirror") == "0" and _f(B.get("S1"), "writers") == "1")
+    ck("same text and speaker on both screens",
+       _f(A.get("S1"), "wtext") == _f(B.get("S1"), "wtext") and _f(B.get("S1"), "wtext") is not None and _f(A.get("S1"), "fc") == _f(B.get("S1"), "fc"))
+    pre = tb.split("DUMP S1")[0] if "DUMP S1" in tb else ""
+    ck("the guest's Z did not move the text", "DUMP S1" in tb and "page 0 -> 1" not in pre)
+    ck("the story added Susie in both games and the guest now plays her",
+       _f(B.get("S2"), "party") == "1,2,0" and _f(B.get("S2"), "spec") == "0" and _f(B.get("S2"), "vis") == "1")
+    ck("same story state afterwards (plot 14) in both games", _f(A.get("S4"), "plot") == "14" and _f(B.get("S3"), "plot") == "14")
+    ck("scene ended in the same state in both games", _w(A.get("S4"), "obj_dustpile_susie") == _w(B.get("S3"), "obj_dustpile_susie"))
+    ck("host: event closed only after both finished", "done (everyone finished)" in ta and "timeout" not in ta)
+    ck("Susie added once in both games mid-scene (no duplicate execution: party 1,2,0, not 1,2,2)", _f(A.get("S2"), "party") == "1,2,0" and _f(B.get("S2"), "party") == "1,2,0")
+    ck("same party at the end in both games (the story has Susie leave again)", _f(A.get("S4"), "party") == _f(B.get("S3"), "party") == "1,0,0")
+    ck("the free-walk part of the scene: the second part ran in both games too", ta.count("host: story event ") >= 2 and tb.count("starting our copy") + tb.count("story event starts here") >= 2)
+
+
+def check_story_lancer(ck, A, B, C, ta, tb, tc):
+    ck("scene triggered by Kris's position started in the guest's game too", "starting our copy at 1080" in tb)
+    ck("the guest shows its own copy of the scene's text (no mirror), same text and speaker",
+       _f(B.get("L1"), "mirror") == "0" and _f(B.get("L1"), "wtext") is not None
+       and _f(A.get("L1"), "wtext") == _f(B.get("L1"), "wtext") and _f(B.get("L1"), "fc") == _f(A.get("L1"), "fc"))
+    ck("the scene object ends in the same state in both games",
+       _w(A.get("L3"), "obj_lancerchaseevent") is not None and _w(A.get("L3"), "obj_lancerchaseevent") == _w(B.get("L3"), "obj_lancerchaseevent"))
+    ck("one event on the host (no duplicate, no bullet hit taken for a scene)", len(re.findall(r"host: story event \d+ by", ta)) == 1)
+    ck("event closed after both finished", "done (everyone finished)" in ta)
+
+
+def check_legend(ck, A, B, C, ta, tb, tc):
+    ck("guest mashing Z did not skip the Legend", _f(B.get("G0"), "room") == "room_legend")
+    ck("host's Z skipped it", _f(A.get("G1"), "room") not in (None, "room_legend"))
+    ck("guest's game followed the host's skip to the same room", _f(B.get("G1"), "room") == _f(A.get("G1"), "room"))
+
+
+def check_follow_marker(ck, A, B, C, ta, tb, tc):
+    ck("following into a room without the announced entrance's marker: no crash, arrived", _f(A.get("F1"), "room") == "room_dark_wobbles")
+    ck("placed at the mover's position", "placed at 400,300" in ta)
+
+
+def check_presence(ck, A, B, C, ta, tb, tc):
+    ck("not in the party: watching (hidden on the host)", _f(B.get("P0"), "spec") == "1" and "rvis[P2]=0" in (A.get("P0") or ""))
+    ck("added to the party: playing, visible on the host, follower hidden",
+       _f(B.get("P1"), "spec") == "0" and "rvis[P2]=1" in (A.get("P1") or "") and _f(A.get("P1"), "vfollow") == "0")
+    ck("left the party: watching again", _f(B.get("P2"), "spec") == "1")
+    ck("DeltaCoop changed no story state (party only as set)", _f(A.get("P2"), "party") == "1,0,0" and _f(B.get("P2"), "party") == "1,0,0")
+
+
+def check_repeat_text(ck, A, B, C, ta, tb, tc):
+    ck("guest showed BOTH identical boxes (two mirrors, neither swallowed)", tb.count("mirroring P1's dialogue") == 2)
+    ck("host turned each box once", len(re.findall(r"text \w+ page 0 -> 1", ta)) == 2)
+    ck("host waited for the guest to show the page before turning it", "waiting for the others to show page 0" in ta)
+    ck("both closed everywhere", _f(A.get("T3"), "writers") == "0" and _f(B.get("T3"), "writers") == "0")
+
+
+def check_story_disconnect(ck, A, B, C, ta, tb, tc):
+    ck("host did not wait forever for the guest (event closed)", re.search(r"host: story event 1 done", ta) is not None)
+    ck("guest's copy caught up after reconnecting", "catching up with the Kris player" in tb or "continuing it here" in tb)
+    ck("guest's scene finished too (not stuck): same scene state as the host", _w(B.get("D3"), "obj_dustpile_susie") == _w(A.get("D2"), "obj_dustpile_susie") and B.get("D3") is not None)
+    ck("same party in both games afterwards", _f(A.get("D4"), "party") == _f(B.get("D3"), "party"))
+
+
+CHECKS = {"story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
+          "story_susie": check_story_susie, "story_lancer": check_story_lancer, "story_lancer_lag": check_story_lancer,
+          "legend": check_legend, "follow_marker": check_follow_marker, "presence": check_presence, "repeat_text": check_repeat_text}

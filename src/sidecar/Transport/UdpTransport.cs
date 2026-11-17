@@ -24,6 +24,33 @@ public sealed class UdpTransport : ITransport
         // TEST ONLY: DELTACOOP_BLACKOUT="file" - while that file exists, every packet in and
         // out is dropped (a simulated network outage for the reconnect tests).
         _blackoutFile = Environment.GetEnvironmentVariable("DELTACOOP_BLACKOUT");
+        // TEST ONLY: DELTACOOP_LAG="base,jitter" (ms) delays every outgoing packet by
+        // base + random(0..jitter); jitter reorders packets (the reliable channel must cope).
+        var lag = Environment.GetEnvironmentVariable("DELTACOOP_LAG");
+        if (!string.IsNullOrWhiteSpace(lag))
+        {
+            var p = lag.Split(',');
+            int.TryParse(p[0], out _lagBase);
+            if (p.Length > 1) int.TryParse(p[1], out _lagJitter);
+        }
+    }
+
+    private readonly int _lagBase, _lagJitter;
+    private readonly List<(long due, ulong peer, byte[] data)> _delayed = new();
+    private readonly Random _rng = new(12345);
+
+    /// <summary>Flush delayed packets whose time has come (called from Send/TryReceive).</summary>
+    private void PumpDelayed()
+    {
+        if (_delayed.Count == 0) return;
+        long now = Environment.TickCount64;
+        for (int i = 0; i < _delayed.Count; i++)
+        {
+            if (_delayed[i].due > now) continue;
+            var d = _delayed[i];
+            _delayed.RemoveAt(i--);
+            try { _udp.Send(d.data, d.data.Length, EndPoint(d.peer)); } catch (SocketException) { }
+        }
     }
 
     private readonly string? _blackoutFile;
@@ -72,6 +99,12 @@ public sealed class UdpTransport : ITransport
     public void Send(ulong peer, byte[] data)
     {
         if (Blackout()) return;
+        if (_lagBase > 0 || _lagJitter > 0)
+        {
+            _delayed.Add((Environment.TickCount64 + _lagBase + (_lagJitter > 0 ? _rng.Next(_lagJitter + 1) : 0), peer, data));
+            PumpDelayed();
+            return;
+        }
         try { _udp.Send(data, data.Length, EndPoint(peer)); }
         catch (SocketException) { /* best-effort */ }
     }
@@ -79,6 +112,7 @@ public sealed class UdpTransport : ITransport
     public bool TryReceive(out ulong peer, out byte[] data)
     {
         peer = 0; data = Array.Empty<byte>();
+        PumpDelayed();
         try
         {
             if (_udp.Available <= 0) return false;

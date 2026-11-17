@@ -20,7 +20,7 @@ public sealed class GameBridge : IDisposable
 {
     // game -> sidecar
     public const byte GHello = 0x01, GState = 0x02, GCreate = 0x03, GJoin = 0x04, GReady = 0x05, GInvite = 0x06,
-                      GPickChar = 0x08, GConfig = 0x09, GStart = 0x0A, GLeave = 0x0B, GMsg = 0x0C, GUnstart = 0x0D, GPrefs = 0x0E;
+                      GPickChar = 0x08, GConfig = 0x09, GStart = 0x0A, GLeave = 0x0B, GMsg = 0x0C, GUnstart = 0x0D, GPrefs = 0x0E, GLog = 0x0F;
     // sidecar -> game
     public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85, SMsg = 0x86, SPeer = 0x87, SPrefs = 0x88;
     public const byte LocalProtoVersion = 2;
@@ -81,7 +81,7 @@ public sealed class GameBridge : IDisposable
                             break;
                         case GCreate: case GStart: case GLeave: case GUnstart:
                             Commands.Enqueue(new Command(op, 0, 0, 0, 0, 0, "", Array.Empty<byte>())); break;
-                        case GJoin: case GInvite: case GPrefs:
+                        case GJoin: case GInvite: case GPrefs: case GLog:
                             Commands.Enqueue(new Command(op, 0, 0, 0, 0, 0, r.CStr(), Array.Empty<byte>())); break;
                         case GReady: case GPickChar:
                             Commands.Enqueue(new Command(op, r.U8(), 0, 0, 0, 0, "", Array.Empty<byte>())); break;
