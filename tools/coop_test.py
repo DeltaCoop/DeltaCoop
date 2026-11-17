@@ -233,7 +233,7 @@ def main():
         wa = re.findall(r"CLAIM result won=(\d) winner=P(\d)", ta); wb = re.findall(r"CLAIM result won=(\d) winner=P(\d)", tb)
         ck("claim: exactly one winner, both agree", len(wa) == 1 and len(wb) == 1 and wa[0][1] == wb[0][1] and wa[0][0] != wb[0][0])
         ck("custom mod event delivered", "EVENT test from P1: hello-from-host" in tb)
-        ck("equipment: each player may equip exactly their own character (Kris / Susie)", field(A.get("H3"), "eqslots") == "1" and field(B.get("G2"), "eqslots") == "1")
+        ck("equipment: guest equips only Susie; host equips Kris + unplayed Ralsei", field(A.get("H3"), "eqslots") == "2" and field(B.get("G2"), "eqslots") == "1")
         ck("guest save attempt wrote nothing to disk", not any(f.startswith("filech") for f in os.listdir(os.path.join(LOCAL, "DELTARUNE_coopB"))))
     if scen == "smoke":
         ck("guest owns Noelle and got the host world (plot 10)", "P2:4r" in (B.get("G1") or "") and field(B.get("G1"), "plot") == "10")

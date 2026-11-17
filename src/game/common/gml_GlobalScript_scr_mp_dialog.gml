@@ -123,6 +123,14 @@ function mp_dlg_input()
 {
     if (!mp_active() || mp_dlg_battle_menu()) exit;
     if (!mp_dlg_any_text()) exit;
+    // In battle, text only needs a press while a box is WAITING; the rest of the time the
+    // buttons belong to the battle (attack bars, Rude Buster...).
+    if (mp_in_battle() && !instance_exists(obj_choicer_neo) && !instance_exists(obj_choicer_old))
+    {
+        var waiting = false;
+        with (obj_writer) if (halt != 0) waiting = true;
+        if (!waiting) exit;
+    }
     var choicing = instance_exists(obj_choicer_neo) || instance_exists(obj_choicer_old);
     var vkey = choicing ? mp_dlg_vote_key() : "";
     if (vkey != "")

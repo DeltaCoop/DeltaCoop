@@ -64,9 +64,9 @@ NEW_SCENARIOS = {
     "buster": dict(
         seconds=90,
         A=Q_A + "arr:charauto:2:0;wait:30;battle:4;until:charturn:0;wait:30;set:tension:250;"
-                "press:l;wait:8;press:z;until:myfight:2;mash:z:90;until:turn:2;wait:30;dump:R1;wait:900",
+                "press:l;wait:8;press:z;wait:40;mash:z:150;wait:230;dump:R1;wait:900",
         B=Q_B + "arr:charauto:2:0;until:battle;until:charturn:0;set:tension:250;until:charturn:1;wait:30;press:r;wait:8;press:z;wait:8;press:z;wait:8;press:z;"
-                "wait:30;mash:z:90;until:turn:2;wait:30;dump:R1;wait:900",
+                "wait:30;mash:z:90;wait:240;dump:R1;wait:900",
     ),
     # Shared inventory: two pick-ups into the same slot at the same moment, two players
     # equipping the same weapon at the same moment, and who may equip whom.
@@ -153,8 +153,10 @@ def check_battle(ck, A, B, C, ta, tb, tc):
 
 
 def check_buster(ck, A, B, C, ta, tb, tc):
-    ck("Rude Buster: same enemy HP in both games afterwards", _f(A.get("R1"), "mhp") is not None and _f(A.get("R1"), "mhp") == _f(B.get("R1"), "mhp"))
-    ck("Rude Buster: Susie's timing was used in Kris's game", "buster timing from P2" in ta)
+    ha = re.search(r"battle over \(enemy hp ([^,]+)", ta); hb = re.search(r"battle over \(enemy hp ([^,]+)", tb)
+    ck("Rude Buster: same final enemy HP in both games", ha is not None and hb is not None and ha.group(1) == hb.group(1))
+    m = re.search(r"buster timing from P2: chosen (\d+)", ta)
+    ck("Rude Buster: Susie's own Z timed it (non-zero) and Kris's game used it", m is not None and int(m.group(1)) > 0)
 
 
 def check_items(ck, A, B, C, ta, tb, tc):

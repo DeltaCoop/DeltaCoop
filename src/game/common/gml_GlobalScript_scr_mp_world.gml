@@ -777,7 +777,9 @@ function mp_equip_slots()
     var out = [];
     if (!variable_global_exists("char")) return out;
     var me = mp_my_char();
-    var kris = (mp_owner_of(1) == global.mp_local_id) || (mp_owner_of(1) == 0 && mp_is_host());
+    // characters nobody plays: the Kris player (or the host, if nobody is Kris) - when the
+    // host's "Kris equips unplayed characters" option is on
+    var kris = global.mp_lobby.kris_equip && ((mp_owner_of(1) == global.mp_local_id) || (mp_owner_of(1) == 0 && mp_is_host()));
     for (var s = 0; s < 3; s++)
     {
         var ch = global.char[s];

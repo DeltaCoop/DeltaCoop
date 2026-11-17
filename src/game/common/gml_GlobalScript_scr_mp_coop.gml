@@ -33,6 +33,7 @@ function mp_coop_init()
     global.mp_interact_frame = -1000;
     global.mp_interact_inst = noone;
     global.mp_prefs_dirty = 0;
+    global.mp_raw_z = false;
 }
 
 // ---------------------------------------------------------------- personal settings
@@ -378,6 +379,9 @@ function mp_draw_coop_gui(s)
 function mp_input_gate()
 {
     mp_note_activity();
+    // this player's own Z, before any gate: character mechanics that belong to this
+    // player (Rude Buster timing) read it even while text is on screen
+    global.mp_raw_z = global.input_pressed[4] || global.input_pressed[7];
     if (global.mp_menu_open)
     {
         // the F2 panel has the keyboard; the game sees nothing

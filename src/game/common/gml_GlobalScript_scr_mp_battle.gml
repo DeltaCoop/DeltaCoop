@@ -56,7 +56,7 @@ function mp_bt_fresh()
         inq: [], seq: 0, gapc: 0, injw: 0, lastgap: 0, injected: 0,
         seen: ds_map_create(), parts: ds_map_create(),
         bolts: ds_map_create(), bust: ds_map_create(), sync: undefined,
-        t0: 0, tadd: 0, topen: false, host_turn: 0, deadframes: 0, gameover: false, soul_timer: 0, autot: 0,
+        t0: 0, tadd: 0, topen: false, host_turn: 0, last_mhp: "", deadframes: 0, gameover: false, soul_timer: 0, autot: 0,
         joined: false
     };
 }
@@ -223,7 +223,7 @@ function mp_bt_step()
     }
     else if (!inb && b.active)
     {
-        mp_log("battle over");
+        mp_log("battle over (enemy hp " + string(b.last_mhp) + ", tp " + string(global.tension) + ")");
         if (mp_is_host()) { global.mp_bt_hcur = 0; global.mp_bt_log = []; }
         mp_bt_reset();
         global.mp_bt_go = undefined;
@@ -261,6 +261,7 @@ function mp_bt_step()
     }
     mp_bt_apply_bolts();
     mp_bt_souls_send();
+    if (instance_exists(obj_battlecontroller)) b.last_mhp = string(global.monsterhp[0]) + "," + string(global.monsterhp[1]) + "," + string(global.monsterhp[2]);
     // everyone is down in our copy (a hit in another game may have done it): game over here too
     if (instance_exists(obj_battlecontroller) && !b.gameover)
     {
@@ -563,7 +564,7 @@ function mp_bt_buster_press()
     if (!mp_bt_coop()) return button1_p();
     var s = mp_bt_buster_slot();
     if (s < 0 || mp_bt_ctl(s) != global.mp_local_id) return false;
-    return button1_p();
+    return global.mp_raw_z;
 }
 
 /// obj_rudebuster_bolt Step (hook): may the bolt explode now? The owner sends its timing
