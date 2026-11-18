@@ -64,6 +64,9 @@ mp_sync_spawn(object_name, key, x, y, vars_struct = {}, owner = 0)  // create it
 mp_sync_destroy(key)                                                // remove it everywhere (owner or host)
 mp_sync_set_owner(key, pid)                                         // host: hand it to a player (0 = host)
 mp_sync_owner(key)     mp_sync_is_mine(key)     mp_sync_get(key) -> instance or noone
+// added after the first review (see "Review" below):
+mp_sync_bind(object_name, key_with_{room}, vars, owner = 0)   // room-placed objects, every room start
+mp_sync_writer(key)  mp_sync_request_owner(key)  mp_sync_owner_rule(fn)  mp_sync_on_change(key or "*", fn)  mp_sync_keys()
 ```
 - The owner's game sends the listed variables when they change (at most 15 times a second, unreliable)
   plus a reliable full refresh every 2 seconds and on every ownership change. Non-owners apply them;
@@ -100,6 +103,17 @@ warning naming any mod that is missing or has a different version on a player's 
 42 SYNC-VARS (owner → all), 43 SYNC-CTRL (host → all: op 1 spawn, 2 destroy, 3 owner),
 45 MODS (all → host), 46 SCENE-REQ (player → host), 47 SCENE-STATE (host → all), 48 SCENE-END (player → host),
 49 SYNC-REQ (player → host: op 1 spawn, 2 destroy). 44 is reserved. Values travel as JSON.
+
+## Review (after the first implementation)
+Looked at as an outside mod author would, the first version had gaps, now closed: calls failed
+silently (now true/false plus an `SDK:` log line); a duplicate spawn overwrote an object; room-placed
+objects were lost on re-entering a room (`mp_sync_bind`); an object froze while its owner was offline
+(the host stands in, `mp_sync_writer`); players could not ask for ownership (`mp_sync_request_owner`
+with a host rule); no change notification (`mp_sync_on_change`); scenes had to be ended by hand
+(`mp_say(..., { end_scene: true })`, `on_close`).
+
+Still open: a per-object send rate; a reliable "event on an object" helper; a debug overlay listing
+synced objects; mod-provided battle logic.
 
 ## Not in this version
 - Physics-rate (60 Hz) object streaming: synced objects are for gameplay state, not twitch movement.

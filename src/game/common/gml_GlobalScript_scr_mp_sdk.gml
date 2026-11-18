@@ -17,6 +17,17 @@ function mp_sdk_init()
     global.mp_scene_last = undefined;            // host: the last finished scene { id, name, json }
     global.mp_scene_done_id = -1;                // the last scene this game saw finish
     global.mp_mods_sent = false;
+    global.mp_sync_binds = [];                   // { obj, key, vars, owner }: re-bound on every room start
+    global.mp_sync_change_cb = ds_map_create();  // key (or "*") -> fn(key, changed)
+    global.mp_sync_owner_filter = undefined;     // host: fn(pid, key) -> may this player take it?
+    global.mp_say_open = [];                     // boxes opened by mp_say, watched until they close
+}
+
+/// A mod mistake: logged; the calling function returns false (or undefined).
+function mp_sdk_warn(msg)
+{
+    mp_log("SDK: " + msg);
+    return false;
 }
 
 // ================================================================ players
@@ -50,8 +61,13 @@ function mp_sync_entry(key)
 }
 
 /// Adopt an instance that exists in every game (room-placed or created by the mod in every game).
+/// Returns the entry, or undefined on a mistake (see the log). For room-placed objects prefer
+/// mp_sync_bind, which adopts the instance again every time the room is entered.
 function mp_sync_register(inst, key, vars, owner = 0)
 {
+    if (!is_string(key) || key == "") { mp_sdk_warn("mp_sync_register: the key must be a non-empty string"); return undefined; }
+    if (!instance_exists(inst)) { mp_sdk_warn("mp_sync_register(" + key + "): the instance does not exist"); return undefined; }
+    if (!is_array(vars)) { mp_sdk_warn("mp_sync_register(" + key + "): vars must be an array of variable names"); return undefined; }
     var e = mp_sync_entry(key);
     if (is_undefined(e))
     {
@@ -59,23 +75,106 @@ function mp_sync_register(inst, key, vars, owner = 0)
               rm: room, spawned: false, last: {}, t_send: 0, t_full: 0, values: {} };
         ds_map_replace(global.mp_sync, key, e);
     }
-    else { e.inst = inst; e.vars = vars; }
+    else { e.inst = inst; e.vars = vars; e.rm = room; }
     // values received before this game registered it
     mp_sync_apply_values(e, e.values);
     return e;
 }
 
+/// The player who writes the object now: its owner, or the host while the owner is offline (the
+/// owner gets it back on return). Every game computes the same from the lobby.
 function mp_sync_owner_pid(e)
 {
+    if (e.owner == 0 || e.owner == 1) return 1;
+    var m = mp_member(e.owner);
+    if (is_undefined(m) || !m.online) return 1;
+    return e.owner;
+}
+
+/// Adopt the first instance of `object_name` as `key` in every room that has one, now and on every
+/// room start. "{room}" in the key is replaced by the room name (one synced object per room).
+function mp_sync_bind(object_name, key, vars, owner = 0)
+{
+    if (asset_get_index(object_name) < 0) return mp_sdk_warn("mp_sync_bind: no object " + string(object_name) + " in this game");
+    array_push(global.mp_sync_binds, { obj: object_name, key: key, vars: vars, owner: owner });
+    mp_sync_bind_room();
+    return true;
+}
+
+function mp_sync_bind_room()
+{
+    for (var i = 0; i < array_length(global.mp_sync_binds); i++)
+    {
+        var bd = global.mp_sync_binds[i];
+        var o = asset_get_index(bd.obj);
+        if (o < 0 || !instance_exists(o)) continue;
+        mp_sync_register(instance_find(o, 0), string_replace_all(bd.key, "{room}", room_get_name(room)), bd.vars, bd.owner);
+    }
+}
+
+/// fn(key, changed_struct) when values from the owner arrive in this game (key "*" = any object).
+function mp_sync_on_change(key, fn) { ds_map_replace(global.mp_sync_change_cb, key, fn); }
+
+function mp_sync_fire_change(key, vals)
+{
+    var f = ds_map_find_value(global.mp_sync_change_cb, key);
+    if (is_undefined(f)) f = ds_map_find_value(global.mp_sync_change_cb, "*");
+    if (is_undefined(f)) exit;
+    try { f(key, vals); } catch (err) { mp_error("mod sync change '" + key + "'", err); }
+}
+
+/// Every synced key this game knows.
+function mp_sync_keys()
+{
+    var out = [];
+    var k = ds_map_find_first(global.mp_sync);
+    while (!is_undefined(k)) { array_push(out, k); k = ds_map_find_next(global.mp_sync, k); }
+    return out;
+}
+
+/// Ask the host for ownership (granted unless the host's mp_sync_owner_rule says no).
+function mp_sync_request_owner(key)
+{
+    if (is_undefined(mp_sync_entry(key))) return mp_sdk_warn("mp_sync_request_owner: unknown key " + string(key));
+    if (!mp_active() || mp_is_host()) { mp_sync_owner_decide(global.mp_local_id, key); return true; }
+    var b = mp_msg_begin(49);
+    buffer_write(b, buffer_u8, 3);
+    buffer_write(b, buffer_string, key);
+    buffer_write(b, buffer_string, "{}");
+    mp_msg_send(1, 255);
+    return true;
+}
+
+/// Host-side rule for ownership requests: fn(pid, key) -> true to grant.
+function mp_sync_owner_rule(fn) { global.mp_sync_owner_filter = fn; }
+
+function mp_sync_owner_decide(pid, key)
+{
+    var ok = true;
+    if (!is_undefined(global.mp_sync_owner_filter))
+    {
+        try { ok = global.mp_sync_owner_filter(pid, key); } catch (err) { mp_error("mod owner rule", err); ok = false; }
+    }
+    if (!ok) { mp_log("sync: P" + string(pid) + " may not take " + key); exit; }
+    mp_sync_host_ctrl(3, key, { owner: (pid == 1) ? 0 : pid });
+}
+
+/// The player the object belongs to (1 = the host), also while that player is offline.
+function mp_sync_owner(key)
+{
+    var e = mp_sync_entry(key);
+    if (is_undefined(e)) return 0;
     return (e.owner == 0) ? 1 : e.owner;
 }
 
-function mp_sync_owner(key)
+/// The player who writes it right now: the owner, or the host while the owner is offline.
+function mp_sync_writer(key)
 {
     var e = mp_sync_entry(key);
     return is_undefined(e) ? 0 : mp_sync_owner_pid(e);
 }
 
+/// True when this game writes the object now (its owner, or the host standing in).
 function mp_sync_is_mine(key)
 {
     if (!mp_active()) return true;
@@ -90,32 +189,43 @@ function mp_sync_get(key)
     return e.inst;
 }
 
-/// Create an object in every game (the host decides). vars: struct of initial variables.
+/// Create an object in every game (the host decides). vars: struct of initial variables
+/// (numbers, strings, booleans, arrays, structs - sent as JSON). Returns false on a mistake.
 function mp_sync_spawn(object_name, key, px, py, vars = {}, owner = 0)
 {
-    if (!mp_active() || mp_is_host()) { mp_sync_host_spawn(object_name, key, px, py, vars, owner, room); exit; }
+    if (!is_string(key) || key == "") return mp_sdk_warn("mp_sync_spawn: the key must be a non-empty string");
+    if (asset_get_index(object_name) < 0) return mp_sdk_warn("mp_sync_spawn(" + key + "): no object " + string(object_name) + " in this game");
+    if (!is_struct(vars)) return mp_sdk_warn("mp_sync_spawn(" + key + "): vars must be a struct");
+    if (!is_undefined(mp_sync_entry(key))) return mp_sdk_warn("mp_sync_spawn: key " + key + " already exists (destroy it first)");
+    if (!mp_active() || mp_is_host()) { mp_sync_host_spawn(object_name, key, px, py, vars, owner, room); return true; }
     var b = mp_msg_begin(49);
     buffer_write(b, buffer_u8, 1);
     buffer_write(b, buffer_string, key);
     buffer_write(b, buffer_string, json_stringify({ obj: object_name, x: px, y: py, vars: vars, owner: owner, rm: room }));
     mp_msg_send(1, 255);
+    return true;
 }
 
 function mp_sync_destroy(key)
 {
-    if (!mp_active() || mp_is_host()) { mp_sync_host_ctrl(2, key, {}); exit; }
+    if (is_undefined(mp_sync_entry(key))) return mp_sdk_warn("mp_sync_destroy: unknown key " + string(key));
+    if (!mp_active() || mp_is_host()) { mp_sync_host_ctrl(2, key, {}); return true; }
     var b = mp_msg_begin(49);
     buffer_write(b, buffer_u8, 2);
     buffer_write(b, buffer_string, key);
     buffer_write(b, buffer_string, "{}");
     mp_msg_send(1, 255);
+    return true;
 }
 
-/// Host: hand a synced object to a player (0 = the host).
+/// Host: hand a synced object to a player (0 = the host). Players use mp_sync_request_owner.
 function mp_sync_set_owner(key, pid)
 {
-    if (mp_active() && !mp_is_host()) { mp_log("mp_sync_set_owner: only the host decides ownership"); exit; }
-    mp_sync_host_ctrl(3, key, { owner: pid });
+    if (mp_active() && !mp_is_host()) return mp_sdk_warn("mp_sync_set_owner: only the host decides ownership (use mp_sync_request_owner)");
+    if (is_undefined(mp_sync_entry(key))) return mp_sdk_warn("mp_sync_set_owner: unknown key " + string(key));
+    if (pid != 0 && is_undefined(mp_member(pid))) return mp_sdk_warn("mp_sync_set_owner(" + key + "): no player P" + string(pid));
+    mp_sync_host_ctrl(3, key, { owner: (pid == 1) ? 0 : pid });
+    return true;
 }
 
 function mp_sync_host_spawn(object_name, key, px, py, vars, owner, rm)
@@ -159,6 +269,7 @@ function mp_sync_ctrl_apply(op, key, d)
         e.vars = vv;
         mp_sync_materialize(e);
         mp_sync_apply_values(e, e.values);      // also when it already existed here (rejoin refresh)
+        if (mp_sync_owner_pid(e) != global.mp_local_id) mp_sync_fire_change(key, e.values);
         exit;
     }
     if (op == 4)
@@ -282,6 +393,7 @@ function mp_sync_on_vars(from, buf)
     var names = variable_struct_get_names(vals);
     for (var i = 0; i < array_length(names); i++) variable_struct_set(e.values, names[i], variable_struct_get(vals, names[i]));
     mp_sync_apply_values(e, vals);
+    mp_sync_fire_change(key, vals);
 }
 
 function mp_sync_on_ctrl(from, buf)
@@ -308,6 +420,7 @@ function mp_sync_on_req(from, buf)
         if (!is_undefined(mp_sync_entry(key))) { mp_log("sync: P" + string(from) + " asked to spawn " + key + " again - ignored"); exit; }
         mp_sync_host_spawn(d.obj, key, d.x, d.y, d.vars, d.owner, d.rm);
     }
+    if (op == 3) { if (!is_undefined(mp_sync_entry(key))) mp_sync_owner_decide(from, key); exit; }
     if (op == 2)
     {
         var e = mp_sync_entry(key);
@@ -551,7 +664,25 @@ function mp_say(pages, opts = {})
     if (variable_global_exists("interact") && global.interact == 0) global.interact = 1;
     var dl = instance_create_depth(0, 0, object_get_depth(obj_dialoguer), obj_dialoguer);
     dl.free = 1;
+    var fn = variable_struct_exists(opts, "on_close") ? opts.on_close : undefined;
+    var es = variable_struct_exists(opts, "end_scene") && opts.end_scene;
+    if (!is_undefined(fn) || es) array_push(global.mp_say_open, { dl: dl, fn: fn, end_scene: es, scene: global.mp_scene.name, t: 0 });
     return dl;
+}
+
+/// Every frame: boxes opened by mp_say that have closed -> on_close, and end_scene ends the scene.
+function mp_say_step()
+{
+    var keep = [];
+    for (var i = 0; i < array_length(global.mp_say_open); i++)
+    {
+        var w = global.mp_say_open[i];
+        w.t += 1;
+        if (w.t < 3 || instance_exists(w.dl) || instance_exists(obj_writer)) { array_push(keep, w); continue; }
+        if (!is_undefined(w.fn)) { try { w.fn(); } catch (err) { mp_error("mod mp_say on_close", err); } }
+        if (w.end_scene) mp_scene_end(w.scene);
+    }
+    global.mp_say_open = keep;
 }
 
 // ================================================================ mod compatibility

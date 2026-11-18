@@ -184,23 +184,48 @@ mp_players()                              // [{ pid, name, char, online, present
 mp_local_pid(), mp_host_pid()
 mp_event_send(name, data, target = 0, reliable = true)
 
-// synced objects (one owner writes, everybody mirrors; host decides spawns/ownership)
-mp_sync_spawn("obj_my_thing", "my_mod:thing1", x, y, { hp: 3 }, owner = 0);
-mp_sync_register(inst, "my_mod:door7", ["image_index", "open"], owner = 0);
-mp_sync_get(key), mp_sync_is_mine(key), mp_sync_owner(key), mp_sync_set_owner(key, pid), mp_sync_destroy(key)
+// synced objects: one writer, everybody mirrors; the host decides spawns and ownership
+mp_sync_spawn("obj_my_thing", "my_mod:thing1", x, y, { hp: 3 }, owner = 0);   // -> true / false
+mp_sync_bind("obj_lever", "my_mod:lever@{room}", ["image_index", "open"]);    // room-placed objects
+mp_sync_register(inst, "my_mod:door7", ["image_index", "open"], owner = 0);   // one instance, by hand
+mp_sync_get(key)          // the instance in this game, or noone (not in this room)
+mp_sync_owner(key)        // who it belongs to (1 = host), also while that player is offline
+mp_sync_writer(key)       // who writes it right now (the host stands in while the owner is offline)
+mp_sync_is_mine(key)      // this game writes it now
+mp_sync_set_owner(key, pid)      // host only (0 = host)
+mp_sync_request_owner(key)       // any player; the host decides with mp_sync_owner_rule(fn(pid, key) -> bool)
+mp_sync_on_change(key or "*", fn(key, changed))   // values from the writer arrived in this game
+mp_sync_destroy(key), mp_sync_keys()
 
-// mod scenes (host starts, every game plays its copy, done when all finished)
-mp_scene_on("my_scene", function(data) { mp_say(["* Hello."], { face: 1 }); });
+// mod scenes: the host starts one, every game plays its copy, done when all finished
+mp_scene_on("my_scene", function(data) { mp_say(["* Hello."], { face: 1, end_scene: true }); });
 mp_scene_on_done("my_scene", function(data) { ... });
 mp_scene_start("my_scene", { anything: 1 });   // from any player
-mp_scene_end("my_scene");                      // when your copy has finished (e.g. its text closed)
+mp_scene_end("my_scene");                      // by hand, when the scene does not end with mp_say(end_scene)
 
-mp_say(pages, { face, expression, typer })    // the game's own text box, DeltaCoop dialogue rules apply
+mp_say(pages, { face, expression, typer, on_close: fn(), end_scene: bool })
 ```
-Synced variables may include built-ins (`x`, `y`, `image_index`, ...). A non-owner's writes are
-overwritten by the owner. Spawned objects live in the room they were spawned in and are re-created on
-entering it; late joiners receive them. Mod callbacks run inside try/catch (errors are logged).
-On session start the host compares every player's registered mods and warns about differences.
+
+Rules worth knowing:
+- **Keys** are strings you choose; the same key must mean the same object in every game. A spawn with
+  a key that already exists is refused (destroy it first). `{room}` in a bind key makes one object per room.
+- **Values** travel as JSON: numbers, strings, booleans, arrays, structs. Built-ins (`x`, `y`,
+  `image_index`, `image_blend`, `visible`, ...) can be synced. Never sync instance ids or ds_* handles.
+- **One writer.** A non-owner's local change is overwritten by the next update from the writer (at the
+  latest by the full refresh every 2 s). Ask for ownership instead of writing.
+- **Owner offline:** the host writes the object meanwhile; the owner gets it back, with the host's
+  latest values, when it returns.
+- **Rooms:** spawned objects live in the room they were spawned in and are re-created (with their last
+  values) when a player enters it; bound objects are adopted again on every room start.
+- **Late joiners / returning players** receive every object (values, owners) and drop objects destroyed
+  meanwhile; a running mod scene is played on return (the host waits for them), a finished one is closed.
+- **Mistakes** (unknown object or key, empty key, duplicate spawn, a guest calling a host-only function)
+  return false and are logged as `SDK: ...` in the game log. Callback errors are logged and contained.
+- On session start the host compares every player's registered mods and warns about differences.
+
+The example mod `examples/coop_demo/` uses all of this and is run by the tests `sdk_demo`, `sdk_api`,
+`sdk_rooms`, `sdk_late`, `sdk_scene_offline` (`python tools/run_one.py <name>`).
+Check that a mod compiles for every chapter with `python tools/validate_all.py --mods path/to/my_mod`.
 
 ## UI helpers
 

@@ -86,7 +86,7 @@ SCENARIOS = {
     # box2 destroyed from room 1).
     "sdk_rooms": dict(
         seconds=150, mods=["examples/coop_demo"],
-        A=_da + "wait:30;call:demo_spawn;wait:30;call:demo_move;wait:60;call:demo_dump;flag:700:1;until:flag:701:1;"
+        A=_da + "wait:30;call:demo_spawn;wait:30;call:demo_move;call:demo_light;wait:60;call:demo_dump;flag:700:1;until:flag:701:1;"
                 "touchdoor;until:exitphase:2;wait:45;press:z;wait:200;call:demo_dump;call:demo_spawn2;wait:60;call:demo_dump;flag:702:1;"
                 "until:flag:703:1;touchdoor;until:exitphase:2;wait:45;press:z;wait:200;call:demo_dump;call:demo_destroy2;wait:60;call:demo_dump;flag:704:1;wait:600",
         B=_db + "until:flag:700:1;wait:20;call:demo_dump;flag:701:1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;"
@@ -101,6 +101,15 @@ SCENARIOS = {
                 "until:flag:703:1;wait:60;call:demo_scene;until:dlg;until:flag:704:1;wait:30;advance:900;wait:200;call:demo_dump;wait:600",
         B=_db + "until:flag:700:1;wait:10;blackout:1;wait:300;blackout:0;wait:150;flag:701:1;wait:100;call:demo_dump;"
                 "flag:703:1;wait:30;blackout:1;wait:300;blackout:0;until:dlg;wait:30;flag:704:1;until:nodlg;wait:150;call:demo_dump;wait:600",
+    ),
+    # SDK usability: refused mistakes, a bound per-room object with a change callback, ownership requests
+    # (granted / refused by the host's rule), the host writing an object while its owner is offline.
+    "sdk_api": dict(
+        seconds=120, mods=["examples/coop_demo"],
+        A=_da + "wait:30;call:demo_spawn;wait:30;call:demo_mistakes;wait:30;call:demo_light;wait:60;call:demo_dump;flag:700:1;until:flag:701:1;wait:60;"
+                "call:demo_dump;until:flag:702:1;wait:240;call:demo_far;wait:30;call:demo_dump;until:flag:703:1;wait:60;call:demo_dump;wait:600",
+        B=_db + "until:flag:700:1;wait:20;call:demo_dump;call:demo_take;call:demo_take_marker;wait:60;call:demo_dump;flag:701:1;wait:30;"
+                "flag:702:1;wait:30;blackout:1;wait:300;blackout:0;wait:240;call:demo_dump;call:demo_move;wait:30;flag:703:1;wait:600",
     ),
     # The Lancer scene starts from the position (obj_mainchara.x >= 1060) in Kris's game.
     "story_lancer": dict(seconds=120, A=_LANCER_A, B=_LANCER_B),
@@ -259,6 +268,10 @@ def check_sdk_rooms(ck, A, B, C, ta, tb, tc):
     ck("back in room 1: the same on the guest", f(db[2], "box") == f(da[0], "box") and f(db[2], "colour") == f(da[0], "colour"))
     ck("box2 is not shown in room 1", f(da[3], "box2") == "none" and f(db[2], "box2") == "none")
     ck("box2 destroyed from another room is forgotten everywhere", f(da[4], "known2") == "0" and f(db[3], "known2") == "0")
+    ck("bound marker: re-bound in room 2 as its own (unlit) object in both games",
+       f(da[1], "marker") == "0" and f(db[1], "marker") == "0" and f(db[1], "mkowner") == "1")
+    ck("bound marker: back in room 1 it is lit again in both games (state kept per room)",
+       f(da[0], "marker") == "1" and f(da[3], "marker") == "1" and f(db[2], "marker") == "1")
 
 
 def check_sdk_scene_offline(ck, A, B, C, ta, tb, tc):
@@ -273,6 +286,25 @@ def check_sdk_scene_offline(ck, A, B, C, ta, tb, tc):
     ck("no mod errors", "ERROR in mod" not in ta + tb)
 
 
-CHECKS = {"sdk_demo": check_sdk_demo, "sdk_scene_offline": check_sdk_scene_offline, "sdk_rooms": check_sdk_rooms, "sdk_late": check_sdk_late, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
+def check_sdk_api(ck, A, B, C, ta, tb, tc):
+    da, db = _demos(ta), _demos(tb)
+    ck("demo dumps present", len(da) >= 4 and len(db) >= 3)
+    if len(da) < 4 or len(db) < 3: return
+    f = lambda d, k: (re.search(k + r"=(\S+)", d) or [None, None])[1]
+    ck("all 8 deliberate API mistakes refused (and logged)", "DEMO-MISTAKES refused=8/8" in ta and ta.count("SDK: ") >= 8)
+    ck("bound per-room marker: the host's change reached the guest, change callback ran",
+       f(db[0], "marker") == "1" and "demo: change demo:marker@room_field1" in tb)
+    ck("guest's ownership request for the box granted", f(db[1], "owner") == "2" and f(db[1], "mine") == "1")
+    ck("guest's request for a marker refused by the host's rule", f(db[1], "mkowner") == "1" and "may not take demo:marker" in ta)
+    bx = lambda d: [int(v) for v in f(d, "box").split(",")] if f(d, "box") not in (None, "none") else None
+    a1, a2, a3, b2 = bx(da[1]), bx(da[2]), bx(da[3]), bx(db[2])
+    ck("owner offline: the host moved the box (it still belongs to the guest)",
+       a1 and a2 and a2[0] == a1[0] + 100 and f(da[2], "colour") == "255" and f(da[2], "owner") == "2")
+    ck("owner back: it has the host's position and owns the box again", b2 == a2 and f(db[2], "owner") == "2" and f(db[2], "mine") == "1")
+    ck("its next move reaches the host", a3 and a2 and a3[0] == a2[0] + 30)
+    ck("no mod errors", "ERROR in mod" not in ta + tb)
+
+
+CHECKS = {"sdk_demo": check_sdk_demo, "sdk_api": check_sdk_api, "sdk_scene_offline": check_sdk_scene_offline, "sdk_rooms": check_sdk_rooms, "sdk_late": check_sdk_late, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
           "story_susie": check_story_susie, "story_lancer": check_story_lancer, "story_lancer_lag": check_story_lancer,
           "legend": check_legend, "follow_marker": check_follow_marker, "presence": check_presence, "repeat_text": check_repeat_text}

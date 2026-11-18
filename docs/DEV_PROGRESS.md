@@ -157,6 +157,26 @@ Every failure on the way was investigated; none was a DeltaCoop bug:
 Not yet tested in chapters 2–5: special SOULs (e.g. yellow shooting), Noelle's spells, chapter
 bosses, chapter-specific overworld mechanics.
 
+## Milestone 8 — SDK reviewed from a mod author's side (done)
+
+Gaps found and closed (details: `docs/SDK_DESIGN.md`, "Review"; reference: `docs/MODDING_API.md`):
+- SDK calls report mistakes (return false, `SDK:` log line) instead of failing silently;
+- a duplicate spawn no longer overwrites an existing object;
+- `mp_sync_bind`: room-placed objects adopted again on every room start (`{room}` keys);
+- an object whose owner is offline is written by the host meanwhile; the owner gets it back
+  (`mp_sync_owner` = assigned owner, new `mp_sync_writer` = current writer);
+- `mp_sync_request_owner` with a host-side `mp_sync_owner_rule`;
+- `mp_sync_on_change` callbacks; `mp_sync_keys`;
+- `mp_say` options `on_close` and `end_scene` (the example scene no longer needs its own per-frame code).
+The example mod (`coop_demo` 1.1) uses all of it.
+
+| Test | Category | Result |
+|---|---|---|
+| `sdk_api`: 8/8 deliberate mistakes refused and logged; a bound marker's change reaches the guest and the change callback runs; ownership request granted for the box, refused for a marker by the host rule; the host writes the box while its owner is offline, the owner gets it back with the host's values, its next move reaches the host | Simulated | 11/11 (first run 9/11: a test-order mistake, and the owner/writer split above) |
+| `sdk_rooms` + bound marker re-bound per room, state kept per room | Verified locally | 12/12 |
+| `sdk_demo`, `sdk_late`, `sdk_scene_offline` with the changes | Verified locally / Simulated | 12/12, 9/9, 8/8 |
+| `validate_all.py --mods examples/coop_demo` | Verified locally | launcher + ch1–5 compile |
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 

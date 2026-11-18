@@ -131,6 +131,7 @@ function mp_step_end()
     mp_bt_step();
     mp_status_step();
     mp_sync_step();
+    mp_say_step();
     mp_scene_host_step();
     mp_api_fire("step_end", global.mp_frames);
 }

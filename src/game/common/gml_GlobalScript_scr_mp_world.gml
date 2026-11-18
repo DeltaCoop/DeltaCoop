@@ -599,6 +599,7 @@ function mp_room_start()
     mp_exit_room_start();
     mp_sync_room_start();
     mp_api_fire("room_start", room);
+    mp_sync_bind_room();            // after the mods' room_start (they may create what they bind)
     if (!mp_active()) exit;
     if (global.mp_ex_transit)
     {
