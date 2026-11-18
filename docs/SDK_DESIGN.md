@@ -97,9 +97,9 @@ On session start every game announces its registered mods; the host compares the
 warning naming any mod that is missing or has a different version on a player's game.
 
 ## Wire format (game messages, see docs/PROTOCOL.md)
-42 SYNC-VARS (owner → all), 43 SYNC-SPAWN (host → all), 44 SYNC-DESTROY (host → all),
+42 SYNC-VARS (owner → all), 43 SYNC-CTRL (host → all: op 1 spawn, 2 destroy, 3 owner),
 45 MODS (all → host), 46 SCENE-REQ (player → host), 47 SCENE-STATE (host → all), 48 SCENE-END (player → host),
-49 SYNC-REQ (player → host: spawn / destroy / owner requests). Values travel as JSON.
+49 SYNC-REQ (player → host: op 1 spawn, 2 destroy). 44 is reserved. Values travel as JSON.
 
 ## Not in this version
 - Physics-rate (60 Hz) object streaming: synced objects are for gameplay state, not twitch movement.

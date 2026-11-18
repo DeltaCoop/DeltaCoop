@@ -77,8 +77,20 @@ list (struct aliasing in the spawn code); fixed.
 | `sdk_demo`: spawn, owner move reaches the guest, ownership to the guest, guest's move reaches the host, mod scene in both games + done callback, mod event, destroy everywhere, mod-mismatch warning, no mod errors | Verified locally | 12/12 |
 | `core`, `dialog`, `story_susie` after the SDK integration | Verified locally | 24/24, 10/10, 16/16 |
 
-Not yet tested: a late joiner receiving synced objects; synced objects across room changes; a mod scene
-while a player is offline.
+Not yet tested: synced objects across room changes; a mod scene while a player is offline.
+
+## Milestone 4 — synced objects for returning players (done)
+
+Two bugs found by the new test and fixed:
+- an object destroyed while a player was away stayed in that player's game: the host now sends the list of
+  live keys first on every rejoin, and the returning game removes spawned objects that are gone;
+- on rejoin the host's refresh of an object the returning game already had was not applied (only
+  ownership changed); values are now applied to existing objects too.
+
+| Test | Category | Result |
+|---|---|---|
+| `sdk_late`: guest away 10 s (host sees it leave and rejoin) while the host moves a box, destroys another and hands the first to the guest; after rejoining the guest has the right position/colour, owns it, the destroyed box is gone, and its own move reaches the host | Simulated | 9/9 (after the fixes) |
+| `sdk_demo` after the fixes | Verified locally | 12/12 |
 
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").

@@ -156,6 +156,26 @@ function mp_sync_ctrl_apply(op, key, d)
         if (!hasy) array_push(vv, "y");
         e.vars = vv;
         mp_sync_materialize(e);
+        mp_sync_apply_values(e, e.values);      // also when it already existed here (rejoin refresh)
+        exit;
+    }
+    if (op == 4)
+    {
+        var gone = [];
+        var kk = ds_map_find_first(global.mp_sync);
+        while (!is_undefined(kk))
+        {
+            var ee = ds_map_find_value(global.mp_sync, kk);
+            var keep = !ee.spawned;
+            for (var q = 0; q < array_length(d.keys); q++) if (d.keys[q] == kk) keep = true;
+            if (!keep) array_push(gone, kk);
+            kk = ds_map_find_next(global.mp_sync, kk);
+        }
+        for (var q = 0; q < array_length(gone); q++)
+        {
+            mp_log("sync: " + gone[q] + " was removed while we were away");
+            mp_sync_ctrl_apply(2, gone[q], {});
+        }
         exit;
     }
     if (is_undefined(e)) exit;
@@ -296,6 +316,15 @@ function mp_sync_on_req(from, buf)
 /// Host: a player (re)joined - send them every spawned object and every owner.
 function mp_sync_send_all(pid)
 {
+    // first the list of live keys: the receiver drops spawned objects destroyed while it was away
+    var live = [];
+    var k0 = ds_map_find_first(global.mp_sync);
+    while (!is_undefined(k0)) { array_push(live, k0); k0 = ds_map_find_next(global.mp_sync, k0); }
+    var b0 = mp_msg_begin(43);
+    buffer_write(b0, buffer_u8, 4);
+    buffer_write(b0, buffer_string, "");
+    buffer_write(b0, buffer_string, json_stringify({ keys: live }));
+    mp_msg_send(1, pid);
     var k = ds_map_find_first(global.mp_sync);
     while (!is_undefined(k))
     {

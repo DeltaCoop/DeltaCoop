@@ -73,6 +73,15 @@ SCENARIOS = {
                 + "until:flag:700:1;wait:30;call:demo_dump;until:flag:701:1;wait:30;call:demo_move;wait:40;call:demo_dump;flag:702:1;"
                 "until:dlg;wait:30;until:nodlg;wait:200;call:demo_dump;until:flag:703:1;wait:30;call:demo_dump;wait:600",
     ),
+    # SDK: a guest that is away (10 s outage: the host sees it leave and rejoin) gets the current
+    # synced objects - moved box, new owner, a box destroyed while away is gone.
+    "sdk_late": dict(
+        seconds=110, mods=["examples/coop_demo"],
+        A=_da + "wait:30;call:demo_spawn;call:demo_spawn2;wait:60;call:demo_dump;flag:700:1;until:flag:701:1;wait:60;"
+                "call:demo_far;call:demo_destroy2;wait:10;call:demo_give;wait:30;call:demo_dump;until:flag:702:1;wait:30;call:demo_dump;wait:600",
+        B=_db + "until:flag:700:1;wait:30;call:demo_dump;flag:701:1;wait:30;blackout:1;wait:300;blackout:0;wait:240;call:demo_dump;"
+                "call:demo_move;wait:60;call:demo_dump;flag:702:1;wait:600",
+    ),
     # The Lancer scene starts from the position (obj_mainchara.x >= 1060) in Kris's game.
     "story_lancer": dict(seconds=120, A=_LANCER_A, B=_LANCER_B),
     # Same with 120-200 ms latency and reordering on every packet in both directions.
@@ -204,6 +213,19 @@ def check_sdk_demo(ck, A, B, C, ta, tb, tc):
     ck("no error from mod callbacks", "ERROR in mod" not in ta + tb)
 
 
-CHECKS = {"sdk_demo": check_sdk_demo, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
+def check_sdk_late(ck, A, B, C, ta, tb, tc):
+    da, db = _demos(ta), _demos(tb)
+    ck("demo dumps present", len(da) >= 3 and len(db) >= 3)
+    if len(da) < 3 or len(db) < 3: return
+    bx = lambda d: (re.search(r"box=(\S+)", d) or [None, None])[1]
+    ck("guest had both boxes before the outage", "box2=yes" in db[0] and bx(db[0]) not in (None, "none"))
+    ck("host saw the guest leave and rejoin", "P2 left" in ta and ta.count("P2 joined") >= 2)
+    ck("after rejoining: the moved box is where the host has it, red", bx(db[1]) == bx(da[1]) and "colour=255 " in db[1])
+    ck("after rejoining: the guest owns it", "owner=2 mine=1" in db[1])
+    ck("after rejoining: the box destroyed while away is gone", "box2=none" in db[1])
+    ck("the guest's move as the new owner reaches the host", bx(db[2]) == bx(da[2]) and bx(da[2]) != bx(da[1]))
+
+
+CHECKS = {"sdk_demo": check_sdk_demo, "sdk_late": check_sdk_late, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
           "story_susie": check_story_susie, "story_lancer": check_story_lancer, "story_lancer_lag": check_story_lancer,
           "legend": check_legend, "follow_marker": check_follow_marker, "presence": check_presence, "repeat_text": check_repeat_text}

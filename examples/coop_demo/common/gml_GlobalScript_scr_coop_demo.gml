@@ -49,6 +49,10 @@ function demo_move()
     b.colour = c_orange;
 }
 
+function demo_spawn2() { mp_sync_spawn("obj_demo_box", "demo:box2", 300, 300, { colour: c_aqua }); }
+function demo_destroy2() { mp_sync_destroy("demo:box2"); }
+function demo_far() { var b = mp_sync_get("demo:box"); if (b != noone) { b.x += 100; b.colour = c_red; } }
+
 function demo_give()  { mp_sync_set_owner("demo:box", 2); }
 function demo_scene() { mp_scene_start("demo_scene", { line: "* Hello from the demo scene." }); }
 function demo_hello() { mp_event_send("demo_hello", { text: "hi" }); }
@@ -61,7 +65,8 @@ function demo_dump()
     var s = "DEMO box=" + ((b == noone) ? "none" : (string(round(b.x)) + "," + string(round(b.y)) + " colour=" + string(b.colour)))
           + " owner=" + string(mp_sync_owner("demo:box")) + " mine=" + string(mp_sync_is_mine("demo:box"))
           + " scene_runs=" + string(global.demo_scene_runs) + " scene_done=" + string(global.demo_scene_done)
-          + " players=" + string(array_length(mp_players()));
+          + " players=" + string(array_length(mp_players()))
+          + " box2=" + ((mp_sync_get("demo:box2") == noone) ? "none" : "yes");
     mp_log(s);
 }
 
