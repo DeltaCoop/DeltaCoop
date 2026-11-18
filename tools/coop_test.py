@@ -76,6 +76,83 @@ def stage(tag, chapter, dr):
     return d
 
 
+# ---------------------------------------------------------------- test processes only
+# Everything below acts ONLY on processes whose executable lies under builds/dev (the patched test
+# copies) or is this repo's sidecar - never on the player's own DELTARUNE or anything else.
+import ctypes, ctypes.wintypes as _wt, threading
+
+_k32 = ctypes.windll.kernel32
+_u32 = ctypes.windll.user32
+
+
+def _exe_of(pid):
+    h = _k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h: return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024); n = _wt.DWORD(1024)
+        return buf.value if _k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        _k32.CloseHandle(h)
+
+
+def is_test_exe(path):
+    p = os.path.normcase(path or "")
+    return p.startswith(os.path.normcase(DEV) + os.sep) or p == os.path.normcase(SIDECAR)
+
+
+def test_windows():
+    """[(hwnd, pid, title)] of visible top-level windows that belong to test game copies."""
+    out = []
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, _wt.HWND, _wt.LPARAM)
+    def cb(hwnd, _):
+        if not _u32.IsWindowVisible(hwnd): return True
+        pid = _wt.DWORD(); _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if is_test_exe(_exe_of(pid.value)):
+            t = ctypes.create_unicode_buffer(256); _u32.GetWindowTextW(hwnd, t, 256)
+            out.append((hwnd, pid.value, t.value))
+        return True
+    _u32.EnumWindows(proto(cb), 0)
+    return out
+
+
+def stop_test_processes():
+    ps = ("Get-Process DELTARUNE, DeltaCoopSidecar -ErrorAction SilentlyContinue | "
+          "Where-Object { $_.Path -like '" + DEV + "\\*' -or $_.Path -eq '" + SIDECAR + "' } | Stop-Process -Force")
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
+
+
+class WindowKeeper(threading.Thread):
+    """DELTACOOP_TEST_WINDOWS=minimized: every test game window is minimized WITHOUT being
+    activated as soon as it appears (also windows a runner re-creates, e.g. after game_change),
+    so the tests do not cover the desktop. Windows are never moved, closed or focused."""
+    def __init__(self):
+        super().__init__(daemon=True); self.stop = False; self.seen = set()
+    def run(self):
+        while not self.stop:
+            for hwnd, pid, title in test_windows():
+                if hwnd in self.seen: continue
+                if "error" in title.lower(): continue          # GameMaker error box: leave it visible
+                _u32.ShowWindow(hwnd, 7)                         # SW_SHOWMINNOACTIVE
+                self.seen.add(hwnd)
+            time.sleep(0.25)
+
+
+def fps_of(text):
+    """Frames per second from the 60-frame 'DUMP tick' lines (median interval)."""
+    ts = [int(m.group(1)) for m in re.finditer(r"^(\d+) DUMP tick", text, re.M)]
+    gaps = sorted(b - a for a, b in zip(ts, ts[1:]) if b > a)
+    if not gaps: return None
+    return round(60000.0 / gaps[len(gaps) // 2], 1)
+
+
+def script_position(text):
+    """Where a test script stands at the end: (last TEST command, seconds since it ran)."""
+    tl = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"^(\d+) TEST (\S+)", text, re.M)]
+    last_t = [int(m.group(1)) for m in re.finditer(r"^(\d+) ", text, re.M)]
+    if not tl or not last_t: return None, 0
+    return tl[-1][1], round((last_t[-1] - tl[-1][0]) / 1000.0)
+
+
 def start_game(i, chapter, launcher, env):
     exe = os.path.join(i["dir"], "DELTARUNE.exe")
     if launcher:
@@ -152,7 +229,7 @@ def main():
     sc = SCENARIOS[scen]
     EXTRA_MODS[:] = sc.get("mods", [])
     dr = find_deltarune()
-    subprocess.run(["taskkill", "/F", "/IM", "DeltaCoopSidecar.exe"], capture_output=True)
+    stop_test_processes()            # leftovers of an earlier test run only
     inst = []
     tags = sc.get("players", ["A", "B"])
     names = {"A": "Host", "B": "Guest", "C": "Guest2"}
@@ -188,6 +265,9 @@ def main():
                 if f.startswith("filech") or f.startswith("deltacoop_lobby"): os.remove(os.path.join(save, f))
         make_test_save(inst[0], chapter)
         if os.path.exists(inst[0]["log"]): os.remove(inst[0]["log"])
+    keeper = None
+    if os.environ.get("DELTACOOP_TEST_WINDOWS", "normal") == "minimized":
+        keeper = WindowKeeper(); keeper.start()
     for i in inst:
         env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]].replace("{ENC}", str(sc.get("enc", {}).get(chapter, 4))), DELTACOOP_DEBUG="1")
         if use_launcher: env["DELTACOOP_LTEST"] = sc["L" + i["tag"]]
@@ -196,17 +276,16 @@ def main():
     print(f"running scenario '{scen}' for {sc['seconds']}s ...")
     time.sleep(sc["seconds"])
     crashed = [] if use_launcher else [i["tag"] for i in inst if i["game"].poll() is not None]
+    if keeper: keeper.stop = True
     # GameMaker shows a modal window on a runtime error: the process stays alive, so look for it
-    ps = subprocess.run(["powershell", "-NoProfile", "-Command",
-                         "Get-Process DELTARUNE -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }"],
-                        capture_output=True, text=True).stdout
-    gm_errors = [t for t in ps.splitlines() if "error" in t.lower()]
+    # (test copies only)
+    gm_errors = [t for (_, _, t) in test_windows() if "error" in t.lower()]
     if gm_errors:
         print("GAMEMAKER ERROR WINDOWS:", gm_errors)
         # read the error text of the DELTARUNE windows only (UI Automation)
         ua = r"""
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$ids = (Get-Process DELTARUNE -ErrorAction SilentlyContinue).Id
+$ids = (Get-Process DELTARUNE -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '""" + DEV + r"""\*' }).Id
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
   if ($ids -notcontains $w.Current.ProcessId -or $w.Current.Name -notmatch 'Error') { continue }
@@ -221,8 +300,8 @@ foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [S
         txt = subprocess.run(["powershell", "-NoProfile", "-Command", ua], capture_output=True, text=True).stdout
         print(txt[:4000])
         open(os.path.join(DEV, "gm_error.txt"), "w", encoding="utf-8").write(txt)
-    alive = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DELTARUNE.exe"], capture_output=True, text=True).stdout.count("DELTARUNE.exe")
-    subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)   # game_change re-spawns the runner
+    alive = len({pid for (_, pid, _) in test_windows()})
+    stop_test_processes()            # test copies only (game_change re-spawns the runner)
     for i in inst:
         for p in (i["game"], i["side"]):
             try: p.kill()
@@ -234,6 +313,11 @@ foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [S
     print("--- guest dumps ---"); [print(k, "|", v) for k, v in B.items() if k != "tick"]
     C, tc = dumps(inst[2]["log"]) if len(inst) > 2 else ({}, "")
     if len(inst) > 2: print("--- guest 2 dumps ---"); [print(k, "|", v) for k, v in C.items() if k != "tick"]
+
+    for i, t in zip(inst, (ta, tb, tc)):
+        cmd, since = script_position(t)
+        print(f"FPS {i['tag']}={fps_of(t)}  SCRIPT {i['tag']}: last '{cmd}' {since}s before the end"
+              + ("  <- probable stall" if cmd and cmd.startswith("until:") and since > 20 else ""))
 
     checks = []
     def ck(name, ok): checks.append((name, bool(ok)))

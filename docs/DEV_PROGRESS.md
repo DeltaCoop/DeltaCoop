@@ -226,6 +226,26 @@ was read in the logs; none was a desync:
 
 Known limit (cosmetic): on a connection this bad, other players' SOULs show up late in the enemy turn.
 
+## Playtest 2026-11-18 (two PCs over Steam) — fixes in progress
+
+Diagnosis: `docs/PLAYTEST_2026-11-18.md` (root causes for all 7 issues, from both PCs' logs, the screenshots
+and decompiled game code). Fixes committed: gated C-skip, votes for watchers + resend + 30 s close, automatic
+exits held at the threshold, doors by object+position + host room announce, personal save points, replay of
+safe short interactions (dust pile), no phantom Kris, friend list (scrolling, sorted by activity).
+Test infrastructure: `docs/TEST_INFRASTRUCTURE.md` (`tools/run_tests.py`, safe process handling, minimized
+windows, virtual-desktop probe).
+
+| Test | Category | Result |
+|---|---|---|
+| sidecar self-tests (incl. friend order) | Headless | 11/11 |
+| compile launcher + chapter 1 with the fixes | Build | pass |
+| `skip_hold_c` | Game integration | 8/8 |
+| vote_watcher, vote2, vote_timeout, exit_runtime_door, dustpile, savepoint(_guest), story_susie phantom check, exits/exits2 (now automatic), lossy variants | Game / Simulated | **Not yet run** — PC low on memory (0.7–1.5 GB free) |
+| everything | Real two-PC | **Not tested** |
+
+Next when memory allows: `python tools/run_tests.py --suite fixes` (one test at a time), then a new dev
+package (into `builds/package_dev`) and a two-PC test of the seven items.
+
 ## Regression of the development branch (after milestone 10)
 
 The full suite was started one scenario at a time (`builds/regression_dev.txt`). Claude Code stopped

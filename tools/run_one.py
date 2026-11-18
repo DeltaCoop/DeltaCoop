@@ -29,8 +29,9 @@ def free_mb():
 
 
 def stop_test_processes():
+    # test copies (builds/dev) and this repo's sidecar only - never the player's own game
     ps = ("Get-Process DELTARUNE, DeltaCoopSidecar -ErrorAction SilentlyContinue | "
-          "Where-Object { $_.Path -like '" + ROOT + "\\*' } | Stop-Process -Force")
+          "Where-Object { $_.Path -like '" + os.path.join(ROOT, "builds", "dev") + "\\*' -or $_.Path -like '" + os.path.join(ROOT, "src", "sidecar") + "\\*' } | Stop-Process -Force")
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
 
 
@@ -70,7 +71,7 @@ def main():
         proc.kill(); stop_test_processes(); output, timed_out = "", True
     dur = int(time.time() - t0)
     stop_test_processes()
-    lines = [l for l in output.splitlines() if l.startswith(("PASS", "FAIL")) or "checks passed" in l or "GAMEMAKER" in l or "ERROR in" in l
+    lines = [l for l in output.splitlines() if l.startswith(("PASS", "FAIL", "FPS ")) or "checks passed" in l or "GAMEMAKER" in l or "ERROR in" in l
              or "Execution Error" in l or "PATCH FAILED" in l or "Traceback" in l]
     status = "ABORTED-LOW-MEMORY" if state["aborted"] else ("TIMEOUT" if timed_out else
              ("OK" if any("checks passed" in l and l.split("/")[0].strip() == l.split("/")[1].split()[0] for l in lines) else "FAILED"))
