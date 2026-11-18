@@ -18,6 +18,7 @@ dr.ini
 /tools/bin/
 /deltarunelocalmultiplayer/
 /screenshots/
+/sessionlogs/
 
 # === Build & scratch artifacts ===
 /builds/
