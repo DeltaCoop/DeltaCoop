@@ -14,6 +14,8 @@ function mp_sdk_init()
     global.mp_scene = { id: 0, name: "", phase: 0, data: undefined, ended: false };
     global.mp_scene_h = undefined;               // host: { id, name, data, json, parts, ended: ds_map, t }
     global.mp_scene_hnext = 0;
+    global.mp_scene_last = undefined;            // host: the last finished scene { id, name, json }
+    global.mp_scene_done_id = -1;                // the last scene this game saw finish
     global.mp_mods_sent = false;
 }
 
@@ -253,7 +255,9 @@ function mp_sync_step()
                 any = true;
             }
         }
-        e.values = out;
+        // keep the full last-known state (used to re-create the object when its room is entered again)
+        var on = variable_struct_get_names(out);
+        for (var q = 0; q < array_length(on); q++) variable_struct_set(e.values, on[q], variable_struct_get(out, on[q]));
         if (!any) continue;
         e.t_send = 0;
         if (full) e.t_full = 0;
@@ -383,17 +387,20 @@ function mp_scene_end(name)
     if (!mp_active())
     {
         s.phase = 0;
+        global.mp_scene_done_id = s.id;
         var fn = ds_map_find_value(global.mp_scene_done_cb, name);
         if (!is_undefined(fn)) mp_sdk_call("scene done " + name, fn, s.data);
         exit;
     }
     if (mp_is_host()) mp_scene_host_end(global.mp_local_id, s.id);
-    else
-    {
-        var b = mp_msg_begin(48);
-        buffer_write(b, buffer_u16, s.id);
-        mp_msg_send(1, 255);
-    }
+    else mp_scene_send_end(s.id);
+}
+
+function mp_scene_send_end(id_)
+{
+    var b = mp_msg_begin(48);
+    buffer_write(b, buffer_u16, id_);
+    mp_msg_send(1, 255);
 }
 
 function mp_scene_host_start(from, name, js)
@@ -410,15 +417,38 @@ function mp_scene_host_start(from, name, js)
 
 function mp_scene_broadcast(phase)
 {
-    var h = global.mp_scene_h;
+    var b = mp_scene_send(phase, global.mp_scene_h, 0);
+    buffer_seek(b, buffer_seek_start, 4);
+    mp_scene_read_state(b);
+}
+
+function mp_scene_send(phase, h, target)
+{
     var b = mp_msg_begin(47);
     buffer_write(b, buffer_u16, h.id);
     buffer_write(b, buffer_u8, phase);
     buffer_write(b, buffer_string, h.name);
     buffer_write(b, buffer_string, h.json);
-    mp_msg_send(1, 0);
-    buffer_seek(b, buffer_seek_start, 4);
-    mp_scene_read_state(b);
+    mp_msg_send(1, target);
+    return b;
+}
+
+/// Host: a player (re)joined. A running scene: they play (or finish) their copy and are waited
+/// for. Otherwise: the last finished scene, so a copy that was running when they left is closed.
+function mp_scene_catch_up(pid)
+{
+    var h = global.mp_scene_h;
+    if (!is_undefined(h))
+    {
+        var known = false;
+        for (var i = 0; i < array_length(h.parts); i++) if (h.parts[i] == pid) known = true;
+        if (!known) array_push(h.parts, pid);
+        ds_map_delete(h.ended, pid);                 // they tell us again once their copy has ended
+        mp_log("host: P" + string(pid) + " rejoined during mod scene " + h.name + " - sending it");
+        mp_scene_send(1, h, pid);
+        exit;
+    }
+    if (!is_undefined(global.mp_scene_last)) mp_scene_send(2, global.mp_scene_last, pid);
 }
 
 function mp_scene_host_end(from, id_)
@@ -443,6 +473,7 @@ function mp_scene_host_step()
     if (current_time - h.t > 300000) { mp_log("host: mod scene " + h.name + " timed out"); done = true; }
     if (!done) exit;
     mp_scene_broadcast(2);
+    global.mp_scene_last = { id: h.id, name: h.name, json: h.json };
     ds_map_destroy(h.ended);
     global.mp_scene_h = undefined;
 }
@@ -457,7 +488,13 @@ function mp_scene_read_state(buf)
     try { data = json_parse(js); } catch (err) { data = {}; }
     if (phase == 1)
     {
-        if (global.mp_scene.id == id_ && global.mp_scene.phase == 1) exit;     // duplicate
+        if (global.mp_scene.id == id_ && global.mp_scene.phase == 1)
+        {
+            // repeated start (after a rejoin): our copy may have ended while the host could not hear us
+            if (global.mp_scene.ended && !mp_is_host()) mp_scene_send_end(id_);
+            exit;
+        }
+        if (global.mp_scene_done_id == id_) exit;                              // already finished here
         global.mp_scene = { id: id_, name: name, phase: 1, data: data, ended: false };
         mp_log("mod scene " + name + " starts");
         var fn = ds_map_find_value(global.mp_scene_cb, name);
@@ -465,6 +502,8 @@ function mp_scene_read_state(buf)
         mp_sdk_call("scene " + name, fn, data);
         exit;
     }
+    if (global.mp_scene_done_id == id_) exit;                                  // repeated (rejoin)
+    global.mp_scene_done_id = id_;
     if (global.mp_scene.id == id_) global.mp_scene.phase = 0;
     mp_log("mod scene " + name + " finished everywhere");
     var dfn = ds_map_find_value(global.mp_scene_done_cb, name);

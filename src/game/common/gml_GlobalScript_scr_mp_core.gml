@@ -447,7 +447,7 @@ function mp_on_peer(pid, joined)
     else        mp_toast_show(mp_player_name(pid) + " left");
     if (joined) mp_status_resend();
     else mp_dlg_on_player_left(pid);
-    if (joined && mp_active() && mp_is_host()) { mp_world_send_snapshot(pid); mp_bt_catch_up(pid); mp_sync_send_all(pid); }
+    if (joined && mp_active() && mp_is_host()) { mp_world_send_snapshot(pid); mp_bt_catch_up(pid); mp_sync_send_all(pid); mp_scene_catch_up(pid); }
     mp_api_fire(joined ? "player_joined" : "player_left", pid);
 }
 

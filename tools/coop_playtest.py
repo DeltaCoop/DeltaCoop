@@ -82,6 +82,26 @@ SCENARIOS = {
         B=_db + "until:flag:700:1;wait:30;call:demo_dump;flag:701:1;wait:30;blackout:1;wait:300;blackout:0;wait:240;call:demo_dump;"
                 "call:demo_move;wait:60;call:demo_dump;flag:702:1;wait:600",
     ),
+    # SDK: synced objects across room changes (box spawned in room 1, box2 in room 2, back to room 1,
+    # box2 destroyed from room 1).
+    "sdk_rooms": dict(
+        seconds=150, mods=["examples/coop_demo"],
+        A=_da + "wait:30;call:demo_spawn;wait:30;call:demo_move;wait:60;call:demo_dump;flag:700:1;until:flag:701:1;"
+                "touchdoor;until:exitphase:2;wait:45;press:z;wait:200;call:demo_dump;call:demo_spawn2;wait:60;call:demo_dump;flag:702:1;"
+                "until:flag:703:1;touchdoor;until:exitphase:2;wait:45;press:z;wait:200;call:demo_dump;call:demo_destroy2;wait:60;call:demo_dump;flag:704:1;wait:600",
+        B=_db + "until:flag:700:1;wait:20;call:demo_dump;flag:701:1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;"
+                "until:flag:702:1;wait:30;call:demo_dump;flag:703:1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;"
+                "wait:200;call:demo_dump;until:flag:704:1;wait:30;call:demo_dump;wait:600",
+    ),
+    # SDK scenes with a player offline: (1) the guest drops out while scene 1 runs and is back after it
+    # finished; (2) scene 2 starts while the guest is offline and it returns while it still runs.
+    "sdk_scene_offline": dict(
+        seconds=150, mods=["examples/coop_demo"],
+        A=_da + "wait:30;call:demo_scene;until:dlg;flag:700:1;wait:60;advance:600;wait:60;call:demo_dump;until:flag:701:1;wait:120;call:demo_dump;"
+                "until:flag:703:1;wait:60;call:demo_scene;until:dlg;until:flag:704:1;wait:30;advance:900;wait:200;call:demo_dump;wait:600",
+        B=_db + "until:flag:700:1;wait:10;blackout:1;wait:300;blackout:0;wait:150;flag:701:1;wait:100;call:demo_dump;"
+                "flag:703:1;wait:30;blackout:1;wait:300;blackout:0;until:dlg;wait:30;flag:704:1;until:nodlg;wait:150;call:demo_dump;wait:600",
+    ),
     # The Lancer scene starts from the position (obj_mainchara.x >= 1060) in Kris's game.
     "story_lancer": dict(seconds=120, A=_LANCER_A, B=_LANCER_B),
     # Same with 120-200 ms latency and reordering on every packet in both directions.
@@ -226,6 +246,33 @@ def check_sdk_late(ck, A, B, C, ta, tb, tc):
     ck("the guest's move as the new owner reaches the host", bx(db[2]) == bx(da[2]) and bx(da[2]) != bx(da[1]))
 
 
-CHECKS = {"sdk_demo": check_sdk_demo, "sdk_late": check_sdk_late, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
+def check_sdk_rooms(ck, A, B, C, ta, tb, tc):
+    da, db = _demos(ta), _demos(tb)
+    ck("demo dumps present", len(da) >= 5 and len(db) >= 4)
+    if len(da) < 5 or len(db) < 4: return
+    f = lambda d, k: (re.search(k + r"=(\S+)", d) or [None, None])[1]
+    r1, r2 = f(da[0], "room"), f(da[1], "room")
+    ck("both went through the door together", r1 != r2 and f(db[1], "room") == r2 and f(da[3], "room") == r1 and f(db[2], "room") == r1)
+    ck("room 1 box is not shown in room 2", f(da[1], "box") == "none" and f(db[1], "box") == "none")
+    ck("box2 spawned in room 2 is in both games", f(da[2], "box2") == "yes" and f(db[1], "box2") == "yes")
+    ck("back in room 1: the box is re-created at its last position and colour (host)", f(da[3], "box") == f(da[0], "box") and f(da[3], "colour") == f(da[0], "colour"))
+    ck("back in room 1: the same on the guest", f(db[2], "box") == f(da[0], "box") and f(db[2], "colour") == f(da[0], "colour"))
+    ck("box2 is not shown in room 1", f(da[3], "box2") == "none" and f(db[2], "box2") == "none")
+    ck("box2 destroyed from another room is forgotten everywhere", f(da[4], "known2") == "0" and f(db[3], "known2") == "0")
+
+
+def check_sdk_scene_offline(ck, A, B, C, ta, tb, tc):
+    da, db = _demos(ta), _demos(tb)
+    ck("demo dumps present", len(da) >= 3 and len(db) >= 2)
+    if len(da) < 3 or len(db) < 2: return
+    ck("scene 1 finished on the host while the guest was away", "scene_done=1" in da[0] and "running=0" in da[0])
+    ck("returning guest: scene 1 closed (done once, not running, no text left)", "scene_done=1" in db[0] and "running=0" in db[0] and "text=0" in db[0])
+    ck("guest offline at the start of scene 2 plays it on return; host waited for it", "rejoined during mod scene" in ta
+       and tb.count("demo: scene runs here") == 2)
+    ck("scene 2 finished for both, done called exactly twice each", "scene_done=2" in da[2] and "scene_done=2" in db[1] and "running=0" in db[1])
+    ck("no mod errors", "ERROR in mod" not in ta + tb)
+
+
+CHECKS = {"sdk_demo": check_sdk_demo, "sdk_scene_offline": check_sdk_scene_offline, "sdk_rooms": check_sdk_rooms, "sdk_late": check_sdk_late, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
           "story_susie": check_story_susie, "story_lancer": check_story_lancer, "story_lancer_lag": check_story_lancer,
           "legend": check_legend, "follow_marker": check_follow_marker, "presence": check_presence, "repeat_text": check_repeat_text}

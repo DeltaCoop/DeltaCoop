@@ -66,7 +66,9 @@ function demo_dump()
           + " owner=" + string(mp_sync_owner("demo:box")) + " mine=" + string(mp_sync_is_mine("demo:box"))
           + " scene_runs=" + string(global.demo_scene_runs) + " scene_done=" + string(global.demo_scene_done)
           + " players=" + string(array_length(mp_players()))
-          + " box2=" + ((mp_sync_get("demo:box2") == noone) ? "none" : "yes");
+          + " box2=" + ((mp_sync_get("demo:box2") == noone) ? "none" : "yes")
+          + " known2=" + string(!is_undefined(mp_sync_entry("demo:box2"))) + " room=" + room_get_name(room)
+          + " running=" + string(mp_scene_running("demo_scene")) + " text=" + string(instance_exists(obj_writer));
     mp_log(s);
 }
 

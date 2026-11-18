@@ -108,9 +108,25 @@ Found: the test driver's `dump` crashed in chapter 2 (a global that is declared 
 
 Note: `core` uses chapter 1 rooms; it is not a chapter 2+ test (its chapter 2 run fails at setup).
 
-## What is next (no real players needed)
-- Synced objects across room changes; a mod scene while a player is offline.
-- Packaging the development branch as a separate test build (a new output folder, never `builds/package`).
+## Milestone 6 — SDK objects across rooms, mod scenes with offline players (done)
+
+Bugs found and fixed:
+- **Owner lost an object's state when leaving its room.** The owner's last-known values were replaced
+  by each frame's changes (usually none), so on re-entering the room the object was re-created at 0,0
+  without its variables, and that empty state was then sent to everyone. Values are now merged.
+- **A player away during a mod scene could stay "in the scene" forever** (never got "done"), a copy
+  that ended while offline was never reported, and a player offline at the start never played the scene.
+  On rejoin the host now sends the running scene (and waits for that player) or the last finished one;
+  a repeated start is answered with the END if the copy already ended; a repeated "done" is ignored.
+
+| Test | Category | Result |
+|---|---|---|
+| `sdk_rooms`: box in room 1, both go through a door, box absent in room 2, box2 spawned there in both games, back in room 1 the box is re-created at its last position/colour in both games, box2 destroyed from room 1 is forgotten everywhere | Verified locally | 10/10 (8/10 before the fix) |
+| `sdk_scene_offline`: guest drops out during scene 1 (back after it finished: closed, done once); guest offline when scene 2 starts, returns while it runs, plays it, host waits for it, done for both | Simulated | 8/8; with the rejoin catch-up disabled the scenario stalls (negative control) |
+| `sdk_demo`, `sdk_late` after the changes | Verified locally / Simulated | 12/12, 9/9 |
+
+Known limit: an object registered with `mp_sync_register` (a room-placed instance) must be registered
+again by the mod when its room is entered again; spawned objects are re-created automatically.
 
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
