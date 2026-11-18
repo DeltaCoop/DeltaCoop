@@ -92,6 +92,26 @@ Two bugs found by the new test and fixed:
 | `sdk_late`: guest away 10 s (host sees it leave and rejoin) while the host moves a box, destroys another and hands the first to the guest; after rejoining the guest has the right position/colour, owns it, the destroyed box is gone, and its own move reaches the host | Simulated | 9/9 (after the fixes) |
 | `sdk_demo` after the fixes | Verified locally | 12/12 |
 
+## Milestone 5 — every chapter is compiled and smoke-tested (done)
+
+`python tools/validate_all.py [--mods examples/coop_demo]` compiles DeltaCoop (plus extra mods) for the
+launcher and chapters 1–5 from the install backups (read-only), one at a time, into `builds/tmp/validate`
+(deleted afterwards), and reports compile errors and skipped optional hooks.
+
+Found: the test driver's `dump` crashed in chapter 2 (a global that is declared but not yet set passes
+`variable_global_exists`). Test-only code; guarded.
+
+| Test | Category | Result |
+|---|---|---|
+| `validate_all.py --mods examples/coop_demo`: launcher + chapters 1–5 | Verified locally | all compile, verify PASS |
+| `smoke` in chapters 2, 3, 4, 5 with the SDK | Verified locally | 8/8 each |
+
+Note: `core` uses chapter 1 rooms; it is not a chapter 2+ test (its chapter 2 run fails at setup).
+
+## What is next (no real players needed)
+- Synced objects across room changes; a mod scene while a player is offline.
+- Packaging the development branch as a separate test build (a new output folder, never `builds/package`).
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 
