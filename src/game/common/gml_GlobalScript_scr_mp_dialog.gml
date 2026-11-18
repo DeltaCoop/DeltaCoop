@@ -194,6 +194,10 @@ function mp_dlg_input()
         }
         exit;
     }
+    // A personal text (a save point we checked): ours alone - we move it on ourselves
+    var only_personal = instance_exists(obj_writer);
+    with (obj_writer) if (!variable_instance_exists(id, "mp_personal") || !mp_personal) only_personal = false;
+    if (only_personal && !instance_exists(obj_choicer_neo) && !instance_exists(obj_choicer_old)) exit;
     // Safety valve: our OWN dialogue has waited 20 s without a word from the authority
     // (busy in a menu or a battle, or away): we may move it on ourselves, so nobody is stuck.
     var tr = global.mp_dlg_tracked;
@@ -261,8 +265,12 @@ function mp_dlg_step()
                 kn.n += 1; kn.t = global.mp_frames;
                 ds_map_replace(global.mp_dlg_known, mp_key, kn);
             }
+            mp_personal = !mp_mirror && mp_dlg_personal_now();
+            if (!mp_mirror)
+                mp_log("text " + string_copy(mp_key, 1, 6) + " opens (last checked: " + (instance_exists(global.mp_interact_inst) ? object_get_name(global.mp_interact_inst.object_index) : "-")
+                    + ", " + string(global.mp_frames - global.mp_interact_frame) + " frames ago" + (mp_personal ? ", personal" : "") + ")");
             var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false, wait: 0, at_sent: -1, at_t: 0 };
-            if (dialoguer == 1 && !mp_mirror && !mp_dlg_battle_menu())
+            if (dialoguer == 1 && !mp_mirror && !mp_personal && !mp_dlg_battle_menu())
             {
                 entry.begun = true;
                 mp_dlg_send_begin(id);
@@ -281,7 +289,7 @@ function mp_dlg_step()
             if (w.msgno > e.page)
             {
                 mp_log("text " + string_copy(e.key, 1, 6) + " page " + string(e.page) + " -> " + string(w.msgno));
-                if (auth) mp_dlg_send_adv(e.key, e.page, 0);
+                if (auth && !w.mp_personal) mp_dlg_send_adv(e.key, e.page, 0);
                 mp_dlg_consume_token(e.key, e.page);
                 e.page = w.msgno;
             }
@@ -844,6 +852,7 @@ function mp_dlg_others_caught_up()
     var w = noone;
     with (obj_writer) if (variable_instance_exists(id, "mp_key") && halt != 0 && halt != 5) w = id;
     if (w == noone) { global.mp_dlg_barrier_t = -1; return true; }
+    if (variable_instance_exists(w, "mp_personal") && w.mp_personal) { global.mp_dlg_barrier_t = -1; return true; }
     var key = w.mp_key, page = w.msgno;
     var behind = false;
     var m = global.mp_lobby.members;
@@ -918,4 +927,13 @@ function has_token_gap(key, page)
         if (t[i].page > page) later = true;
     }
     return later && !here;
+}
+
+
+/// Was the text that is opening now started by checking a personal object (a save point)?
+/// Such text is not shown to the others, does not wait for them, and its reader turns the pages.
+function mp_dlg_personal_now()
+{
+    return global.mp_frames - global.mp_interact_frame <= 30 && instance_exists(global.mp_interact_inst)
+        && mp_interact_personal(global.mp_interact_inst);
 }
