@@ -226,25 +226,19 @@ was read in the logs; none was a desync:
 
 Known limit (cosmetic): on a connection this bad, other players' SOULs show up late in the enemy turn.
 
-## Playtest 2026-11-18 (two PCs over Steam) — fixes in progress
+## Playtest 2026-11-18 (two PCs over Steam) — fixed, verified locally
 
-Diagnosis: `docs/PLAYTEST_2026-11-18.md` (root causes for all 7 issues, from both PCs' logs, the screenshots
-and decompiled game code). Fixes committed: gated C-skip, votes for watchers + resend + 30 s close, automatic
-exits held at the threshold, doors by object+position + host room announce, personal save points, replay of
-safe short interactions (dust pile), no phantom Kris, friend list (scrolling, sorted by activity).
-Test infrastructure: `docs/TEST_INFRASTRUCTURE.md` (`tools/run_tests.py`, safe process handling, minimized
-windows, virtual-desktop probe).
+Diagnosis and per-issue results: `docs/PLAYTEST_2026-11-18.md`. Test infrastructure: `docs/TEST_INFRASTRUCTURE.md`.
 
 | Test | Category | Result |
 |---|---|---|
 | sidecar self-tests (incl. friend order) | Headless | 11/11 |
-| compile launcher + chapter 1 with the fixes | Build | pass |
-| `skip_hold_c` | Game integration | 8/8 |
-| vote_watcher, vote2, vote_timeout, exit_runtime_door, dustpile, savepoint(_guest), story_susie phantom check, exits/exits2 (now automatic), lossy variants | Game / Simulated | **Not yet run** — PC low on memory (0.7–1.5 GB free) |
-| everything | Real two-PC | **Not tested** |
+| compile launcher + chapters 1–5 | Build | pass |
+| playtest regressions (skip ×3, votes ×5, exits ×2, save points ×2, run-time door, dust pile, phantom) | Game / Simulated | all pass |
+| broad regression (dialog, dialog2, vote, story_susie, story_lancer(+_lag), story_disconnect, core, lobby, battle, buster, items, ready, presence, repeat_text, follow_marker, legend, host_lost, collision, solo, sdk_demo, sdk_rooms, sdk_scene_offline, smoke ch2, deep ch2–ch5) | Game / Simulated | all pass (after test-script fixes) |
+| all of it | Real two-PC | **Not tested** |
 
-Next when memory allows: `python tools/run_tests.py --suite fixes` (one test at a time), then a new dev
-package (into `builds/package_dev`) and a two-PC test of the seven items.
+All game tests ran with minimized, unfocused windows at 30 FPS per instance.
 
 ## Regression of the development branch (after milestone 10)
 

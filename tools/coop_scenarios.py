@@ -31,10 +31,10 @@ NEW_SCENARIOS = {
     # readiness, and the whole party goes through the door only after the last confirm.
     "exits": dict(
         seconds=110, players=["A", "B", "C"], prefs={"C": '{"afk_seconds": 15}'},
-        A=P_A + "until:flag:605:1;wait:30;dump:E0;touchdoor;wait:45;dump:E1;until:exitphase:2;wait:45;press:z;wait:30;dump:E3;wait:1500;dump:E9",
-        B=P_B + "dump:E0;until:proposal;wait:30;dump:E1;neardoor;wait:45;dump:E2;until:exitphase:2;wait:20;press:z;wait:30;dump:E4;"
-                "awaydoor;wait:45;dump:E5;neardoor;until:exitphase:2;wait:20;press:z;wait:30;dump:E8;wait:1200;dump:E9",
-        C=P_C + "flag:605:1;until:proposal;wait:420;dump:E6;neardoor;until:exitphase:2;wait:330;dump:E7;press:z;wait:400;dump:E9",
+        # automatic exits (playtest 2026-11-18): nobody presses anything; the party goes once all are there
+        A=P_A + "until:flag:605:1;wait:30;dump:E0;touchdoor;wait:5;dump:E1;walk:l:30;wait:10;dump:E1b;wait:1500;dump:E9",
+        B=P_B + "dump:E0;until:proposal;wait:30;dump:Ep;neardoor;wait:45;dump:E2;awaydoor;wait:45;dump:E5;neardoor;wait:30;dump:E8;wait:1200;dump:E9",
+        C=P_C + "flag:605:1;until:proposal;wait:420;dump:E6;neardoor;wait:400;dump:E9",
     ),
     # Shared dialogue: a text box Susie's player opened is mirrored to everybody, only the
     # Kris player moves it on; a story question is answered by Kris for everyone.
@@ -55,13 +55,13 @@ NEW_SCENARIOS = {
         seconds=150, enc={2: 67, 3: 111, 4: 185, 5: 212},   # a native single-enemy encounter per chapter
         A="until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_dw_castle_area_1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;"
           "until:hasmirror;wait:20;dump:D1;until:waiting;wait:10;press:z;wait:30;dump:D2;until:waiting;wait:10;press:z;wait:45;dump:D3;"
-          "wait:60;dump:E0;touchdoor;until:exitphase:2;wait:45;press:z;wait:200;dump:E1;"
+          "wait:60;dump:E0;touchdoor;wait:200;dump:E1;flag:610:1;wait:90;"
           "warp:room_dw_castle_area_1;wait:150;party:1:2:3;wait:90;arr:charauto:2:0;wait:30;battle:{ENC};until:charturn:0;wait:40;dump:B1;press:z;wait:10;press:z;"
           "until:charturn:2;wait:30;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;"
           "until:mnfight:2;wait:45;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
         B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_dw_castle_area_1;wait:120;"
           "talk:* Hello from Susie./|* Second page./;until:dlg;wait:20;press:z;wait:20;dump:D1;until:nodlg;wait:10;dump:D3;"
-          "wait:30;dump:E0;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;wait:200;dump:E1;"
+          "wait:30;dump:E0;until:proposal;wait:5;neardoor;until:flag:610:1;dump:E1;"
           "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;dump:B1;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;"
           "until:mnfight:2;wait:20;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
     ),
@@ -78,35 +78,35 @@ NEW_SCENARIOS = {
     "skip_hold_c": dict(
         seconds=80,
         A=Q_A + "arr:flag:10:1;wait:30;talk:* One./|* Two./|* Three./|* Four./|* Five./|* Six./|* Seven./|* Eight./;"
-                "until:dlg;wait:5;hold:c:450;wait:20;dump:K1;wait:120;dump:K2;wait:600",
-        B=Q_B + "arr:flag:10:1;until:hasmirror;hold:c:300;wait:20;dump:K1;wait:400;dump:K2;wait:600",
+                "until:dlg;wait:5;hold:c:450;wait:20;dump:K1;until:nodlg;wait:30;dump:K2;wait:600",
+        B=Q_B + "arr:flag:10:1;until:hasmirror;hold:c:300;wait:20;dump:K1;until:nodlg;wait:30;dump:K2;wait:600",
     ),
     # The same with the roles swapped: the GUEST plays Kris and holds C on the host's text.
     "skip_hold_c_guestkris": dict(
         seconds=80,
         A=Q_A.replace("pick:1;", "pick:2;") + "arr:flag:10:1;wait:30;talk:* One./|* Two./|* Three./|* Four./|* Five./|* Six./|* Seven./|* Eight./;"
-                "until:dlg;wait:5;hold:c:300;wait:20;dump:K1;wait:400;dump:K2;wait:600",
-        B=Q_B.replace("pick:2;until:char:2:2;", "pick:1;until:char:2:1;") + "arr:flag:10:1;until:hasmirror;wait:5;hold:c:450;wait:20;dump:K1;wait:120;dump:K2;wait:600",
+                "until:dlg;wait:5;hold:c:300;wait:20;dump:K1;until:nodlg;wait:30;dump:K2;wait:600",
+        B=Q_B.replace("pick:2;until:char:2:2;", "pick:1;until:char:2:1;") + "arr:flag:10:1;until:hasmirror;wait:5;hold:c:450;wait:20;dump:K1;until:nodlg;wait:30;dump:K2;wait:600",
     ),
     # Votes with two players (playtest 2026-11-18, item 2).
     # A watching guest (Susie not in the party) must be able to move the cursor and vote.
     "vote_watcher": dict(
         seconds=90,
-        A=Q_A.replace("party:1:2:0", "party:1:0:0") + "setopt:3;wait:90;ask:1;until:choice;wait:40;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
+        A=Q_A.replace("party:1:2:0", "party:1:0:0") + "setopt:3;wait:90;ask:1;until:dlg;wait:70;press:z;until:choice;wait:40;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
         B=Q_B + "wait:30;dump:V0;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
     ),
     # Both present: simultaneous casts, then the guest's vote decides a second question.
     "vote2": dict(
         seconds=110,
-        A=Q_A + "setopt:3;wait:90;ask:1;until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
-                "wait:90;ask:1;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:600",
+        A=Q_A + "setopt:3;wait:90;ask:1;until:dlg;wait:70;press:z;until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
+                "wait:90;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:600",
         B=Q_B + "until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
                 "until:choice;wait:90;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:600",
     ),
     # The guest never votes: after 30 s the host decides with the votes cast; nothing stays locked.
     "vote_timeout": dict(
         seconds=110,
-        A=Q_A + "setopt:3;wait:90;ask:1;until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
+        A=Q_A + "setopt:3;wait:90;ask:1;until:dlg;wait:70;press:z;until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
         B=Q_B + "until:choice;wait:20;dump:V0;until:nochoice;wait:30;dump:V1;wait:600",
     ),
     # Exit whose door has another instance id in the guest's game (the classroom exit is created at
@@ -127,14 +127,14 @@ NEW_SCENARIOS = {
     # The host checks a save point: no copy of it in the guest's game, nobody waits (item 4).
     "savepoint": dict(
         seconds=90,
-        A=Q_A + "warp:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;advance:240;wait:30;dump:S1;press:r;wait:5;press:z;wait:60;dump:S2;wait:600",
+        A=Q_A + "warp:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;until:dlg;advance:240;wait:30;dump:S1;press:r;wait:5;press:z;wait:60;dump:S2;wait:600",
         B=Q_B + "until:room:room_dark1a;wait:150;dump:S0;wait:110;dump:S1;walk:r:10;wait:20;dump:S2;wait:600",
     ),
     # The guest checks a save point: its save is refused, the host gets no copy and does not wait.
     "savepoint_guest": dict(
         seconds=90,
         A=Q_A + "warp:room_dark1a;wait:150;dump:S0;wait:200;dump:S1;walk:r:10;wait:20;dump:S2;wait:600",
-        B=Q_B + "until:room:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;advance:240;wait:30;dump:S1;press:x;wait:10;press:x;wait:60;dump:S2;wait:600",
+        B=Q_B + "until:room:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;until:dlg;advance:240;wait:30;dump:S1;press:z;wait:60;press:x;wait:10;press:x;wait:60;dump:S2;wait:600",
     ),
     # Story-choice voting: 3 voters (majority), then a tie after one player dropped out
     # (Kris decides).
@@ -142,8 +142,8 @@ NEW_SCENARIOS = {
         seconds=95, players=["A", "B", "C"],
         A=P_A + "setopt:3;wait:60;until:hasmirror;wait:70;press:z;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:40;press:z;"
                 "until:flag:601:1;until:hasmirror;wait:70;press:z;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
-        B=P_B + "wait:150;ask:1;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:40;press:z;"
-                "wait:300;flag:601:1;wait:60;ask:1;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
+        B=P_B + "wait:150;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:40;press:z;"
+                "wait:300;flag:601:1;wait:60;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:900",
         C=P_C + "until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;blackout:1;wait:900;blackout:0;wait:900;dump:V3",
     ),
     # A shared battle: everyone picks their own command, presses their own attack bar,
@@ -198,19 +198,20 @@ def _others(d):
 
 
 def check_exits(ck, A, B, C, ta, tb, tc):
-    ck("walking into the exit only PROPOSES it (host still in Kris's room, phase 1)",
+    ck("walking into the exit only PROPOSES it (host still in the room, phase 1)",
        _f(A.get("E1"), "room") == "room_field1" and (_f(A.get("E1"), "ex") or "").startswith("1:"))
-    ck("the others see the proposal and were not moved", (_f(B.get("E1"), "ex") or "").startswith("1:") and _f(B.get("E1"), "me") == _f(B.get("E0"), "me"))
-    ck("with one player still far away the party is not complete (phase 1)", (_f(B.get("E2"), "ex") or "") == "1:10")
+    ck("the others see the proposal and were not moved", (_f(B.get("Ep"), "ex") or "").startswith("1:") and _f(B.get("Ep"), "me") == _f(B.get("E0"), "me"))
+    ck("with one player still far away the party does not go (phase 1)", (_f(B.get("E2"), "ex") or "").startswith("1:") and _f(B.get("E2"), "room") == "room_field1")
     ck("a player who stays idle is shown as AFK to the others", "AFK" in ta and "AFK" in tb)
-    ck("everyone at the exit -> confirmation phase; a confirm counts", (_f(B.get("E4"), "ex") or "") == "2:11")
-    ck("walking away resets readiness (and the party is incomplete again)", (_f(B.get("E5"), "ex") or "") == "1:00")
-    ck("before the last player confirmed, nobody had left the room",
-       _f(C.get("E7"), "room") == "room_field1" and "another room" not in _others(C.get("E7")) and _f(A.get("E3"), "room") == "room_field1")
+    xy = lambda d: [float(v) for v in (_f(d, "me") or "(0,0)").strip("()").split(",")]
+    ck("walking on into a waiting exit keeps the player at its edge (not out of the room)",
+       _f(A.get("E1b"), "room") == "room_field1" and xy(A.get("E1b"))[0] >= xy(A.get("E1"))[0] - 2)
+    ck("before the last player arrived nobody had left the room",
+       _f(C.get("E6"), "room") == "room_field1" and "another room" not in _others(C.get("E6")) and _f(B.get("E5"), "room") == "room_field1")
     rooms = {_f(A.get("E9"), "room"), _f(B.get("E9"), "room"), _f(C.get("E9"), "room")}
-    ck("after the last confirm the whole party went through the door together",
+    ck("when the last player arrived the whole party went through together - no button pressed",
        len(rooms) == 1 and None not in rooms and "room_field1" not in rooms)
-    ck("host's log: GO only once everybody was there", "exit GO: everybody is at door" in ta)
+    ck("exactly one GO for the proposal", ta.count("exit GO: everybody is at door") == 1)
 
 
 def check_dialog(ck, A, B, C, ta, tb, tc):
@@ -311,7 +312,9 @@ def check_dustpile(ck, A, B, C, ta, tb, tc):
 
 def check_savepoint(ck, A, B, C, ta, tb, tc, who="host"):
     me, other = (ta, tb) if who == "host" else (tb, ta)
-    ck("no party scene for the save point (no copy, no waiting)", "obj_savepoint" not in ta + tb and "host: story event" not in ta)
+    ck("no party scene for the save point (no copy, no waiting)", "by checking obj_savepoint" not in ta + tb and "story event" not in ta + tb)
+    ck("its text stayed with the player who checked it (not mirrored to the other game)", "mirroring P" not in (tb if who == "host" else ta))
+    ck("the player who checked it turned its pages (no 20 s wait)", "no answer from the Kris player" not in me and "waiting for the others" not in me)
     ck("the other player can move while the save point is in use",
        ((A if who == "guest" else B).get("S2") or "") != "" and _f((A if who == "guest" else B).get("S1"), "interact") == "0")
     if who == "guest": ck("the guest's own save is refused", "Saving is off" in tb)
@@ -433,9 +436,10 @@ NEW_SCENARIOS.update({
     # hostage by a player who left, and the returning player is brought to the party.
     "exits2": dict(
         seconds=120, players=["A", "B", "C"],
-        A=P_A + "touchdoor;until:exitphase:2;wait:20;press:z;wait:420;dump:Y1;wait:60;touchdoor;until:exitphase:2;wait:20;press:z;wait:200;dump:Y2;wait:1100;dump:Y3",
-        B=P_B + "until:proposal;neardoor;until:exitphase:2;wait:20;press:z;wait:420;dump:Y1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;wait:200;dump:Y2;wait:1100;dump:Y3",
-        C=P_C + "until:proposal;neardoor;until:exitphase:2;wait:5;blackout:1;wait:900;blackout:0;wait:700;dump:Y3",
+        # Ralsei's player drops out: the exit does not wait for an offline player (automatic exits)
+        A=P_A + "wait:60;touchdoor;wait:420;dump:Y1;wait:60;touchdoor;wait:200;dump:Y2;wait:1100;dump:Y3",
+        B=P_B + "until:proposal;neardoor;wait:420;dump:Y1;until:proposal;wait:20;neardoor;wait:200;dump:Y2;wait:1100;dump:Y3",
+        C=P_C + "blackout:1;wait:900;blackout:0;wait:700;dump:Y3",
     ),
     # Ready check before a scripted battle (host option): the battle waits for everyone.
     "ready": dict(
@@ -459,7 +463,7 @@ def check_dialog2(ck, A, B, C, ta, tb, tc):
 
 def check_exits2(ck, A, B, C, ta, tb, tc):
     r1 = (_f(A.get("Y1"), "room"), _f(B.get("Y1"), "room"))
-    ck("a player who disconnected at the exit does not block the others", r1[0] == r1[1] and r1[0] not in (None, "room_field1"))
+    ck("a player who disconnected does not block the others' exit", r1[0] == r1[1] and r1[0] not in (None, "room_field1"))
     r2 = (_f(A.get("Y2"), "room"), _f(B.get("Y2"), "room"))
     ck("a second exit right after the first: again together", r2[0] == r2[1] and r2[0] not in (None, r1[0]))
     ck("the returning player is brought to the party's room", _f(C.get("Y3"), "room") == _f(A.get("Y3"), "room") and _f(A.get("Y3"), "room") is not None)
@@ -485,7 +489,7 @@ NEW_SCENARIOS.update({
                 "until:hasmirror;wait:70;press:z;until:choice;wait:30;press:l;wait:5;press:z;wait:40;shot:vote;"
                 "until:nochoice;wait:40;press:z;wait:90;battle:4;until:charturn:0;wait:20;press:z;wait:8;press:z;"
                 "until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:souls;wait:2000",
-        B=P_B + "until:proposal;wait:60;neardoor;wait:60;shot:exitb;awaydoor;wait:420;ask:1;until:choice;wait:20;press:r;wait:5;press:z;"
+        B=P_B + "until:proposal;wait:60;neardoor;wait:60;shot:exitb;awaydoor;wait:420;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:r;wait:5;press:z;"
                 "until:battle;until:charturn:1;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:soulsb;wait:2000",
         C=P_C + "until:choice;wait:200;press:r;wait:5;press:z;"
                 "until:battle;until:charturn:2;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:2000",

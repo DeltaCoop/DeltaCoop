@@ -31,7 +31,9 @@ _la, _lb = _P2("room_dark_chase1", 14, "1:0:0", "watch:obj_lancerchaseevent;")  
 _ra, _rb = _P2("room_dark_eyepuzzle", 12, "1:0:0")
 _da, _db = _P2("room_field1", 14, "1:2:0")
 
-_LANCER_A = _la + "dump:L0;pos:1080:530;wait:50;dump:L1;mash:z:1500;wait:30;dump:L3;wait:600"
+# (dump L3 right after the scene in both games: afterwards the idle party stands in Lancer's chase and
+#  may be caught - a synced game over - which is a different moment, not a scene result)
+_LANCER_A = _la + "dump:L0;pos:1080:530;wait:50;dump:L1;mash:z:450;until:noevent;wait:60;dump:L3;wait:600"
 _LANCER_B = _lb + "watch:obj_lancerchaseevent;dump:L0;until:event;wait:50;dump:L1;until:noevent;wait:60;dump:L3;wait:600"
 
 SCENARIOS = {
@@ -87,10 +89,10 @@ SCENARIOS = {
     "sdk_rooms": dict(
         seconds=150, mods=["examples/coop_demo"],
         A=_da + "wait:30;call:demo_spawn;wait:30;call:demo_move;call:demo_light;wait:60;call:demo_dump;flag:700:1;until:flag:701:1;"
-                "touchdoor;until:exitphase:2;wait:45;press:z;wait:200;call:demo_dump;call:demo_spawn2;wait:60;call:demo_dump;flag:702:1;"
-                "until:flag:703:1;touchdoor;until:exitphase:2;wait:45;press:z;wait:200;call:demo_dump;call:demo_destroy2;wait:60;call:demo_dump;flag:704:1;wait:600",
-        B=_db + "until:flag:700:1;wait:20;call:demo_dump;flag:701:1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;"
-                "until:flag:702:1;wait:30;call:demo_dump;flag:703:1;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;"
+                "touchdoor;wait:200;call:demo_dump;call:demo_spawn2;wait:60;call:demo_dump;flag:702:1;"
+                "until:flag:703:1;touchdoor;wait:200;call:demo_dump;call:demo_destroy2;wait:60;call:demo_dump;flag:704:1;wait:600",
+        B=_db + "until:flag:700:1;wait:20;call:demo_dump;flag:701:1;until:proposal;wait:20;neardoor;"
+                "until:flag:702:1;wait:30;call:demo_dump;flag:703:1;until:proposal;wait:20;neardoor;"
                 "wait:200;call:demo_dump;until:flag:704:1;wait:30;call:demo_dump;wait:600",
     ),
     # SDK scenes with a player offline: (1) the guest drops out while scene 1 runs and is back after it

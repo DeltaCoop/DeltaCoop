@@ -69,10 +69,14 @@ Background behaviour: **see "Measurements"** — filled in from real runs only.
 
 ## Memory and concurrency
 
-Per-instance memory has not been measured precisely yet (estimate: a few hundred MB per game copy).
+Measured 2026-11-19 during a 3-player scenario (minimized windows): each test game copy ~240 MB private
+memory (~100 MB working set while minimized), each sidecar ~11 MB — about 0.75 GB for a 3-player scenario,
+0.5 GB for 2 players, plus patching (~1 copy of data.win per instance at start).
 `run_one.py` refuses to start a game test below 1500 MB free and stops the test copies if free memory falls
-below 800 MB during a run. **Run game tests strictly one at a time** (the default); with other heavy
-programs open (a game using 6–7 GB was running during development) even one test can be refused.
+below 800 MB during a run. Concurrency recommendation: **one scenario at a time** (the default). Two scenarios in parallel would
+fit in memory on a 16 GB PC with nothing else open, but they would share the fixed loopback ports
+(27050–27062) and the dev save folders, so the runner does not do it; with a large game open (6–7 GB was
+seen during development) even one test can be refused by the 1500 MB guard.
 
 ## Starting, watching, stopping
 
@@ -89,18 +93,25 @@ taskbar button; minimize it again afterwards.
 
 ## Measurements
 
-**Not yet done.** The minimized/no-focus mode and its effect on frame rate, timers, networking and
-cutscenes could not be measured on 2026-11-18: the PC had 0.7–1.5 GB free (another game was using
-6–7 GB) and the memory guard refused every game test; a background wait was stopped by Claude Code for
-low memory. Until measured, treat "tests keep running correctly while minimized" as **unverified**; the
-first run should be `python tools/run_tests.py --only skip_hold_c,story_susie --windows minimized` compared
-with the same run `--windows normal` (FPS lines in results.md), while you use the main desktop.
+**Minimized, no-focus game windows (measured 2026-11-19).** Runs `20261119_011911`, `_015605`, `_020718`,
+`_021807`, `_022241` (in `builds/test_runs/`): 33 scenario runs with every test window minimized without
+focus, 2–3 game instances each.
+- Frame rate: **30.0 FPS in every instance of every run** (the game's normal rate) — no background
+  throttling of game logic.
+- Timers, scenes, network: story scenes (`story_susie`, 17/17), dialogue barriers and page tokens, votes,
+  exits, story events, the replayed interactions and the simulated loss/latency scenarios all completed
+  normally while minimized; every failure in those runs was traced to a test script, none to the
+  window mode (see `docs/DEV_PROGRESS.md`).
+- Rendering: the game does not need to draw while minimized for its logic; screenshots (`shot:`) of a
+  minimized instance were not tested.
+- Steam: not involved (loopback UDP); a minimized game with Steam networking is untested.
+- Focus: the windows are minimized without activation; nothing in the runner calls SetForegroundWindow.
+  Whether a test window ever took focus *while you were typing* has not been observed by you yet — please
+  report it if it happens (the first test of that is yours: start a run and keep working).
 
 Fallbacks compared:
 1. headless — used for everything that can be (sidecar, build, scenario table);
 2. Virtual Desktop 2 — not automatable with documented APIs (measured above);
-3. minimized, no-activate windows — implemented, behaviour to be measured;
-4. a separate Windows user session — would isolate fully, but needs a second account set up by you;
-5. game windows left normal — works (all earlier results), but covers the desktop.
-Recommendation: headless + build always; game tests one at a time minimized once (3) is measured; a
-second Windows account if complete isolation is wanted.
+3. minimized, no-activate windows — **works** (measured above): recommended default;
+4. a separate Windows user session — full isolation, but needs a second account set up by you;
+5. normal windows — works, but covers the desktop (`--windows normal` when you want to watch).
