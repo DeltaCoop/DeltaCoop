@@ -157,6 +157,13 @@ function mp_draw_gui()
     }
 
     mp_draw_coop_gui(s);
+    if (mp_host_lost() && global.mp_lobby.started)
+    {
+        draw_set_halign(fa_center);
+        var t = mp_active() ? "Lost the host - reconnecting..." : "Lost the host - playing on alone (saving is off). Reconnecting...";
+        mp_ui_text(gw * 0.5, 40 * s, t, k, c_orange);
+        draw_set_halign(fa_left);
+    }
 
     if (mp_active() && !global.mp_world_ready)
     {

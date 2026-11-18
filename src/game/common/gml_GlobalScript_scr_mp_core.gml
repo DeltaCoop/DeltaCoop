@@ -20,6 +20,9 @@ function mp_init()
     global.mp_dbg          = (environment_get_variable("DELTACOOP_DEBUG") == "1");
     global.mp_frames       = 0;
     global.mp_autoload     = false;
+    global.mp_host_lost_t  = -1;      // since when the host is unreachable (client; -1 = fine)
+    global.mp_active_last  = false;
+    global.mp_guest_tainted = false;  // we played as a guest in this run: the game holds the host's world
     mp_lobby_reset();
 
     // sidecar link (loopback UDP). Port: env DELTACOOP_PORT, else 27060.
@@ -54,6 +57,15 @@ function mp_lobby_reset()
 
 function mp_step_begin()
 {
+    // a time-based switch (host lost long enough): leave co-op cleanly
+    var act = mp_active();
+    if (global.mp_active_last && !act && mp_host_lost())
+    {
+        mp_log("the host is unreachable - playing on alone (saving stays off; the session resumes if the host returns)");
+        mp_on_session_end();
+        mp_toast_show("Lost the host - playing on alone (saving is off)");
+    }
+    global.mp_active_last = act;
     // (Re)announce ourselves until the sidecar answers; it may start after the game.
     global.mp_hello_timer -= 1;
     if (global.mp_hello_timer <= 0 && !global.mp_linked)
@@ -130,7 +142,25 @@ function mp_cleanup()
 function mp_active()
 {
     if (!variable_global_exists("mp_lobby")) return false;
-    return global.mp_lobby.started && global.mp_local_id != 0;
+    if (!(global.mp_lobby.started && global.mp_local_id != 0)) return false;
+    // The host has been unreachable for a while: play on alone (every co-op hold - scene
+    // waits, battle turns, exit gathering - is released). It switches back on, with the
+    // host's state, when the host returns.
+    // In a battle or a running scene the copies are kept in step (catch-up after a drop),
+    // so wait longer there before giving up on the host.
+    if (global.mp_host_lost_t >= 0)
+    {
+        var patience = 15000;
+        if (instance_exists(obj_battlecontroller) || (variable_global_exists("mp_ev_local") && global.mp_ev_local)) patience = 60000;
+        if (current_time - global.mp_host_lost_t > patience) return false;
+    }
+    return true;
+}
+
+/// The session's host is unreachable right now (client side).
+function mp_host_lost()
+{
+    return global.mp_host_lost_t >= 0;
 }
 
 /// True for the host, and also when no session is active (solo = its own authority).
@@ -329,6 +359,7 @@ function mp_lobby_read(buf)
 {
     var was_active = mp_active();
     var old_nonce = global.mp_lobby.nonce;
+    var old_phase = global.mp_lobby.phase;
     var l = {};
     l.id        = buffer_read(buf, buffer_string);     // decimal STRING: a 64-bit id exceeds GM precision
     l.role      = buffer_read(buf, buffer_u8);
@@ -371,17 +402,22 @@ function mp_lobby_read(buf)
         }
     }
     global.mp_lobby = l;
+    // host reachability (client): phase 5 = lost the host, retrying
+    if (l.role == 2 && l.phase == 5) { if (old_phase != 5 || global.mp_host_lost_t < 0) { global.mp_host_lost_t = current_time; mp_log("lost the host - waiting for it"); } }
+    else if (global.mp_host_lost_t >= 0) { mp_log("the host is back"); global.mp_host_lost_t = -1; }
     if (l.self != 0) global.mp_local_id = l.self;
     if (l.role == 0) global.mp_local_id = 0;
     var now_active = mp_active();
     if (now_active && (!was_active || old_nonce != l.nonce)) mp_on_session_start();
     if (!now_active && was_active) mp_on_session_end();
+    global.mp_active_last = now_active;
 }
 
 function mp_on_session_start()
 {
     mp_log("session ACTIVE: we are P" + string(global.mp_local_id) + " as " + mp_char_name(mp_my_char()) + (mp_is_host() ? " (host)" : ""));
     mp_world_session_start();
+    if (!mp_is_host()) global.mp_guest_tainted = true;
     // Only when the chapter was launched by the lobby (the session is already running
     // as the chapter boots) - never in the middle of a game.
     global.mp_autoload = mp_is_host() && global.mp_lobby.slot >= 0 && global.mp_frames < 600 && !instance_exists(obj_mainchara);

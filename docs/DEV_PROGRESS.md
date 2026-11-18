@@ -1,0 +1,43 @@
+# DeltaCoop development progress (independent work after 0.7.1)
+
+Released: **0.7.1** (`builds/package/DeltaCoop-0.7.1.zip`, SHA-256 `643d3d5e…0d08`), untouched by this work.
+The 0.7.0 package is kept in `builds/package_0.7.0`. Everything below is on the development branch
+(`master`) and is **not packaged** yet.
+
+Test categories used here:
+- **Verified locally** — real game instances on one PC over loopback UDP.
+- **Simulated** — same, with the test sidecar's latency / packet loss / outage simulation.
+- **Requires real multiplayer testing** — must be checked on two PCs over Steam.
+- **Not yet tested** — implemented or designed, no test yet.
+
+## Milestone 1 — graceful host loss (done)
+
+**Problem.** If the host disappeared for good, a guest's game kept every co-op hold (scene waits, battle
+turns waiting for the host, exit gathering) with no way out. If the guest then left the session and saved,
+the host's world, which the guest's game holds in memory, would have been written over the guest's own save.
+
+**Change.**
+- A guest whose host is unreachable plays on alone: after 15 s, or 60 s during a battle or a running scene
+  (so short drops still use the in-step catch-up). Every co-op hold is released; a battle continues under
+  single-player control.
+- When the host returns, the guest rejoins with the host's world (snapshot). What the guest did alone is
+  discarded; the host's world wins.
+- Saving is off for the rest of the run for anyone who played as a guest, also after leaving or losing the
+  session, so a personal save can never receive another player's world.
+- On-screen notice while the host is lost.
+
+**Tests.**
+
+| Test | Category | Result |
+|---|---|---|
+| `host_lost`: host vanishes mid-battle for 80 s and returns — guest plays alone and wins, no save file written, rejoins with the host's world | Simulated | 7/7 |
+| `battle` (23 s outage, catch-up path still used) | Simulated | 15/15 |
+| `exits2`, `vote`, `dialog2` (20–30 s outages, now past the 15 s fallback) | Simulated | 6/6, 5/5, 8/8 |
+
+Requires real multiplayer testing: a real host crash / network loss over Steam.
+
+## Tasks that need you
+- Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
+
+## Current commit
+See `git log -1` (updated with each milestone).

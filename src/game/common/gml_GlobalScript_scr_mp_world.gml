@@ -787,6 +787,14 @@ function mp_on_msg(from, type, buf, size)
 /// host, and a guest's personal saves must stay untouched.
 function mp_save_blocked_do()
 {
+    // After playing as a guest the game holds the HOST's world (in memory): saving it
+    // would overwrite this player's own save with someone else's progress. Off until the
+    // game is restarted - also after leaving or losing the session.
+    if (global.mp_guest_tainted && !(mp_active() && mp_is_host()))
+    {
+        mp_toast_show("Saving is off after playing as a guest - restart the game to save your own progress");
+        return true;
+    }
     if (!mp_active() || mp_is_host()) return false;
     mp_toast_show("Saved on the host (your own saves are untouched)");
     return true;

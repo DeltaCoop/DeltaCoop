@@ -56,6 +56,13 @@ SCENARIOS = {
         A=_sa + "faceobj:obj_dustpile_susie;wait:20;press:z;wait:45;mash:z:2400;until:noevent;wait:30;dump:D2;wait:900;dump:D4;wait:600",
         B=_sb + "watch:obj_dustpile_susie;until:event;wait:200;dump:D0;blackout:1;wait:330;blackout:0;wait:30;dump:D1;until:noevent;wait:60;dump:D3;wait:600",
     ),
+    # The host vanishes in the middle of a battle and comes back 40 s later.
+    "host_lost": dict(
+        seconds=210,
+        A=_da + "battle:4;until:charturn:0;wait:30;dump:H0;blackout:1;wait:2500;blackout:0;wait:900;dump:H2;wait:600",
+        B=_db + "until:battle;until:charturn:0;wait:30;dump:B0;until:inactive;wait:30;dump:B1;mash:z:450;wait:30;dump:B2;"
+                "save:0;wait:30;until:active;until:world;wait:90;dump:B3;wait:600",
+    ),
     # The Lancer scene starts from the position (obj_mainchara.x >= 1060) in Kris's game.
     "story_lancer": dict(seconds=120, A=_LANCER_A, B=_LANCER_B),
     # Same with 120-200 ms latency and reordering on every packet in both directions.
@@ -155,6 +162,17 @@ def check_story_disconnect(ck, A, B, C, ta, tb, tc):
     ck("same party in both games afterwards", _f(A.get("D4"), "party") == _f(B.get("D3"), "party"))
 
 
-CHECKS = {"story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
+def check_host_lost(ck, A, B, C, ta, tb, tc):
+    import os
+    ck("guest noticed the host was gone and played on alone", "playing on alone" in tb and _f(B.get("B1"), "active") == "0")
+    ck("the battle went on in the guest's game under single-player control (won: gold went up)",
+       "myfight=" not in (B.get("B2") or "myfight=") and float(_f(B.get("B2"), "gold") or 0) > float(_f(B.get("B1"), "gold") or 0))
+    ck("host's world wins on return (what the guest did alone is discarded: gold back to the host's)", _f(B.get("B3"), "gold") == _f(A.get("H2"), "gold"))
+    gdir = os.path.join(os.environ["LOCALAPPDATA"], "DELTARUNE_coopB")
+    ck("saving stayed off for the guest (no save file written)", not any(f.startswith("filech") for f in os.listdir(gdir)))
+    ck("when the host came back the guest rejoined with the host's world", "the host is back" in tb and _f(B.get("B3"), "active") == "1" and _f(B.get("B3"), "world") == "1")
+
+
+CHECKS = {"host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
           "story_susie": check_story_susie, "story_lancer": check_story_lancer, "story_lancer_lag": check_story_lancer,
           "legend": check_legend, "follow_marker": check_follow_marker, "presence": check_presence, "repeat_text": check_repeat_text}

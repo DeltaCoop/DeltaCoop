@@ -213,6 +213,7 @@ function mp_test_step()
                 case "obj":      ok = asset_get_index(c[2]) >= 0 && instance_exists(asset_get_index(c[2])); break;
                 case "noobj":    ok = asset_get_index(c[2]) < 0 || !instance_exists(asset_get_index(c[2])); break;
                 case "spectating": ok = mp_spectating(); break;
+                case "inactive": ok = !mp_active(); break;
                 case "present":  ok = mp_active() && instance_exists(obj_mainchara) && !mp_spectating(); break;
                 case "event":    ok = mp_ev_busy(); break;
                 case "noevent":  ok = !mp_ev_busy() && global.mp_ev.phase == 0; break;

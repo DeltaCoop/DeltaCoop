@@ -194,6 +194,7 @@ function mp_chars_restore()
 {
     with (obj_mainchara)
     {
+        if (variable_instance_exists(id, "mp_spec_hid") && mp_spec_hid) { visible = true; mp_spec_hid = false; }
         if (variable_instance_exists(id, "mp_skin_char") && mp_skin_char != 1)
         {
             var cur = [dsprite, rsprite, usprite, lsprite];
