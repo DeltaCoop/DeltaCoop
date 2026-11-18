@@ -40,20 +40,26 @@ function mp_on(event, callback)
 
 function mp_api_fire(event, arg)
 {
+    if (!variable_global_exists("mp_listeners")) exit;
     var a = ds_map_find_value(global.mp_listeners, event);
     if (is_undefined(a)) exit;
-    for (var i = 0; i < array_length(a); i++) a[i](arg);
+    // a mod's error is logged and contained (never stops the game or the other mods)
+    for (var i = 0; i < array_length(a); i++)
+    {
+        try { a[i](arg); }
+        catch (e) { mp_error("mod callback '" + event + "'", e); }
+    }
 }
 
 /// Send a custom event to other players (reliable, ordered). target: 0 = everyone
 /// else, 255 = the host, or a player id. data may be a string, a number or a struct.
-function mp_event_send(name, data, target = 0)
+function mp_event_send(name, data, target = 0, reliable = true)
 {
     if (!mp_active()) return false;
     var b = mp_msg_begin(7);
     buffer_write(b, buffer_string, name);
     buffer_write(b, buffer_string, json_stringify({ v: data }));
-    mp_msg_send(1, target);
+    mp_msg_send(reliable ? 1 : 0, target);
     return true;
 }
 
@@ -73,7 +79,11 @@ function mp_api_on_event(from, buf)
     if (is_undefined(a)) exit;
     var data = undefined;
     try { data = json_parse(raw).v; } catch (e) { mp_log("bad event payload for " + name); exit; }
-    for (var i = 0; i < array_length(a); i++) a[i](from, data);
+    for (var i = 0; i < array_length(a); i++)
+    {
+        try { a[i](from, data); }
+        catch (e) { mp_error("mod event '" + name + "'", e); }
+    }
 }
 
 /// Add a global variable to the host-authoritative shared state.

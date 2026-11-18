@@ -8,7 +8,7 @@
 function mp_init()
 {
     global.mp_version      = "0.7.1";
-    global.mp_api_version  = 2;
+    global.mp_api_version  = 3;
     global.mp_chapter      = variable_global_exists("chapter") ? global.chapter : 1;
     global.mp_local_id     = 0;
     global.mp_remotes      = ds_map_create();          // pid -> obj_mp_remote instance
@@ -43,6 +43,7 @@ function mp_init()
     mp_bt_init();
     mp_story_init();
     mp_api_init();
+    mp_sdk_init();
     mp_test_init();
     mp_log("init: chapter " + string(global.mp_chapter) + ", sidecar port " + string(global.mp_port));
 }
@@ -64,6 +65,7 @@ function mp_step_begin()
         mp_log("the host is unreachable - playing on alone (saving stays off; the session resumes if the host returns)");
         mp_on_session_end();
         mp_toast_show("Lost the host - playing on alone (saving is off)");
+        mp_api_fire("host_lost", 1);
     }
     global.mp_active_last = act;
     // (Re)announce ourselves until the sidecar answers; it may start after the game.
@@ -87,6 +89,7 @@ function mp_step()
     mp_ui_step();
     mp_test_step();
     mp_prefs_tick();
+    mp_api_fire("step", global.mp_frames);
     if (!mp_active()) exit;
     mp_host_autoload();
     mp_chars_step();
@@ -127,6 +130,9 @@ function mp_step_end()
     mp_ready_step();
     mp_bt_step();
     mp_status_step();
+    mp_sync_step();
+    mp_scene_host_step();
+    mp_api_fire("step_end", global.mp_frames);
 }
 
 function mp_cleanup()
@@ -418,6 +424,7 @@ function mp_on_session_start()
     mp_log("session ACTIVE: we are P" + string(global.mp_local_id) + " as " + mp_char_name(mp_my_char()) + (mp_is_host() ? " (host)" : ""));
     mp_world_session_start();
     if (!mp_is_host()) global.mp_guest_tainted = true;
+    mp_mods_announce();
     // Only when the chapter was launched by the lobby (the session is already running
     // as the chapter boots) - never in the middle of a game.
     global.mp_autoload = mp_is_host() && global.mp_lobby.slot >= 0 && global.mp_frames < 600 && !instance_exists(obj_mainchara);
@@ -440,7 +447,7 @@ function mp_on_peer(pid, joined)
     else        mp_toast_show(mp_player_name(pid) + " left");
     if (joined) mp_status_resend();
     else mp_dlg_on_player_left(pid);
-    if (joined && mp_active() && mp_is_host()) { mp_world_send_snapshot(pid); mp_bt_catch_up(pid); }
+    if (joined && mp_active() && mp_is_host()) { mp_world_send_snapshot(pid); mp_bt_catch_up(pid); mp_sync_send_all(pid); }
     mp_api_fire(joined ? "player_joined" : "player_left", pid);
 }
 

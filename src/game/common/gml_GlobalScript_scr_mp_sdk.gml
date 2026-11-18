@@ -1,0 +1,538 @@
+/// DeltaCoop SDK (API version 3): players, synced objects, mod scenes, dialogue helper,
+/// mod compatibility. Design and usage: docs/SDK_DESIGN.md, docs/MODDING_API.md.
+/// Everything works without a session too (acts locally), so SDK mods stay single-player safe.
+///
+/// Game messages: 42 SYNC-VARS (owner -> all), 43 SYNC-CTRL (host -> all: 1 spawn, 2 destroy,
+/// 3 owner), 45 MODS (all -> host), 46 SCENE-REQ (player -> host), 47 SCENE-STATE (host -> all),
+/// 48 SCENE-END (player -> host), 49 SYNC-REQ (player -> host: 1 spawn, 2 destroy).
+
+function mp_sdk_init()
+{
+    global.mp_sync = ds_map_create();            // key -> entry
+    global.mp_scene_cb = ds_map_create();        // name -> fn(data)
+    global.mp_scene_done_cb = ds_map_create();   // name -> fn(data)
+    global.mp_scene = { id: 0, name: "", phase: 0, data: undefined, ended: false };
+    global.mp_scene_h = undefined;               // host: { id, name, data, json, parts, ended: ds_map, t }
+    global.mp_scene_hnext = 0;
+    global.mp_mods_sent = false;
+}
+
+// ================================================================ players
+
+function mp_local_pid() { return global.mp_local_id; }
+function mp_host_pid()  { return 1; }
+
+/// Every lobby member: { pid, name, char, online, present, host, me }.
+function mp_players()
+{
+    var out = [];
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+        array_push(out, { pid: m[i].pid, name: mp_player_name(m[i].pid), char: m[i].char, online: m[i].online,
+                          present: mp_char_present(m[i].char), host: m[i].pid == 1, me: m[i].pid == global.mp_local_id });
+    return out;
+}
+
+/// Run a mod callback; an error is logged with where it came from and contained.
+function mp_sdk_call(where, fn, arg)
+{
+    try { fn(arg); }
+    catch (e) { mp_error("mod callback " + where, e); }
+}
+
+// ================================================================ synced objects
+
+function mp_sync_entry(key)
+{
+    return ds_map_find_value(global.mp_sync, key);
+}
+
+/// Adopt an instance that exists in every game (room-placed or created by the mod in every game).
+function mp_sync_register(inst, key, vars, owner = 0)
+{
+    var e = mp_sync_entry(key);
+    if (is_undefined(e))
+    {
+        e = { key: key, inst: inst, vars: vars, owner: owner, obj: (instance_exists(inst) ? object_get_name(inst.object_index) : ""),
+              rm: room, spawned: false, last: {}, t_send: 0, t_full: 0, values: {} };
+        ds_map_replace(global.mp_sync, key, e);
+    }
+    else { e.inst = inst; e.vars = vars; }
+    // values received before this game registered it
+    mp_sync_apply_values(e, e.values);
+    return e;
+}
+
+function mp_sync_owner_pid(e)
+{
+    return (e.owner == 0) ? 1 : e.owner;
+}
+
+function mp_sync_owner(key)
+{
+    var e = mp_sync_entry(key);
+    return is_undefined(e) ? 0 : mp_sync_owner_pid(e);
+}
+
+function mp_sync_is_mine(key)
+{
+    if (!mp_active()) return true;
+    var e = mp_sync_entry(key);
+    return !is_undefined(e) && mp_sync_owner_pid(e) == global.mp_local_id;
+}
+
+function mp_sync_get(key)
+{
+    var e = mp_sync_entry(key);
+    if (is_undefined(e) || !instance_exists(e.inst)) return noone;
+    return e.inst;
+}
+
+/// Create an object in every game (the host decides). vars: struct of initial variables.
+function mp_sync_spawn(object_name, key, px, py, vars = {}, owner = 0)
+{
+    if (!mp_active() || mp_is_host()) { mp_sync_host_spawn(object_name, key, px, py, vars, owner, room); exit; }
+    var b = mp_msg_begin(49);
+    buffer_write(b, buffer_u8, 1);
+    buffer_write(b, buffer_string, key);
+    buffer_write(b, buffer_string, json_stringify({ obj: object_name, x: px, y: py, vars: vars, owner: owner, rm: room }));
+    mp_msg_send(1, 255);
+}
+
+function mp_sync_destroy(key)
+{
+    if (!mp_active() || mp_is_host()) { mp_sync_host_ctrl(2, key, {}); exit; }
+    var b = mp_msg_begin(49);
+    buffer_write(b, buffer_u8, 2);
+    buffer_write(b, buffer_string, key);
+    buffer_write(b, buffer_string, "{}");
+    mp_msg_send(1, 255);
+}
+
+/// Host: hand a synced object to a player (0 = the host).
+function mp_sync_set_owner(key, pid)
+{
+    if (mp_active() && !mp_is_host()) { mp_log("mp_sync_set_owner: only the host decides ownership"); exit; }
+    mp_sync_host_ctrl(3, key, { owner: pid });
+}
+
+function mp_sync_host_spawn(object_name, key, px, py, vars, owner, rm)
+{
+    mp_sync_host_ctrl(1, key, { obj: object_name, x: px, y: py, vars: vars, owner: owner, rm: rm });
+}
+
+/// Host: apply a control decision locally and tell everybody.
+function mp_sync_host_ctrl(op, key, d)
+{
+    var js = json_stringify(d);
+    mp_sync_ctrl_apply(op, key, d);
+    if (!mp_active()) exit;
+    var b = mp_msg_begin(43);
+    buffer_write(b, buffer_u8, op);
+    buffer_write(b, buffer_string, key);
+    buffer_write(b, buffer_string, js);
+    mp_msg_send(1, 0);
+}
+
+function mp_sync_ctrl_apply(op, key, d)
+{
+    var e = mp_sync_entry(key);
+    if (op == 1)
+    {
+        if (is_undefined(e))
+        {
+            e = { key: key, inst: noone, vars: variable_struct_get_names(d.vars), owner: d.owner, obj: d.obj, rm: d.rm,
+                  spawned: true, last: {}, t_send: 0, t_full: 0, values: d.vars };
+            ds_map_replace(global.mp_sync, key, e);
+        }
+        else { e.spawned = true; e.obj = d.obj; e.rm = d.rm; e.owner = d.owner; }
+        e.values = d.vars;
+        if (variable_struct_exists(d, "x")) { e.values.x = d.x; e.values.y = d.y; }
+        // position is always part of a spawned object's synced state
+        var vv = e.vars;
+        var hasx = false, hasy = false;
+        for (var q = 0; q < array_length(vv); q++) { if (vv[q] == "x") hasx = true; if (vv[q] == "y") hasy = true; }
+        if (!hasx) array_push(vv, "x");
+        if (!hasy) array_push(vv, "y");
+        e.vars = vv;
+        mp_sync_materialize(e);
+        exit;
+    }
+    if (is_undefined(e)) exit;
+    if (op == 2)
+    {
+        if (instance_exists(e.inst)) with (e.inst) instance_destroy();
+        ds_map_delete(global.mp_sync, key);
+        exit;
+    }
+    if (op == 3)
+    {
+        e.owner = d.owner;
+        e.last = {};                                  // the new owner sends everything once
+        mp_api_fire("sync_owner", key);
+    }
+}
+
+/// A spawned object exists in the room it belongs to (created again when a player enters it).
+function mp_sync_materialize(e)
+{
+    if (!e.spawned || e.rm != room || instance_exists(e.inst)) exit;
+    var o = asset_get_index(e.obj);
+    if (o < 0) { mp_log("sync: object " + e.obj + " does not exist in this game (different mod build?)"); exit; }
+    var vx = variable_struct_exists(e.values, "x") ? e.values.x : 0;
+    var vy = variable_struct_exists(e.values, "y") ? e.values.y : 0;
+    e.inst = instance_create_depth(vx, vy, object_get_depth(o), o);
+    e.inst.mp_sync_key = e.key;
+    mp_sync_apply_values(e, e.values);
+}
+
+function mp_sync_apply_values(e, vals)
+{
+    if (!instance_exists(e.inst) || !is_struct(vals)) exit;
+    var names = variable_struct_get_names(vals);
+    for (var i = 0; i < array_length(names); i++)
+        variable_instance_set(e.inst, names[i], variable_struct_get(vals, names[i]));
+}
+
+function mp_sync_room_start()
+{
+    var k = ds_map_find_first(global.mp_sync);
+    while (!is_undefined(k))
+    {
+        var e = ds_map_find_value(global.mp_sync, k);
+        e.inst = noone;
+        mp_sync_materialize(e);
+        k = ds_map_find_next(global.mp_sync, k);
+    }
+}
+
+/// Owner side, every frame: send what changed (<= 15 Hz) and a full refresh every 2 s.
+function mp_sync_step()
+{
+    var k = ds_map_find_first(global.mp_sync);
+    while (!is_undefined(k))
+    {
+        var e = ds_map_find_value(global.mp_sync, k);
+        k = ds_map_find_next(global.mp_sync, k);
+        if (!instance_exists(e.inst)) { mp_sync_materialize(e); continue; }
+        if (mp_sync_owner_pid(e) != global.mp_local_id || !mp_active()) continue;
+        e.t_send += 1; e.t_full += 1;
+        if (e.t_send < 2) continue;
+        var full = e.t_full >= 60;
+        var out = {};
+        var any = false;
+        for (var i = 0; i < array_length(e.vars); i++)
+        {
+            var n = e.vars[i];
+            if (!mp_sync_has(e.inst, n)) continue;
+            var v = variable_instance_get(e.inst, n);
+            if (full || !variable_struct_exists(e.last, n) || variable_struct_get(e.last, n) != v)
+            {
+                variable_struct_set(out, n, v);
+                variable_struct_set(e.last, n, v);
+                any = true;
+            }
+        }
+        e.values = out;
+        if (!any) continue;
+        e.t_send = 0;
+        if (full) e.t_full = 0;
+        var b = mp_msg_begin(42);
+        buffer_write(b, buffer_string, e.key);
+        buffer_write(b, buffer_u16, e.rm);
+        buffer_write(b, buffer_string, json_stringify(out));
+        mp_msg_send(full ? 1 : 0, 0);
+    }
+}
+
+function mp_sync_on_vars(from, buf)
+{
+    var key = buffer_read(buf, buffer_string);
+    var rm = buffer_read(buf, buffer_u16);
+    var js = buffer_read(buf, buffer_string);
+    var e = mp_sync_entry(key);
+    var vals;
+    try { vals = json_parse(js); } catch (err) { exit; }
+    if (is_undefined(e)) exit;                                  // not registered here (yet)
+    if (from != mp_sync_owner_pid(e)) exit;                    // single writer
+    var names = variable_struct_get_names(vals);
+    for (var i = 0; i < array_length(names); i++) variable_struct_set(e.values, names[i], variable_struct_get(vals, names[i]));
+    mp_sync_apply_values(e, vals);
+}
+
+function mp_sync_on_ctrl(from, buf)
+{
+    var op = buffer_read(buf, buffer_u8);
+    var key = buffer_read(buf, buffer_string);
+    var js = buffer_read(buf, buffer_string);
+    if (from != 1) exit;
+    var d;
+    try { d = json_parse(js); } catch (err) { exit; }
+    mp_sync_ctrl_apply(op, key, d);
+}
+
+function mp_sync_on_req(from, buf)
+{
+    var op = buffer_read(buf, buffer_u8);
+    var key = buffer_read(buf, buffer_string);
+    var js = buffer_read(buf, buffer_string);
+    if (!mp_is_host()) exit;
+    var d;
+    try { d = json_parse(js); } catch (err) { exit; }
+    if (op == 1)
+    {
+        if (!is_undefined(mp_sync_entry(key))) { mp_log("sync: P" + string(from) + " asked to spawn " + key + " again - ignored"); exit; }
+        mp_sync_host_spawn(d.obj, key, d.x, d.y, d.vars, d.owner, d.rm);
+    }
+    if (op == 2)
+    {
+        var e = mp_sync_entry(key);
+        if (is_undefined(e)) exit;
+        if (from != mp_sync_owner_pid(e)) { mp_log("sync: P" + string(from) + " may not destroy " + key + " (not the owner)"); exit; }
+        mp_sync_host_ctrl(2, key, {});
+    }
+}
+
+/// Host: a player (re)joined - send them every spawned object and every owner.
+function mp_sync_send_all(pid)
+{
+    var k = ds_map_find_first(global.mp_sync);
+    while (!is_undefined(k))
+    {
+        var e = ds_map_find_value(global.mp_sync, k);
+        var vals = e.values;
+        if (instance_exists(e.inst))
+            for (var i = 0; i < array_length(e.vars); i++)
+                if (mp_sync_has(e.inst, e.vars[i])) variable_struct_set(vals, e.vars[i], variable_instance_get(e.inst, e.vars[i]));
+        var b = mp_msg_begin(43);
+        if (e.spawned)
+        {
+            buffer_write(b, buffer_u8, 1);
+            buffer_write(b, buffer_string, e.key);
+            buffer_write(b, buffer_string, json_stringify({ obj: e.obj, x: variable_struct_exists(vals, "x") ? vals.x : 0, y: variable_struct_exists(vals, "y") ? vals.y : 0, vars: vals, owner: e.owner, rm: e.rm }));
+        }
+        else
+        {
+            buffer_write(b, buffer_u8, 3);
+            buffer_write(b, buffer_string, e.key);
+            buffer_write(b, buffer_string, json_stringify({ owner: e.owner }));
+        }
+        mp_msg_send(1, pid);
+        k = ds_map_find_next(global.mp_sync, k);
+    }
+}
+
+// ================================================================ mod scenes
+
+function mp_scene_on(name, fn)       { ds_map_replace(global.mp_scene_cb, name, fn); }
+function mp_scene_on_done(name, fn)  { ds_map_replace(global.mp_scene_done_cb, name, fn); }
+function mp_scene_running(name)      { return global.mp_scene.phase == 1 && global.mp_scene.name == name; }
+
+/// Ask the host to play scene `name` for the whole party.
+function mp_scene_start(name, data = {})
+{
+    if (!mp_active())
+    {
+        global.mp_scene = { id: 0, name: name, phase: 1, data: data, ended: false };
+        var fn = ds_map_find_value(global.mp_scene_cb, name);
+        if (!is_undefined(fn)) mp_sdk_call("scene " + name, fn, data);
+        exit;
+    }
+    if (mp_is_host()) { mp_scene_host_start(global.mp_local_id, name, json_stringify(data)); exit; }
+    var b = mp_msg_begin(46);
+    buffer_write(b, buffer_string, name);
+    buffer_write(b, buffer_string, json_stringify(data));
+    mp_msg_send(1, 255);
+}
+
+/// This game finished its copy of the scene.
+function mp_scene_end(name)
+{
+    var s = global.mp_scene;
+    if (s.phase != 1 || s.name != name || s.ended) exit;
+    s.ended = true;
+    if (!mp_active())
+    {
+        s.phase = 0;
+        var fn = ds_map_find_value(global.mp_scene_done_cb, name);
+        if (!is_undefined(fn)) mp_sdk_call("scene done " + name, fn, s.data);
+        exit;
+    }
+    if (mp_is_host()) mp_scene_host_end(global.mp_local_id, s.id);
+    else
+    {
+        var b = mp_msg_begin(48);
+        buffer_write(b, buffer_u16, s.id);
+        mp_msg_send(1, 255);
+    }
+}
+
+function mp_scene_host_start(from, name, js)
+{
+    if (!is_undefined(global.mp_scene_h)) { mp_log("scene " + name + " requested by P" + string(from) + " while " + global.mp_scene_h.name + " runs - ignored"); exit; }
+    global.mp_scene_hnext = (global.mp_scene_hnext mod 60000) + 1;
+    var parts = [];
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++) if (m[i].online) array_push(parts, m[i].pid);
+    global.mp_scene_h = { id: global.mp_scene_hnext, name: name, json: js, parts: parts, ended: ds_map_create(), t: current_time };
+    mp_log("host: mod scene " + name + " (" + string(global.mp_scene_hnext) + ") for " + string(array_length(parts)) + " players");
+    mp_scene_broadcast(1);
+}
+
+function mp_scene_broadcast(phase)
+{
+    var h = global.mp_scene_h;
+    var b = mp_msg_begin(47);
+    buffer_write(b, buffer_u16, h.id);
+    buffer_write(b, buffer_u8, phase);
+    buffer_write(b, buffer_string, h.name);
+    buffer_write(b, buffer_string, h.json);
+    mp_msg_send(1, 0);
+    buffer_seek(b, buffer_seek_start, 4);
+    mp_scene_read_state(b);
+}
+
+function mp_scene_host_end(from, id_)
+{
+    var h = global.mp_scene_h;
+    if (is_undefined(h) || h.id != id_) exit;
+    ds_map_replace(h.ended, from, true);
+}
+
+function mp_scene_host_step()
+{
+    if (!mp_is_host()) exit;
+    var h = global.mp_scene_h;
+    if (is_undefined(h)) exit;
+    var done = true;
+    for (var i = 0; i < array_length(h.parts); i++)
+    {
+        var mem = mp_member(h.parts[i]);
+        if (is_undefined(mem) || !mem.online) continue;
+        if (!ds_map_exists(h.ended, h.parts[i])) done = false;
+    }
+    if (current_time - h.t > 300000) { mp_log("host: mod scene " + h.name + " timed out"); done = true; }
+    if (!done) exit;
+    mp_scene_broadcast(2);
+    ds_map_destroy(h.ended);
+    global.mp_scene_h = undefined;
+}
+
+function mp_scene_read_state(buf)
+{
+    var id_ = buffer_read(buf, buffer_u16);
+    var phase = buffer_read(buf, buffer_u8);
+    var name = buffer_read(buf, buffer_string);
+    var js = buffer_read(buf, buffer_string);
+    var data;
+    try { data = json_parse(js); } catch (err) { data = {}; }
+    if (phase == 1)
+    {
+        if (global.mp_scene.id == id_ && global.mp_scene.phase == 1) exit;     // duplicate
+        global.mp_scene = { id: id_, name: name, phase: 1, data: data, ended: false };
+        mp_log("mod scene " + name + " starts");
+        var fn = ds_map_find_value(global.mp_scene_cb, name);
+        if (is_undefined(fn)) { mp_log("mod scene " + name + " is not known in this game (mod missing?) - skipped"); mp_scene_end(name); exit; }
+        mp_sdk_call("scene " + name, fn, data);
+        exit;
+    }
+    if (global.mp_scene.id == id_) global.mp_scene.phase = 0;
+    mp_log("mod scene " + name + " finished everywhere");
+    var dfn = ds_map_find_value(global.mp_scene_done_cb, name);
+    if (!is_undefined(dfn)) mp_sdk_call("scene done " + name, dfn, data);
+}
+
+function mp_scene_on_req(from, buf)
+{
+    var name = buffer_read(buf, buffer_string);
+    var js = buffer_read(buf, buffer_string);
+    if (mp_is_host()) mp_scene_host_start(from, name, js);
+}
+
+function mp_scene_on_state(from, buf)
+{
+    if (from != 1) exit;
+    mp_scene_read_state(buf);
+}
+
+function mp_scene_on_end(from, buf)
+{
+    var id_ = buffer_read(buf, buffer_u16);
+    if (mp_is_host()) mp_scene_host_end(from, id_);
+}
+
+// ================================================================ dialogue helper
+
+/// Open the game's own text box with these pages. opts: { face (global.fc), expression
+/// (global.fe), typer }. Inside a mod scene every game opens the same box; outside one it
+/// is mirrored to the others like any other text.
+function mp_say(pages, opts = {})
+{
+    if (is_string(pages)) pages = [pages];
+    for (var i = 0; i < array_length(pages); i++)
+    {
+        var p = pages[i];
+        if (i == array_length(pages) - 1 && string_pos("%", p) == 0) p += "/%";
+        else if (string_char_at(p, string_length(p)) != "/" && string_pos("%", p) == 0) p += "/";
+        global.msg[i] = p;
+    }
+    global.msg[array_length(pages)] = "%%";
+    global.fc = variable_struct_exists(opts, "face") ? opts.face : 0;
+    global.fe = variable_struct_exists(opts, "expression") ? opts.expression : 0;
+    global.typer = variable_struct_exists(opts, "typer") ? opts.typer : 2;
+    if (variable_global_exists("interact") && global.interact == 0) global.interact = 1;
+    var dl = instance_create_depth(0, 0, object_get_depth(obj_dialoguer), obj_dialoguer);
+    dl.free = 1;
+    return dl;
+}
+
+// ================================================================ mod compatibility
+
+function mp_mods_announce()
+{
+    if (mp_is_host()) exit;
+    var b = mp_msg_begin(45);
+    buffer_write(b, buffer_string, json_stringify(global.mp_mods));
+    mp_msg_send(1, 255);
+}
+
+function mp_mods_on_list(from, buf)
+{
+    var js = buffer_read(buf, buffer_string);
+    if (!mp_is_host()) exit;
+    var theirs;
+    try { theirs = json_parse(js); } catch (err) { exit; }
+    var problems = "";
+    for (var i = 0; i < array_length(global.mp_mods); i++)
+    {
+        var mine = global.mp_mods[i];
+        var found = undefined;
+        for (var j = 0; j < array_length(theirs); j++) if (theirs[j].name == mine.name) found = theirs[j];
+        if (is_undefined(found)) problems += mine.name + " missing; ";
+        else if (string(found.version) != string(mine.version)) problems += mine.name + " " + string(found.version) + " (host " + string(mine.version) + "); ";
+    }
+    for (var j = 0; j < array_length(theirs); j++)
+    {
+        var known = false;
+        for (var i = 0; i < array_length(global.mp_mods); i++) if (global.mp_mods[i].name == theirs[j].name) known = true;
+        if (!known) problems += theirs[j].name + " only on their side; ";
+    }
+    if (problems == "") { mp_log("mods: P" + string(from) + " runs the same mods"); exit; }
+    mp_log("mods: P" + string(from) + " differs - " + problems);
+    mp_toast_show(mp_player_name(from) + " has different mods: " + problems);
+}
+
+
+/// variable_instance_exists() is false for GameMaker's built-in variables (x, y,
+/// image_index, ...), which are exactly what objects usually sync.
+function mp_sync_has(inst, n)
+{
+    switch (n)
+    {
+        case "x": case "y": case "image_index": case "image_speed": case "image_xscale": case "image_yscale":
+        case "image_angle": case "image_alpha": case "image_blend": case "sprite_index": case "visible": case "depth":
+        case "direction": case "speed": case "hspeed": case "vspeed":
+            return true;
+    }
+    return variable_instance_exists(inst, n);
+}

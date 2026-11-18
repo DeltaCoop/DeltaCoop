@@ -1,0 +1,2 @@
+# <object> persistent=0/1 visible=0/1 depth=<n>
+obj_demo_box persistent=0 visible=1 depth=-500

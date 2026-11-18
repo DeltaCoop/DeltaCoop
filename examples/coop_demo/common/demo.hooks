@@ -1,0 +1,4 @@
+;; The only hook an SDK mod needs: its init, called from DeltaCoop's controller.
+[append gml_Object_obj_mp_net_Create_0]
+demo_init();
+[end]

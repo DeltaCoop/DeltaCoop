@@ -38,6 +38,7 @@ function mp_test_init()
     global.mp_test_press = -1;
     global.mp_test_ask = false;
     global.mp_test_mash = [-1, 0];
+    global.mp_test_advance = 0;
     global.mp_test_watch = [];
     var t = environment_get_variable("DELTACOOP_TEST");
     if (!is_string(t) || string_length(t) == 0) exit;
@@ -81,6 +82,15 @@ function mp_after_input()
     {
         global.mp_test_mash[1] -= 1;
         if ((global.mp_test_mash[1] mod 3) == 0) { global.input_pressed[global.mp_test_mash[0]] = 1; global.input_held[global.mp_test_mash[0]] = 1; }
+    }
+    if (global.mp_test_advance > 0)
+    {
+        // advance:N - press Z whenever a page is fully shown, until the text has closed
+        global.mp_test_advance -= 1;
+        var wt = false;
+        with (obj_writer) if (halt != 0 && halt != 5 && siner > 2) wt = true;
+        if (wt && (global.mp_test_advance mod 8) == 0) { global.input_pressed[4] = 1; global.input_held[4] = 1; }
+        if (!instance_exists(obj_writer) && !instance_exists(obj_dialoguer)) global.mp_test_advance = 0;
     }
     if (global.mp_test_press >= 0)
     {
@@ -265,6 +275,10 @@ function mp_test_step()
             case "shot":  screen_save("shot_" + c[1] + ".png"); mp_log("TEST shot saved: shot_" + c[1] + ".png"); break;
             case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
             case "watch": array_push(global.mp_test_watch, c[1]); break;
+            case "call":
+                var fnc = asset_get_index(c[1]);
+                if (fnc >= 0) script_execute(fnc); else mp_log("TEST call: no function " + c[1]);
+                break;
             case "faceobj":
                 // stand just above the first instance of an object, facing down, so the
                 // player's own "check" rectangle (obj_mainchara Step, facing 0) covers it
@@ -294,6 +308,7 @@ function mp_test_step()
                 break;
             case "pref":  variable_struct_set(global.mp_prefs, c[1], real(c[2])); mp_prefs_changed(); break;
             case "press": global.mp_test_press = mp_test_dir(c[1]); break;
+            case "advance": global.mp_test_advance = real(c[1]); global.mp_test_wait = real(c[1]); exit;
             case "mash":
                 global.mp_test_mash = [mp_test_dir(c[1]), real(c[2])];
                 global.mp_test_wait = real(c[2]) + 1;

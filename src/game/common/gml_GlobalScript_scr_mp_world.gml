@@ -597,6 +597,8 @@ function mp_world_on_snapshot(from, buf)
 function mp_room_start()
 {
     mp_exit_room_start();
+    mp_sync_room_start();
+    mp_api_fire("room_start", room);
     if (!mp_active()) exit;
     if (global.mp_ex_transit)
     {
@@ -778,6 +780,13 @@ function mp_on_msg(from, type, buf, size)
         case 39: mp_ev_on_state(from, buf); break;
         case 40: mp_ev_on_end(from, buf); break;
         case 41: mp_dlg_on_at(from, buf); break;
+        case 42: mp_sync_on_vars(from, buf); break;
+        case 43: mp_sync_on_ctrl(from, buf); break;
+        case 45: mp_mods_on_list(from, buf); break;
+        case 46: mp_scene_on_req(from, buf); break;
+        case 47: mp_scene_on_state(from, buf); break;
+        case 48: mp_scene_on_end(from, buf); break;
+        case 49: mp_sync_on_req(from, buf); break;
     }
 }
 

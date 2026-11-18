@@ -1,9 +1,13 @@
-# DeltaCoop multiplayer API for mods (API version 2)
+# DeltaCoop multiplayer API for mods (API version 3)
 
 DeltaCoop exposes a small GML API so other DELTARUNE mods can be multiplayer-aware without touching
 the networking. The API lives in `src/game/common/gml_GlobalScript_scr_mp_api.gml`; the core is separate
-and may change freely behind it. `global.mp_api_version` is `2` (v0.7 added the cooperative-play
-functions and the `exit_go` / `ready_done` events; everything from version 1 is unchanged).
+and may change freely behind it. `global.mp_api_version` is `3` (v0.7 added the cooperative-play
+functions; API 3 adds the SDK: synced objects, mod scenes, `mp_say`, lifecycle callbacks, players,
+mod compatibility check — design in `docs/SDK_DESIGN.md`). Everything from versions 1 and 2 is unchanged.
+
+**Start here:** `examples/coop_demo/` is a complete SDK mod (synced object, ownership hand-over, mod scene,
+events) and is run by the automated test `python tools/coop_test.py sdk_demo`.
 
 A working example is in `examples/coop_wave/` (compiled against Chapter 1 in CI-style checks; its key
 press has not been exercised by an automated test).
@@ -168,6 +172,35 @@ There is no generic object replication yet. The supported pattern today: keep th
 tracked global (array/struct fields flattened to arrays) and let each game render it from there, or send
 your own events and apply them in `mp_event_on`. A first-class "synced object" helper is planned on top of
 these two primitives.
+
+## SDK (API 3)
+
+```gml
+// lifecycle - no hooks into DeltaCoop needed beyond calling your init from obj_mp_net Create
+mp_on("step", fn(frame));  mp_on("step_end", fn(frame));  mp_on("draw_gui", fn(scale));
+mp_on("room_start", fn(room));  mp_on("host_lost", fn(_));  mp_on("sync_owner", fn(key));
+
+mp_players()                              // [{ pid, name, char, online, present, host, me }]
+mp_local_pid(), mp_host_pid()
+mp_event_send(name, data, target = 0, reliable = true)
+
+// synced objects (one owner writes, everybody mirrors; host decides spawns/ownership)
+mp_sync_spawn("obj_my_thing", "my_mod:thing1", x, y, { hp: 3 }, owner = 0);
+mp_sync_register(inst, "my_mod:door7", ["image_index", "open"], owner = 0);
+mp_sync_get(key), mp_sync_is_mine(key), mp_sync_owner(key), mp_sync_set_owner(key, pid), mp_sync_destroy(key)
+
+// mod scenes (host starts, every game plays its copy, done when all finished)
+mp_scene_on("my_scene", function(data) { mp_say(["* Hello."], { face: 1 }); });
+mp_scene_on_done("my_scene", function(data) { ... });
+mp_scene_start("my_scene", { anything: 1 });   // from any player
+mp_scene_end("my_scene");                      // when your copy has finished (e.g. its text closed)
+
+mp_say(pages, { face, expression, typer })    // the game's own text box, DeltaCoop dialogue rules apply
+```
+Synced variables may include built-ins (`x`, `y`, `image_index`, ...). A non-owner's writes are
+overwritten by the owner. Spawned objects live in the room they were spawned in and are re-created on
+entering it; late joiners receive them. Mod callbacks run inside try/catch (errors are logged).
+On session start the host compares every player's registered mods and warns about differences.
 
 ## UI helpers
 

@@ -157,6 +157,7 @@ function mp_draw_gui()
     }
 
     mp_draw_coop_gui(s);
+    mp_api_fire("draw_gui", s);
     if (mp_host_lost() && global.mp_lobby.started)
     {
         draw_set_halign(fa_center);

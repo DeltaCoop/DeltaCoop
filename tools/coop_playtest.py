@@ -63,6 +63,16 @@ SCENARIOS = {
         B=_db + "until:battle;until:charturn:0;wait:30;dump:B0;until:inactive;wait:30;dump:B1;mash:z:450;wait:30;dump:B2;"
                 "save:0;wait:30;until:active;until:world;wait:90;dump:B3;wait:600",
     ),
+    # SDK (API 3) with the example mod examples/coop_demo built in.
+    "sdk_demo": dict(
+        seconds=120, mods=["examples/coop_demo"],
+        A=_da + "wait:30;call:demo_spawn;wait:60;call:demo_dump;call:demo_move;wait:40;call:demo_dump;flag:700:1;wait:20;call:demo_give;wait:60;flag:701:1;"
+                "until:flag:702:1;wait:60;call:demo_dump;call:demo_scene;until:dlg;advance:600;wait:120;"
+                "call:demo_dump;call:demo_hello;wait:30;call:demo_destroy;wait:60;call:demo_dump;flag:703:1;wait:600",
+        B=_db.replace("until:linked;", "until:linked;call:demo_register_other_version;", 1)
+                + "until:flag:700:1;wait:30;call:demo_dump;until:flag:701:1;wait:30;call:demo_move;wait:40;call:demo_dump;flag:702:1;"
+                "until:dlg;wait:30;until:nodlg;wait:200;call:demo_dump;until:flag:703:1;wait:30;call:demo_dump;wait:600",
+    ),
     # The Lancer scene starts from the position (obj_mainchara.x >= 1060) in Kris's game.
     "story_lancer": dict(seconds=120, A=_LANCER_A, B=_LANCER_B),
     # Same with 120-200 ms latency and reordering on every packet in both directions.
@@ -173,6 +183,27 @@ def check_host_lost(ck, A, B, C, ta, tb, tc):
     ck("when the host came back the guest rejoined with the host's world", "the host is back" in tb and _f(B.get("B3"), "active") == "1" and _f(B.get("B3"), "world") == "1")
 
 
-CHECKS = {"host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
+def _demos(t):
+    return re.findall(r"DEMO (.*)", t)
+
+
+def check_sdk_demo(ck, A, B, C, ta, tb, tc):
+    da, db = _demos(ta), _demos(tb)
+    ck("demo dumps present in both games", len(da) >= 5 and len(db) >= 4)
+    if len(da) < 5 or len(db) < 4: return
+    bx = lambda d: (re.search(r"box=(\S+)", d) or [None, None])[1]
+    ck("host spawned the box; the guest has it too", bx(da[0]) not in (None, "none") and bx(db[0]) not in (None, "none"))
+    ck("owner's move (host) reached the guest: same position, new colour", bx(da[1]) == bx(db[0]) and "colour=" + str(0x40a0ff) in db[0])
+    ck("ownership handed to the guest", "owner=2" in da[2] and "mine=0" in da[2] and "owner=2 mine=1" in db[1])
+    ck("the new owner's move reached the host", bx(db[1]) == bx(da[2]))
+    ck("mod scene ran in both games and finished for the party", "demo: scene runs here" in ta and "demo: scene runs here" in tb
+       and "scene finished for the whole party" in ta and "scene finished for the whole party" in tb and "scene_done=1" in da[3])
+    ck("mod event delivered", "demo: hello from P1" in tb)
+    ck("destroyed everywhere", "box=none" in da[4] and "box=none" in db[-1])
+    ck("host noticed the guest's different mod list", "coop_demo_extra only on their side" in ta)
+    ck("no error from mod callbacks", "ERROR in mod" not in ta + tb)
+
+
+CHECKS = {"sdk_demo": check_sdk_demo, "host_lost": check_host_lost, "story_disconnect": check_story_disconnect, "control_lancer_solo": lambda ck, A, B, C, ta, tb, tc: ck("scene reached its end", _w(A.get("C2"), "obj_lancerchaseevent") is not None),
           "story_susie": check_story_susie, "story_lancer": check_story_lancer, "story_lancer_lag": check_story_lancer,
           "legend": check_legend, "follow_marker": check_follow_marker, "presence": check_presence, "repeat_text": check_repeat_text}

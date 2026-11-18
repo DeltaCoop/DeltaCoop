@@ -54,6 +54,32 @@ Requires real multiplayer testing: a real host crash / network loss over Steam.
 | `story_susie_lossy` (10% loss, 60–120 ms) | Simulated | 16/16 |
 | `dialog`, `vote` (no loss) after the fixes | Verified locally | 10/10, 5/5 |
 
+## Milestone 3 — SDK for mod authors, API 3 (done)
+
+**Design:** `docs/SDK_DESIGN.md`. **Code:** `src/game/common/gml_GlobalScript_scr_mp_sdk.gml`.
+**Example:** `examples/coop_demo/` (built into the test).
+
+- Lifecycle callbacks (`step`, `step_end`, `draw_gui`, `room_start`, `host_lost`, `sync_owner`), so a mod
+  needs one init hook only.
+- `mp_players()`, `mp_local_pid()`, `mp_host_pid()`; `mp_event_send(..., reliable)`.
+- **Synced objects:** spawn / register / destroy / ownership hand-over, a single writer, re-created
+  when a room is entered, late joiners receive them.
+- **Mod scenes:** host-started, every game plays its copy, done when all finished, `mp_say` for
+  text under DeltaCoop's dialogue rules.
+- **Mod compatibility check:** the host warns about missing or different mods.
+- Mod callbacks are isolated by try/catch.
+
+Bug found while testing: built-in variables (`x`, `y`) were never added to a spawned object's synced
+list (struct aliasing in the spawn code); fixed.
+
+| Test | Category | Result |
+|---|---|---|
+| `sdk_demo`: spawn, owner move reaches the guest, ownership to the guest, guest's move reaches the host, mod scene in both games + done callback, mod event, destroy everywhere, mod-mismatch warning, no mod errors | Verified locally | 12/12 |
+| `core`, `dialog`, `story_susie` after the SDK integration | Verified locally | 24/24, 10/10, 16/16 |
+
+Not yet tested: a late joiner receiving synced objects; synced objects across room changes; a mod scene
+while a player is offline.
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 

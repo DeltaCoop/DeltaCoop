@@ -49,8 +49,12 @@ def original(dr, rel):
     return os.path.join(dr, rel)
 
 
+EXTRA_MODS = []   # extra mod roots built after DeltaCoop (scenario "mods")
+
+
 def patch(src, dst, target, tag):
-    r = subprocess.run([PATCHER, "--in", src, "--out", dst, "--mod", os.path.join(ROOT, "src", "game"), "--target", target,
+    mods = ";".join([os.path.join(ROOT, "src", "game")] + [os.path.join(ROOT, m) for m in EXTRA_MODS])
+    r = subprocess.run([PATCHER, "--in", src, "--out", dst, "--mod", mods, "--target", target,
                         "--savedir", f"DELTARUNE_coop{tag}", "--umt", UMT], capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit(f"patch failed ({target})")
@@ -146,6 +150,7 @@ def main():
     scen = next((a for a in sys.argv[1:] if not a.startswith("--")), "core")
     chapter = int(sys.argv[sys.argv.index("--chapter") + 1]) if "--chapter" in sys.argv else 1
     sc = SCENARIOS[scen]
+    EXTRA_MODS[:] = sc.get("mods", [])
     dr = find_deltarune()
     subprocess.run(["taskkill", "/F", "/IM", "DeltaCoopSidecar.exe"], capture_output=True)
     inst = []

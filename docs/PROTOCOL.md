@@ -108,6 +108,13 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 39 | EV-STATE | host→all | `u16 event, u8 phase (1 running, 2 done), u8 owner, u16 room, f32 x, f32 y, u8 facing, s32 checkedInstance, s16 itsObject` |
 | 40 | EV-END | player→host | `u16 event, u8 watched (our copy could not start)` |
 | 41 | DLG-AT | any→all | `str key, u8 page` — the page this game shows fully (repeated every 2 s while waiting) |
+| 42 | SYNC-VARS | owner→all | `str key, u16 room, str json` (changes ≤15 Hz unreliable; full refresh every 2 s reliable) |
+| 43 | SYNC-CTRL | host→all/one | `u8 op (1 spawn, 2 destroy, 3 owner), str key, str json` |
+| 45 | MODS | player→host | `str json` (registered mods) |
+| 46 | SCENE-REQ | player→host | `str name, str json` |
+| 47 | SCENE-STATE | host→all | `u16 id, u8 phase (1 start, 2 done), str name, str json` |
+| 48 | SCENE-END | player→host | `u16 id` |
+| 49 | SYNC-REQ | player→host | `u8 op (1 spawn, 2 destroy), str key, str json` |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename
