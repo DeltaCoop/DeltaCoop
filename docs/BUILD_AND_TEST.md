@@ -44,7 +44,35 @@ game windows for one to three minutes. Each instance keeps personal settings in 
 (`screen_save`) as `shot_NAME.png` in its dev save area — the desktop is never captured. Every run also
 fails if a GameMaker error window is open.
 
-## Results of the final v0.7 run (2026-11-18, one PC, loopback UDP)
+## Results of the v0.7.1 regression (2026-11-18, one PC, loopback UDP, one scenario at a time)
+
+Run with `tools/run_one.py` (memory guard). Every scenario passed after the fixes noted; failures are listed.
+
+| Scenario | Result |
+|---|---|
+| `DeltaCoopSidecar selftest` (built and packaged) | 9/9 |
+| `solo` | 9/9 |
+| `dialog` | failed 4/10, then 9/10 → two bugs fixed (a watching Kris lost Z/arrows; choice lost when the close arrived with it) → 10/10 (run twice) |
+| `dialog2` | 8/8 (also after the fixes) |
+| `repeat_text` | 6/6 (also after the fixes) |
+| `vote` | failed 2/5 (same bug: arrows removed while watching) → 5/5 (run twice) |
+| `exits` / `exits2` | 11/11 / 6/6 |
+| `ready` | 6/6 |
+| `battle` / `buster` / `items` | 15/15 / 4/4 / 8/8 |
+| `collision` | 7/7 |
+| `core` | 21/23 → checks updated to the presence rules (Susie not in the save's party → the guest watches) → 24/24 |
+| `lobby` | 10/11 → same check update → 11/11 |
+| `legend` | 5/5 |
+| `story_susie` | 16/16 (run twice) |
+| `story_lancer` | 7/7 |
+| `story_lancer_lag` | aborted once by the memory guard (another program took ~2.8 GB) → 7/7 |
+| `story_disconnect` | 6/6 (run twice) |
+| `follow_marker` / `presence` / `control_lancer_solo` | 4/4 / 6/6 / 3/3 |
+| `smoke` Ch.2–5 | 5/8 (Noelle's player now watches until she is in the party; scenario updated to party 1,2,4) → 8/8 each |
+
+None of the final runs showed a GameMaker error window. **Not tested between two computers over Steam.**
+
+## Results of the earlier v0.7 run (2026-11-18, one PC, loopback UDP)
 
 | Scenario | Players | Result |
 |---|---|---|
