@@ -164,6 +164,7 @@ def main():
         open(prefs, "w").write(sc.get("prefs", {}).get(tag, "{}"))
         senv = dict(os.environ, DELTACOOP_BLACKOUT=bo, DELTACOOP_PREFS=prefs)
         if sc.get("lag"): senv["DELTACOOP_LAG"] = sc["lag"]
+        if sc.get("loss"): senv["DELTACOOP_LOSS"] = str(sc["loss"])
         slog = open(os.path.join(DEV, f"sidecar_{tag}.log"), "w")
         side = subprocess.Popen([SIDECAR, "run", "--backend", "udp", "--peer-port", str(pport), "--game-port", str(gport),
                                  "--name", names[tag]], stdout=slog, stderr=subprocess.STDOUT,

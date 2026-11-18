@@ -35,6 +35,7 @@ function mp_dlg_init()
     global.mp_dlg_froze    = false;
     global.mp_dlg_tokens   = [];              // [{ key, page, kind, t }]  kind 0 next, 1 skip
     global.mp_dlg_choice   = ds_map_create(); // key -> chosen value (from the authority / vote)
+    global.mp_dlg_cursor   = ds_map_create(); // key -> the authority's cursor (applied when our box appears)
     global.mp_dlg_known    = ds_map_create(); // key -> { n, t }: our OWN (non-mirror) boxes with this text not yet matched to an announcement
     global.mp_dlg_pending  = [];              // DLG-BEGINs waiting to become mirrors
     global.mp_dlg_tracked  = [];              // [{ inst, key, page, halt, begun }]
@@ -524,7 +525,13 @@ function mp_dlg_choicer_tick(c, key, vkey, auth, chosen)
         buffer_write(b, buffer_string, key);
         buffer_write(b, buffer_s8, c.mychoice);
         buffer_write(b, buffer_u8, 0);
-        mp_msg_send(0, 0);
+        mp_msg_send(1, 0);          // reliable: rare, and a lost one would leave a wrong cursor
+    }
+    // the authority's cursor, also when it moved before our box appeared
+    if (!auth && vkey == "" && key != "")
+    {
+        var cur = ds_map_find_value(global.mp_dlg_cursor, key);
+        if (!is_undefined(cur) && c.mychoice != cur) c.mychoice = cur;
     }
     if (!is_undefined(chosen) && c.canchoose == 1)
     {
@@ -543,6 +550,7 @@ function mp_dlg_on_choice(from, buf)
     var final = buffer_read(buf, buffer_u8);
     if (from != mp_dlg_authority()) exit;
     if (final) { ds_map_replace(global.mp_dlg_choice, key, v); exit; }
+    ds_map_replace(global.mp_dlg_cursor, key, v);
     if (mp_choicer_key() != key) exit;
     with (obj_choicer_neo) if (choiced == 0) mychoice = v;
     with (obj_choicer_old) if (choiced == 0) mychoice = v;

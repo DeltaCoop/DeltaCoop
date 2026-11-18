@@ -36,6 +36,24 @@ the host's world, which the guest's game holds in memory, would have been writte
 
 Requires real multiplayer testing: a real host crash / network loss over Steam.
 
+## Milestone 2 — packet loss (done)
+
+**Change.** The test sidecar can drop a share of outgoing packets (`DELTACOOP_LOSS`, with latency
+`DELTACOOP_LAG`). Two real bugs showed up under loss:
+- choice-cursor updates were sent unreliably, so a lost one left the cursor on the wrong option for the
+  others; they are now reliable (rare messages);
+- a cursor move that arrived before a game's mirrored choice box existed was dropped; the last cursor per
+  question is now remembered and applied when the box appears.
+
+**Tests.**
+
+| Test | Category | Result |
+|---|---|---|
+| `dialog_lossy` (10% loss, 60–120 ms) | Simulated | 10/10 (after the fixes) |
+| `battle_lossy` (3 players, 10% loss, 60–120 ms) | Simulated | 15/15 |
+| `story_susie_lossy` (10% loss, 60–120 ms) | Simulated | 16/16 |
+| `dialog`, `vote` (no loss) after the fixes | Verified locally | 10/10, 5/5 |
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 

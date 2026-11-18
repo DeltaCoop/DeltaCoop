@@ -26,6 +26,8 @@ public sealed class UdpTransport : ITransport
         _blackoutFile = Environment.GetEnvironmentVariable("DELTACOOP_BLACKOUT");
         // TEST ONLY: DELTACOOP_LAG="base,jitter" (ms) delays every outgoing packet by
         // base + random(0..jitter); jitter reorders packets (the reliable channel must cope).
+        // TEST ONLY: DELTACOOP_LOSS="percent" drops that share of outgoing packets at random.
+        if (int.TryParse(Environment.GetEnvironmentVariable("DELTACOOP_LOSS"), out var loss)) _lossPct = Math.Clamp(loss, 0, 90);
         var lag = Environment.GetEnvironmentVariable("DELTACOOP_LAG");
         if (!string.IsNullOrWhiteSpace(lag))
         {
@@ -36,6 +38,8 @@ public sealed class UdpTransport : ITransport
     }
 
     private readonly int _lagBase, _lagJitter;
+    private readonly int _lossPct;
+    public long DroppedForTest { get; private set; }
     private readonly List<(long due, ulong peer, byte[] data)> _delayed = new();
     private readonly Random _rng = new(12345);
 
@@ -99,6 +103,7 @@ public sealed class UdpTransport : ITransport
     public void Send(ulong peer, byte[] data)
     {
         if (Blackout()) return;
+        if (_lossPct > 0 && _rng.Next(100) < _lossPct) { DroppedForTest++; return; }
         if (_lagBase > 0 || _lagJitter > 0)
         {
             _delayed.Add((Environment.TickCount64 + _lagBase + (_lagJitter > 0 ? _rng.Next(_lagJitter + 1) : 0), peer, data));

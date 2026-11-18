@@ -40,7 +40,7 @@ NEW_SCENARIOS = {
     # Kris player moves it on; a story question is answered by Kris for everyone.
     "dialog": dict(
         seconds=75, players=["A", "B", "C"],
-        A=P_A + "until:hasmirror;wait:20;dump:D1;wait:30;press:z;wait:30;dump:D2;press:z;wait:45;dump:D3;"
+        A=P_A + "until:hasmirror;wait:20;dump:D1;until:waiting;wait:10;press:z;wait:30;dump:D2;until:waiting;wait:10;press:z;wait:45;dump:D3;"
                 "wait:60;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:r;wait:60;dump:D4;wait:40;press:z;until:nochoice;wait:40;dump:D5;wait:900",
         B=P_B + "talk:* Hello from Susie./|* Second page./;until:dlg;wait:20;press:z;wait:20;dump:D1;until:nodlg;wait:10;dump:D3;"
                 "until:choice;wait:20;press:l;wait:20;dump:D4;until:nochoice;wait:40;dump:D5;wait:900",
@@ -317,3 +317,18 @@ SCENARIO_CHECKS.update({"repro_lancer": lambda ck, A, B, C, ta, tb, tc: ck("ran"
 from coop_playtest import SCENARIOS as _PT, CHECKS as _PTC
 NEW_SCENARIOS.update(_PT)
 SCENARIO_CHECKS.update(_PTC)
+
+
+# ---------------------------------------------------------------- network stress (simulated)
+import copy as _copy
+for _name in ("battle", "story_susie", "dialog"):
+    pass
+_bl = dict(NEW_SCENARIOS["battle"]); _bl["lag"] = "60,60"; _bl["loss"] = 10; _bl["seconds"] = 190
+NEW_SCENARIOS["battle_lossy"] = _bl
+SCENARIO_CHECKS["battle_lossy"] = SCENARIO_CHECKS["battle"]
+_sl = dict(NEW_SCENARIOS["story_susie"]); _sl["lag"] = "60,60"; _sl["loss"] = 10; _sl["seconds"] = 200
+NEW_SCENARIOS["story_susie_lossy"] = _sl
+SCENARIO_CHECKS["story_susie_lossy"] = SCENARIO_CHECKS["story_susie"]
+_dl = dict(NEW_SCENARIOS["dialog"]); _dl["lag"] = "60,60"; _dl["loss"] = 10; _dl["seconds"] = 100
+NEW_SCENARIOS["dialog_lossy"] = _dl
+SCENARIO_CHECKS["dialog_lossy"] = SCENARIO_CHECKS["dialog"]
