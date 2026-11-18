@@ -40,6 +40,28 @@ public static class SelfTests
     private static readonly List<string> Failures = new();
     private static void Check(bool ok, string what) { if (!ok) Failures.Add(what); }
 
+    // Lobby friend list (playtest 2026-11-18): friends playing the same game first, offline last.
+    private static void FriendList()
+    {
+        var input = new List<(int id, string name, byte status)>
+        {
+            (1, "zed", 0), (2, "Anna", 1), (3, "bob", 2), (4, "carl", 0), (5, "alice", 2), (6, "Dora", 1),
+        };
+        var sorted = DeltaCoop.Sidecar.Steam.FriendOrder.Sort(input);
+        var names = string.Join(",", sorted.Select(f => f.name));
+        Check(names == "alice,bob,Anna,Dora,carl,zed", "order was " + names);
+        Check(sorted.Count == input.Count, "no friend lost");
+        // stable: the same input gives the same order (the list must not jump between refreshes)
+        var again = string.Join(",", DeltaCoop.Sidecar.Steam.FriendOrder.Sort(input.AsEnumerable().Reverse()).Select(f => f.name));
+        Check(again == names, "order depends on Steam's enumeration order: " + again);
+    }
+
+    // The 0.8 game messages changed (exit doors, interaction replay): the protocol number must too.
+    private static void VersionMix()
+    {
+        Check(DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion == 8, "protocol version is " + DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion);
+    }
+
     public static int RunAll()
     {
         var tests = new (string name, Action run)[]
@@ -53,6 +75,8 @@ public static class SelfTests
             ("incompatible protocol version is rejected and logged once", VersionOnce),
             ("fifth player is refused (lobby full)", Full),
             ("10 simulated minutes, good WAN: no desync of lobby or messages", Soak),
+            ("friend list order: playing this game, online, offline; by name", FriendList),
+            ("protocol version is 8 (0.8 game messages differ from 0.7.1)", VersionMix),
         };
         Console.WriteLine("=== DeltaCoop session self-tests ===");
         int failed = 0;

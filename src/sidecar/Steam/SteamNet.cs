@@ -1,3 +1,4 @@
+using System.Linq;
 using DeltaCoop.Sidecar.Session;
 using DeltaCoop.Sidecar.Transport;
 using Steamworks;
@@ -112,6 +113,29 @@ public sealed class SteamManager : IDisposable
             list.Add((fid, SteamFriends.GetFriendPersonaName(fid), true));
         }
         return list;
+    }
+
+    /// <summary>
+    /// Every friend with an activity status for the lobby's invite list:
+    /// 2 = playing this application (the app id Steam was started with - Spacewar 480 for the
+    /// test package), 1 = online, 0 = offline. Sorted: playing first, then online, offline last;
+    /// by name inside each group (stable, so the list does not jump between refreshes).
+    /// </summary>
+    public List<(CSteamID id, string name, byte status)> GetFriends(int max = 100)
+    {
+        var list = new List<(CSteamID id, string name, byte status)>();
+        if (!Initialized) return list;
+        uint app = SteamUtils.GetAppID().m_AppId;
+        int fc = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
+        for (int i = 0; i < fc; i++)
+        {
+            var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
+            byte st = 0;
+            if (SteamFriends.GetFriendPersonaState(fid) != EPersonaState.k_EPersonaStateOffline) st = 1;
+            if (SteamFriends.GetFriendGamePlayed(fid, out FriendGameInfo_t g) && g.m_gameID.AppID().m_AppId == app) st = 2;
+            list.Add((fid, SteamFriends.GetFriendPersonaName(fid), st));
+        }
+        return FriendOrder.Sort(list).Take(max).ToList();
     }
 
     public bool InviteToLobby(CSteamID friend)

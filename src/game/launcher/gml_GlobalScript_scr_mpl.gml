@@ -19,6 +19,7 @@ function mpl_init()
         global.mpl_first = true;
         global.mpl_launched = false;
         global.mpl_friends = [];
+        global.mpl_fscroll = 0;            // first friend row shown (the list scrolls)
         global.mpl_test = [];
         global.mpl_test_pc = 0;
         global.mpl_test_wait = 0;
@@ -155,9 +156,16 @@ function mpl_async()
         {
             var fid = buffer_read(buf, buffer_string);
             var fname = buffer_read(buf, buffer_string);
-            array_push(fl, { id: fid, name: fname });
+            var fst = buffer_read(buf, buffer_u8);
+            array_push(fl, { id: fid, name: fname, status: fst });
         }
+        // the list refreshes every 2 s and may reorder: keep the cursor on the same friend
+        var keep_id = "";
+        if (global.mpl_sub == 1 && global.mpl_cursor < array_length(global.mpl_friends)) keep_id = global.mpl_friends[global.mpl_cursor].id;
         global.mpl_friends = fl;
+        if (keep_id != "")
+            for (var i = 0; i < array_length(fl); i++) if (fl[i].id == keep_id) { global.mpl_cursor = i; break; }
+        mpl_friend_scroll();
         exit;
     }
     if (op != 0x84) exit;
@@ -352,7 +360,7 @@ function mpl_activate(item, dir)
             else mpl_cmd_u8(0x05, me.ready ? 0 : 1);
             break;
         case "start": mpl_cmd(0x0A); break;
-        case "invite": global.mpl_sub = 1; global.mpl_cursor = 0; break;
+        case "invite": global.mpl_sub = 1; global.mpl_cursor = 0; global.mpl_fscroll = 0; break;
         case "friend": mpl_cmd_str(0x06, global.mpl_friends[item.value].id); mpl_say("Invited " + global.mpl_friends[item.value].name); break;
         case "friends_back": global.mpl_sub = 0; global.mpl_cursor = 0; break;
         case "copy": clipboard_set_text(l.id); mpl_say("Lobby ID copied to clipboard"); break;
@@ -383,6 +391,13 @@ function mpl_step()
     if (n == 0) exit;
     if (down_p()) { global.mpl_cursor = (global.mpl_cursor + 1) mod n; audio_play_sound(7, 50, 0); }
     if (up_p())   { global.mpl_cursor = (global.mpl_cursor + n - 1) mod n; audio_play_sound(7, 50, 0); }
+    if (global.mpl_sub == 1)
+    {
+        // page through a long friend list
+        if (right_p()) { global.mpl_cursor = min(n - 1, global.mpl_cursor + mpl_friend_rows()); audio_play_sound(7, 50, 0); }
+        if (left_p())  { global.mpl_cursor = max(0, global.mpl_cursor - mpl_friend_rows()); audio_play_sound(7, 50, 0); }
+        mpl_friend_scroll();
+    }
     var cur = it[global.mpl_cursor];
     if (cur.kind == "chapter" || cur.kind == "save")
     {
@@ -466,6 +481,7 @@ function mpl_draw_canvas()
     var iy = 96;
     // the list fits above the status line whatever its length (host options added rows)
     var lh = min(24, floor((380 - iy) / max(1, array_length(global.mpl_items))));
+    if (global.mpl_sub == 1) { mpl_draw_friends(ix, iy); exit; }
 
     if (l.role != 0 && global.mpl_sub == 0)
     {
@@ -578,4 +594,59 @@ function mpl_test_step()
             mpl_log(s);
             break;
     }
+}
+
+
+// ---------------------------------------------------------------- friend list (scrolls)
+
+/// Friend rows that fit on screen (plus the Back row, which is always shown).
+function mpl_friend_rows() { return 13; }
+
+/// Keep the cursor inside the shown window.
+function mpl_friend_scroll()
+{
+    var rows = mpl_friend_rows();
+    var nf = array_length(global.mpl_friends);
+    var c = min(global.mpl_cursor, max(0, nf - 1));      // the Back row does not scroll
+    if (c < global.mpl_fscroll) global.mpl_fscroll = c;
+    if (c >= global.mpl_fscroll + rows) global.mpl_fscroll = c - rows + 1;
+    global.mpl_fscroll = clamp(global.mpl_fscroll, 0, max(0, nf - rows));
+}
+
+function mpl_draw_friends(ix, iy)
+{
+    var fl = global.mpl_friends;
+    var nf = array_length(fl);
+    var rows = mpl_friend_rows();
+    var lh = 20;
+    draw_set_color(c_white);
+    draw_text(40, iy - 18, "INVITE A FRIEND  (" + string(nf) + ")");
+    if (nf == 0) { draw_set_color(c_gray); draw_text(ix, iy, "No friends found."); }
+    var top = global.mpl_fscroll;
+    for (var r = 0; r < rows && top + r < nf; r++)
+    {
+        var i = top + r;
+        var f = fl[i];
+        var yy = iy + (r * lh);
+        var sel = (i == global.mpl_cursor);
+        if (sel) draw_sprite_ext(4, 0, ix - 28, yy + 2, 1, 1, 0, c_white, 1);
+        var col = (f.status == 0) ? c_dkgray : c_white;
+        if (sel) col = c_yellow;
+        draw_set_color(col);
+        draw_text(ix, yy, string_copy(f.name, 1, 24));
+        var tag = (f.status == 2) ? "playing" : ((f.status == 1) ? "online" : "offline");
+        draw_set_color((f.status == 2) ? c_lime : ((f.status == 1) ? c_white : c_dkgray));
+        draw_text(ix + 300, yy, tag);
+    }
+    draw_set_color(c_gray);
+    if (top > 0) draw_text(ix + 420, iy, "^ more");
+    if (top + rows < nf) draw_text(ix + 420, iy + ((rows - 1) * lh), "v more");
+    // the Back row, always visible below the list
+    var by = iy + (rows * lh) + 4;
+    var bsel = (global.mpl_cursor == nf);
+    if (bsel) draw_sprite_ext(4, 0, ix - 28, by + 2, 1, 1, 0, c_white, 1);
+    draw_set_color(bsel ? c_yellow : c_white);
+    draw_text(ix, by, "Back");
+    draw_set_color(c_gray);
+    draw_text(40, 410, "[Z] invite   [X] back   [LEFT/RIGHT] page");
 }

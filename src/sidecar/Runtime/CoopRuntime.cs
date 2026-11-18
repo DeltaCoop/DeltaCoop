@@ -119,7 +119,7 @@ public sealed class CoopRuntime
         }
 
         if (_role == Role.Host && _bridge.GameConnected && _bridge.GameContext == 0 && t - _lastFriendsPush >= 2.0)
-        { _lastFriendsPush = t; _bridge.SendFriends(_backend.OnlineFriends()); }
+        { _lastFriendsPush = t; _bridge.SendFriends(_backend.Friends()); }
     }
 
     // 0 idle, 1 creating, 2 hosting, 3 joining, 4 connected (client), 5 host lost

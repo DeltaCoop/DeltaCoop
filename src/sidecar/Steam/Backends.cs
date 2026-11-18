@@ -22,7 +22,7 @@ public interface ILobbyBackend : IDisposable
     bool Failed { get; }
     ulong HostKey { get; }                    // client: transport key of the host
     void Tick();
-    IReadOnlyList<(string id, string name)> OnlineFriends();
+    IReadOnlyList<(string id, string name, byte status)> Friends();
     bool Invite(string friendId);
     string TakePendingInvite();               // "" or a lobby id the user accepted an invite for
 }
@@ -44,8 +44,8 @@ public sealed class SteamBackend : ILobbyBackend
     public bool Failed => _mgr.LobbyFailed || FailedParse;
     public ulong HostKey => _mgr.HostId.m_SteamID;
     public void Tick() => _mgr.RunCallbacks();
-    public IReadOnlyList<(string id, string name)> OnlineFriends()
-        => _mgr.GetOnlineFriends().Select(f => (f.id.m_SteamID.ToString(), f.name)).ToList();
+    public IReadOnlyList<(string id, string name, byte status)> Friends()
+        => _mgr.GetFriends().Select(f => (f.id.m_SteamID.ToString(), f.name, f.status)).ToList();
     public bool Invite(string friendId) => ulong.TryParse(friendId.Trim(), out var id) && _mgr.InviteToLobby(new CSteamID(id));
     public string TakePendingInvite() { var l = _mgr.TakePendingJoin(); return l == CSteamID.Nil ? "" : l.m_SteamID.ToString(); }
     public void Dispose() { Transport.Dispose(); _mgr.Dispose(); }
@@ -74,7 +74,7 @@ public sealed class UdpBackend : ILobbyBackend
     public bool Failed => _failed;
     public ulong HostKey => _hostKey;
     public void Tick() { }
-    public IReadOnlyList<(string id, string name)> OnlineFriends() => Array.Empty<(string, string)>();
+    public IReadOnlyList<(string id, string name, byte status)> Friends() => Array.Empty<(string, string, byte)>();
     public bool Invite(string friendId) => false;
     public string TakePendingInvite() => "";
     public void Dispose() => _udp.Dispose();

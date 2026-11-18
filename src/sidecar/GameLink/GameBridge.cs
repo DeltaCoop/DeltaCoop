@@ -135,11 +135,13 @@ public sealed class GameBridge : IDisposable
         }
     });
 
-    public void SendFriends(IReadOnlyList<(string id, string name)> friends) => SendToGame(w =>
+    /// <summary>0x85: count, then per friend id, name, status (2 playing this game, 1 online, 0 offline).</summary>
+    public void SendFriends(IReadOnlyList<(string id, string name, byte status)> friends) => SendToGame(w =>
     {
+        int n = Math.Min(friends.Count, 100);
         w.U8(SFriends);
-        w.U8((byte)Math.Min(friends.Count, 255));
-        foreach (var f in friends) { w.CStr(f.id); w.CStr(f.name); }
+        w.U8((byte)n);
+        for (int i = 0; i < n; i++) { w.CStr(friends[i].id); w.CStr(friends[i].name); w.U8(friends[i].status); }
     });
 
     private void SendToGame(Action<ByteWriter> body)
