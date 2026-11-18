@@ -202,6 +202,30 @@ does. Not a DeltaCoop bug. Test changes:
 | `items_lossy` | Simulated | 8/8 in 6 of 7 runs; the 1 failure is explained above (test assumption), 3/3 after the test fix |
 | `items` (no loss) after the test fix | Verified locally | 8/8 |
 
+## Milestone 10 — a bad connection: 20% loss, 100–200 ms (done)
+
+`<name>_harsh` variants (`battle`, `dialog`, `story_susie`, `exits`). The checks look at snapshots taken a
+fixed time after an action, so in the harsh variants every scripted wait is doubled (except in the
+battle, where waits decide when a bar is pressed and therefore the damage). Every failure on the way
+was read in the logs; none was a desync:
+- `exits_harsh` first run: the third player's session setup finished so late that room follow placed it
+  next to the host, who already stood at the exit, so "everyone is at the exit" was correct. The exits
+  scenario now waits until that player is in place (also in the normal variant).
+- `dialog_harsh` first runs: the cursor and the page close arrived 0.5–1 s after the snapshot (the
+  cursor was right before the choice closed; the choice was applied everywhere).
+- `battle_harsh` with doubled waits: later bar presses hit harder and killed the enemy in turn 1 — all
+  three games agreed (HP −54 everywhere, same victory phase).
+
+| Test | Category | Result |
+|---|---|---|
+| `story_susie_harsh` | Simulated | 16/16 |
+| `dialog_harsh` | Simulated | 10/10 |
+| `exits_harsh` | Simulated | 11/11 |
+| `battle_harsh` | Simulated | 13/15: all outcomes the same in all three games (commands, enemy HP, turn 3, drop-out with auto-DEFEND, reconnect and catch-up, HP, TP); the 2 misses are snapshots taken before data arrived — one bar score shown 0 for a moment in one game (same HP everywhere a turn later) and the other players' SOULs appearing ~1.5 s into the enemy turn |
+| `exits` (normal) with the scenario change | Verified locally | 11/11 |
+
+Known limit (cosmetic): on a connection this bad, other players' SOULs show up late in the enemy turn.
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 

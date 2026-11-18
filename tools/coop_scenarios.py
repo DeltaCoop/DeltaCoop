@@ -31,10 +31,10 @@ NEW_SCENARIOS = {
     # readiness, and the whole party goes through the door only after the last confirm.
     "exits": dict(
         seconds=110, players=["A", "B", "C"], prefs={"C": '{"afk_seconds": 15}'},
-        A=P_A + "dump:E0;touchdoor;wait:45;dump:E1;until:exitphase:2;wait:45;press:z;wait:30;dump:E3;wait:1500;dump:E9",
+        A=P_A + "until:flag:605:1;wait:30;dump:E0;touchdoor;wait:45;dump:E1;until:exitphase:2;wait:45;press:z;wait:30;dump:E3;wait:1500;dump:E9",
         B=P_B + "dump:E0;until:proposal;wait:30;dump:E1;neardoor;wait:45;dump:E2;until:exitphase:2;wait:20;press:z;wait:30;dump:E4;"
                 "awaydoor;wait:45;dump:E5;neardoor;until:exitphase:2;wait:20;press:z;wait:30;dump:E8;wait:1200;dump:E9",
-        C=P_C + "until:proposal;wait:420;dump:E6;neardoor;until:exitphase:2;wait:330;dump:E7;press:z;wait:400;dump:E9",
+        C=P_C + "flag:605:1;until:proposal;wait:420;dump:E6;neardoor;until:exitphase:2;wait:330;dump:E7;press:z;wait:400;dump:E9",
     ),
     # Shared dialogue: a text box Susie's player opened is mirrored to everybody, only the
     # Kris player moves it on; a story question is answered by Kris for everyone.
@@ -385,3 +385,15 @@ for _name, _secs in _LOSSY.items():
     _sc = dict(NEW_SCENARIOS[_name]); _sc["lag"] = "60,60"; _sc["loss"] = 10; _sc["seconds"] = _secs
     NEW_SCENARIOS[_name + "_lossy"] = _sc
     SCENARIO_CHECKS[_name + "_lossy"] = SCENARIO_CHECKS[_name]
+
+# <name>_harsh = 20% loss and 100-200 ms latency (a bad connection). The checks look at snapshots
+# taken a fixed time after an action, so every scripted wait is doubled: they then test that the
+# outcome arrives, not how fast.
+import re as _re
+for _name, _secs in {"battle": 300, "dialog": 200, "story_susie": 330, "exits": 260}.items():
+    _sc = dict(NEW_SCENARIOS[_name]); _sc["lag"] = "100,100"; _sc["loss"] = 20; _sc["seconds"] = _secs
+    for _t in ("A", "B", "C"):
+        # battle waits are gameplay timing (when a bar is pressed decides the damage): not scaled
+        if _t in _sc and _name != "battle": _sc[_t] = _re.sub(r"wait:(\d+)", lambda m: "wait:" + str(int(m.group(1)) * 2), _sc[_t])
+    NEW_SCENARIOS[_name + "_harsh"] = _sc
+    SCENARIO_CHECKS[_name + "_harsh"] = SCENARIO_CHECKS[_name]
