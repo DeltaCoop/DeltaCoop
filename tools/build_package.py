@@ -1,4 +1,10 @@
-"""Assemble the distributable package in builds/package/DeltaCoop (+ .zip).
+"""Assemble a distributable package: <out>/DeltaCoop (+ <out>/DeltaCoop.zip).
+
+    python tools/build_package.py [--out builds/package_dev]     test / development builds
+    python tools/build_package.py --release                      the release folder builds/package
+
+The release folder is only written with --release, and never over an existing versioned release zip
+(builds/package/DeltaCoop-<version>.zip is left untouched in any case).
 
 Contents: self-contained sidecar and patcher (no .NET needed), the mod sources the
 patcher applies (src/game), DeltaCoop.ps1 + .cmd wrappers, player docs. It contains NO
@@ -7,8 +13,15 @@ game files — the zip is scanned and the build fails if anything game-like is i
 import os, shutil, subprocess, sys, zipfile, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "builds", "package", "DeltaCoop")
-ZIP = os.path.join(ROOT, "builds", "package", "DeltaCoop.zip")
+RELEASE_DIR = os.path.join(ROOT, "builds", "package")
+if "--release" in sys.argv:
+    BASE = RELEASE_DIR
+else:
+    BASE = os.path.abspath(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else os.path.join(ROOT, "builds", "package_dev")
+    if os.path.normcase(BASE) == os.path.normcase(RELEASE_DIR):
+        sys.exit("refusing to write the release folder without --release")
+OUT = os.path.join(BASE, "DeltaCoop")
+ZIP = os.path.join(BASE, "DeltaCoop.zip")
 STEAM_DLL = os.path.join(ROOT, "src", "sidecar", "bin", "Release", "net10.0", "steam_api64.dll")
 
 
@@ -19,6 +32,7 @@ def run(*a):
 
 
 def main():
+    print("output:", BASE)
     if os.path.exists(OUT): shutil.rmtree(OUT)
     os.makedirs(OUT)
     print("publishing sidecar + patcher (self-contained win-x64)...")

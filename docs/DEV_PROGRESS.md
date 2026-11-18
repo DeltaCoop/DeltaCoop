@@ -226,8 +226,44 @@ was read in the logs; none was a desync:
 
 Known limit (cosmetic): on a connection this bad, other players' SOULs show up late in the enemy turn.
 
+## Regression of the development branch (after milestone 10)
+
+The full suite was started one scenario at a time (`builds/regression_dev.txt`). Claude Code stopped
+the run during `story_disconnect` because the PC ran critically low on memory (not a test failure);
+it was not restarted.
+
+| Scenario | Category | Result |
+|---|---|---|
+| core, lobby, solo, collision, battle, buster, ready, dialog2, exits2, presence, repeat_text, follow_marker, legend, story_lancer | Verified locally | all OK (16 of 16 that ran) |
+| host_lost, story_lancer_lag | Simulated | OK |
+| story_disconnect, control_lancer_solo, visual, repro_lancer, smoke ch2–5 | Not yet run on this branch | (run stopped: low memory) |
+
+Recently re-run on this branch in the milestones above: dialog, vote, items, exits, story_susie, the
+`_lossy` / `_harsh` variants, deep ch2–5, all sdk_* scenarios.
+
+Packaging: `tools/build_package.py` now writes test builds to `builds/package_dev` (or `--out DIR`) and
+only writes the release folder `builds/package` with `--release`, so the 0.7.1 release cannot be
+overwritten by accident. No development package has been built yet.
+
 ## Tasks that need you
-- Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
+
+1. **Finish the regression** when the PC has memory to spare (close other heavy programs):
+   `python tools/run_one.py <name> --out builds/regression_dev.txt` for story_disconnect,
+   control_lancer_solo, visual, repro_lancer, and `smoke --chapter 2..5`.
+2. **Two PCs over Steam** — nothing in this file has been tested between real computers. With a test
+   package of this branch (`python tools/build_package.py`, installed by the testers on their own
+   copies), check in this order:
+   - lobby create/join over Steam, start a chapter, both see each other (as in 0.7.1's checklist,
+     `docs/BUILD_AND_TEST.md`, "The remaining external test");
+   - pull the network cable / quit the host's game for ~20 s mid-battle: the guest plays on alone,
+     no save is written on the guest; the host comes back and the guest rejoins the host's world;
+   - a story scene, a dialogue with a choice and a vote, a door gather, a battle — on a real
+     connection with real latency (compare with the `_lossy` results above);
+   - a guest's Wi-Fi drop of ~10 s during dialogue and during a battle (reconnect and catch-up);
+   - chapters 2–5: a battle in each with the full party (as in `deep`);
+   - an SDK mod (`examples/coop_demo`, built into both packages with `--mod "src/game;examples/coop_demo"`):
+     box spawn / move / ownership, a mod scene, a player dropping out during it;
+   - collect `%LOCALAPPDATA%\DeltaCoop\logs\` from every player.
 
 ## Current commit
 See `git log -1` (updated with each milestone).

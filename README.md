@@ -22,7 +22,7 @@ migration. Details: [`docs/COOP_GAMEPLAY.md`](docs/COOP_GAMEPLAY.md); test cover
 
 ## For players
 
-Get `builds/package/DeltaCoop.zip` (built by `python tools/build_package.py`), unzip, run `Install.cmd`,
+Get `builds/package/DeltaCoop.zip` (built by `python tools/build_package.py --release`; without the flag it builds a test package in `builds/package_dev`), unzip, run `Install.cmd`,
 then `Play.cmd`. Guide (Russian): [`dist/README_RU.md`](dist/README_RU.md).
 
 ## Layout

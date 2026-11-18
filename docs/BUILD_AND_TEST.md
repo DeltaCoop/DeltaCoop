@@ -9,7 +9,10 @@ and your own DELTARUNE (v1.05, Steam).
 ```
 dotnet build -c Release src/sidecar/DeltaCoop.Sidecar.csproj
 dotnet build -c Release tools/patcher/DeltaCoop.Patcher.csproj
-python tools/build_package.py          # builds/package/DeltaCoop(.zip); fails if a game file is inside
+python tools/build_package.py                 # test build: builds/package_dev/DeltaCoop(.zip)
+python tools/build_package.py --out <dir>     # test build elsewhere
+python tools/build_package.py --release       # the release folder builds/package (only on purpose)
+# every build fails if a game file is inside
 ```
 
 ## Install into the real game (reversible)
