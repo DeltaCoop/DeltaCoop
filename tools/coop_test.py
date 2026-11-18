@@ -189,7 +189,7 @@ def main():
         make_test_save(inst[0], chapter)
         if os.path.exists(inst[0]["log"]): os.remove(inst[0]["log"])
     for i in inst:
-        env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]], DELTACOOP_DEBUG="1")
+        env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]].replace("{ENC}", str(sc.get("enc", {}).get(chapter, 4))), DELTACOOP_DEBUG="1")
         if use_launcher: env["DELTACOOP_LTEST"] = sc["L" + i["tag"]]
         i["game"] = start_game(i, chapter, use_launcher, env)
         time.sleep(1.5)

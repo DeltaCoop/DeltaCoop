@@ -128,6 +128,35 @@ Bugs found and fixed:
 Known limit: an object registered with `mp_sync_register` (a room-placed instance) must be registered
 again by the mod when its room is entered again; spawned objects are re-created automatically.
 
+## Milestone 7 — deeper chapter 2–5 tests (done)
+
+New scenario `deep` (any chapter 2–5, two players Kris + Susie, unplayed Ralsei in the battle): text
+mirrored, only Kris turns pages, a door gather taking both players to the next room together, a shared
+battle with a native single-enemy encounter per chapter (ch2 67 Virovirokun, ch3 111 Shuttah, ch4 185
+Mizzle, ch5 212 Scarecrow): own commands, Kris commanding unplayed Ralsei, own attack bars, the other soul
+visible, the same enemy HP in both games, the next turn reached, no game errors.
+Control scenario `battle_nosession`: the same battle in one game without a session.
+
+Every failure on the way was investigated; none was a DeltaCoop bug:
+- encounter 4 (ch1's Rudinn) crashes in chapters 2–5 even without DeltaCoop (the table refers to
+  `obj_diamondenemy`, which those chapters don't contain) → native encounters per chapter;
+- `room_dw_castle_town` changes the party and starts its own story scene at this point of the story;
+  a battle forced on top of it could not be joined by the guest (correct: it was still in the scene)
+  → the battle happens back in the first room;
+- ch3 Shuttah never leaves its talk phase without Ralsei in the party — reproduced in a single game
+  with no session (`battle_nosession` ch3 with Kris + Susie: stalls; with the full party: works) → the
+  battle uses the full party;
+- two test-check mistakes (three battle slots are always dumped; a dump right after the attack phase
+  has no bars).
+
+| Test | Category | Result |
+|---|---|---|
+| `deep` ch2 / ch3 / ch4 / ch5 | Verified locally | 12/12 each |
+| `battle_nosession` ch3 (control, full party) | Verified locally (single game) | 3/3; with Kris + Susie only it stalls (the unmodified game's behaviour) |
+
+Not yet tested in chapters 2–5: special SOULs (e.g. yellow shooting), Noelle's spells, chapter
+bosses, chapter-specific overworld mechanics.
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 

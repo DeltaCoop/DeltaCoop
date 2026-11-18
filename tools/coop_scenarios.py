@@ -47,6 +47,31 @@ NEW_SCENARIOS = {
         C=P_C + "until:hasmirror;wait:10;press:z;wait:20;dump:D1;until:nodlg;wait:10;dump:D3;until:choice;wait:40;dump:D4;"
                 "until:nochoice;wait:40;dump:D5;wait:900",
     ),
+    # Chapter-independent co-op checks for chapters 2-5 (Dark World castle town, Kris + Susie players):
+    # dialogue authority, a door gather, a shared battle (party with unplayed Ralsei, commanded by Kris)
+    # with own commands / bars / souls. The battle is back in the first room because the next room
+    # starts its own story scene. Without Ralsei some enemies stall even without DeltaCoop (ch3 Shuttah).
+    "deep": dict(
+        seconds=150, enc={2: 67, 3: 111, 4: 185, 5: 212},   # a native single-enemy encounter per chapter
+        A="until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_dw_castle_area_1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;"
+          "until:hasmirror;wait:20;dump:D1;until:waiting;wait:10;press:z;wait:30;dump:D2;until:waiting;wait:10;press:z;wait:45;dump:D3;"
+          "wait:60;dump:E0;touchdoor;until:exitphase:2;wait:45;press:z;wait:200;dump:E1;"
+          "warp:room_dw_castle_area_1;wait:150;party:1:2:3;wait:90;arr:charauto:2:0;wait:30;battle:{ENC};until:charturn:0;wait:40;dump:B1;press:z;wait:10;press:z;"
+          "until:charturn:2;wait:30;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;"
+          "until:mnfight:2;wait:45;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
+        B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_dw_castle_area_1;wait:120;"
+          "talk:* Hello from Susie./|* Second page./;until:dlg;wait:20;press:z;wait:20;dump:D1;until:nodlg;wait:10;dump:D3;"
+          "wait:30;dump:E0;until:proposal;wait:20;neardoor;until:exitphase:2;wait:20;press:z;wait:200;dump:E1;"
+          "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;dump:B1;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;"
+          "until:mnfight:2;wait:20;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
+    ),
+    # Control for "deep": the same battle in ONE game without any session (is a stall DeltaCoop's?).
+    "battle_nosession": dict(
+        seconds=70, players=["A"], enc={2: 67, 3: 111, 4: 185, 5: 212},
+        A="until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_dw_castle_area_1;wait:60;party:1:2:0;wait:30;arr:charauto:2:0;wait:30;battle:{ENC};"
+          "until:charturn:0;wait:40;press:z;wait:10;press:z;until:charturn:1;wait:30;press:z;wait:10;press:z;wait:30;dump:N1;until:attack;wait:12;mash:z:60;wait:5;dump:N2;"
+          "wait:600;dump:N3;wait:600",
+    ),
     # Story-choice voting: 3 voters (majority), then a tie after one player dropped out
     # (Kris decides).
     "vote": dict(
@@ -135,6 +160,32 @@ def check_dialog(ck, A, B, C, ta, tb, tc):
     ck("the mirrors closed after the choice", all(_f(x.get("D5"), "choicers") == "0" for x in (A, B, C)))
 
 
+def check_deep(ck, A, B, C, ta, tb, tc):
+    ck("Susie's text is mirrored to Kris; Susie's Z did not move it", _f(A.get("D1"), "mirror") == "1" and _f(B.get("D1"), "page") == "0")
+    ck("Kris's Z moved it (page 1) and the second closed it in both games",
+       _f(A.get("D2"), "page") == "1" and _f(A.get("D3"), "writers") == "0" and _f(B.get("D3"), "writers") == "0")
+    r0, ra, rb = _f(A.get("E0"), "room"), _f(A.get("E1"), "room"), _f(B.get("E1"), "room")
+    ck("door gather: both went to the next room together", ra is not None and ra == rb and ra != r0)
+    # (the next room runs its own story scene; the battle happens back in the first room)
+    ck("back in the first room with Kris + Susie + Ralsei for the battle", "party=1,2,3" in (B.get("B1") or "") and _f(B.get("B1"), "room") == "room_dw_castle_area_1")
+    ck("one battle joined by both games", _f(A.get("B1"), "parts") == "2" and _f(B.get("B1"), "parts") == "2")
+    acts = [_f(x.get("B3"), "act") for x in (A, B)]
+    ck("each chose FIGHT for their own character, Kris also for unplayed Ralsei; same in both", acts[0] == "1,1,1" and acts[0] == acts[1])
+    # (a dump can land just after the attack phase ended in one game: bars are then gone there)
+    bars = [x for x in (_f(A.get("B2"), "bars"), _f(B.get("B2"), "bars")) if x]
+    ck("both attack bars scored, same points wherever captured",
+       len(bars) > 0 and len(set(bars)) == 1 and all(v != "0" for v in bars[0].split(",")[:2]))
+    ck("enemy turn: each game sees the other soul", _f(A.get("B3"), "souls") == "1" and _f(B.get("B3"), "souls") == "1")
+    mhp = [_f(x.get("B4"), "mhp") for x in (A, B)]
+    ck("same enemy HP after the attacks, turn 2 reached", mhp[0] is not None and mhp[0] == mhp[1] and _f(B.get("B4"), "turn") == "2")
+    ck("no game errors", "ERROR in" not in ta + tb)
+
+
+def check_battle_nosession(ck, A, B, C, ta, tb, tc):
+    ck("single game, no session: the enemy turn starts (bullet phase or back to the menu)",
+       _f(A.get("N3"), "mnfight") in ("2", "0") and _f(A.get("N3"), "turn") is not None)
+
+
 def check_vote(ck, A, B, C, ta, tb, tc):
     ck("3 votes (Kris: Yes, Susie: No, Ralsei: No) -> majority No applied in Susie's game", _f(B.get("V1"), "choice") == "1")
     ck("host counted it: option 1", "vote closed: option 1" in ta)
@@ -215,7 +266,7 @@ def check_solo(ck, A, B, C, ta, tb, tc):
     ck("the battle ended normally and the player is back in the room", _f(A.get("S7"), "bt") == "0/0" and _f(A.get("S7"), "room") == "room_field1" and "battle over" in ta)
 
 
-SCENARIO_CHECKS = {"solo": check_solo, "exits": check_exits, "dialog": check_dialog, "vote": check_vote, "battle": check_battle,
+SCENARIO_CHECKS = {"deep": check_deep, "battle_nosession": check_battle_nosession, "solo": check_solo, "exits": check_exits, "dialog": check_dialog, "vote": check_vote, "battle": check_battle,
                    "buster": check_buster, "items": check_items, "collision": check_collision}
 
 
