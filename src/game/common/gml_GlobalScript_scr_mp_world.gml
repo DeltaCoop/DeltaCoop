@@ -603,9 +603,12 @@ function mp_room_start()
     if (!mp_active()) exit;
     if (global.mp_ex_transit)
     {
-        // the whole party went through a door together: everyone arrives by themselves
+        // the whole party went through a door together: everyone arrives by themselves -
+        // the host still announces where it arrived, so a game that could not go through
+        // (door not found there) follows instead of staying behind (playtest 2026-11-18)
         global.mp_ex_transit = false;
         global.mp_room_followed = false;
+        if (mp_is_host()) global.mp_room_announce = true;
         exit;
     }
     // a game over is personal: never pull the party into the game-over room
@@ -683,8 +686,9 @@ function mp_world_follow_tick()
         }
         global.mp_place = undefined;
     }
-    // 2) leave: follow a pending room change
-    if (!is_undefined(global.mp_follow) && !mp_follow_blocked())
+    // 2) leave: follow a pending room change (not while our own door transition runs: we
+    //    arrive in that room by ourselves, and the follow then has nothing to do)
+    if (!is_undefined(global.mp_follow) && !mp_follow_blocked() && !global.mp_ex_transit)
     {
         var f = global.mp_follow;
         global.mp_follow = undefined;
@@ -788,6 +792,7 @@ function mp_on_msg(from, type, buf, size)
         case 47: mp_scene_on_state(from, buf); break;
         case 48: mp_scene_on_end(from, buf); break;
         case 49: mp_sync_on_req(from, buf); break;
+        case 50: mp_replay_on(from, buf); break;
     }
 }
 

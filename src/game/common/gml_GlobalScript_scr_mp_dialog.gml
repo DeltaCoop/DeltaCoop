@@ -48,6 +48,9 @@ function mp_dlg_init()
     global.mp_dlg_auth_seen = ds_map_create(); // key -> furthest page the authority showed (999 = it closed that text)
     global.mp_dlg_skipsent = "";
     global.mp_vote_mine    = -1;
+    global.mp_vote_mine_key = "";
+    global.mp_vote_sent_t  = 0;
+    global.mp_vote_open_t  = ds_map_create(); // host: key -> when the first vote came in
     global.mp_vote         = { key: "", active: 0, counts: [0, 0, 0, 0], voters: [], done: 0, result: -1 };
     global.mp_vote_h       = ds_map_create(); // host: key -> ds_map pid -> choice (open votes)
     global.mp_vote_closed  = ds_map_create(); // host: key -> time it closed (late votes are ignored)
@@ -147,7 +150,8 @@ function mp_dlg_input()
         if (global.input_pressed[4] || global.input_pressed[7])
         {
             var c = mp_dlg_cur_choice();
-            if (c >= 0 && global.mp_vote_mine != c) mp_vote_cast(vkey, c);
+            // (re)cast: pressing Z again re-sends the same vote (it may have been lost)
+            if (c >= 0) mp_vote_cast(vkey, c);
         }
         global.input_pressed[4] = 0; global.input_pressed[7] = 0;
         global.input_pressed[5] = 0; global.input_pressed[8] = 0;
@@ -156,6 +160,17 @@ function mp_dlg_input()
     }
     if (mp_dlg_is_auth())
     {
+        // Holding C ("auto text" option, global.flag[10]): the game's writer turns that into Z+X
+        // every 2nd frame INSIDE its Draw event - past this gate and the page barrier, so the
+        // authority raced ahead and the others froze (playtest 2026-11-18). Instead C becomes a
+        // gated skip: finish typing (X, also sent to the others) and one Z per waiting page,
+        // released by the same barrier as a normal press.
+        if ((global.input_held[6] || global.input_pressed[6]) && variable_global_exists("flag") && global.flag[10] == 1)
+        {
+            global.input_held[6] = 0; global.input_pressed[6] = 0;
+            global.input_held[5] = 1;
+            if (mp_dlg_waiting_page() != "") global.input_pressed[4] = 1;
+        }
         // Page barrier: Kris's press only turns a page once every other game that shows
         // this dialogue has the same page fully on screen (at most 5 s, offline players
         // and players not in this dialogue are not waited for).
@@ -207,7 +222,8 @@ function mp_dlg_input()
         {
             if (!variable_instance_exists(id, "mp_key") || mp_key != tk.key || msgno != tk.page) continue;
             if (tk.kind == 0 && halt != 0 && halt != 5 && siner > 0) global.input_pressed[4] = 1;
-            if (tk.kind == 1 && halt == 0) global.input_held[5] = 1;
+            // a page turn is waiting for us: show the page at once (the authority skipped ahead)
+            if ((tk.kind == 1 || tk.kind == 0) && halt == 0) global.input_held[5] = 1;
         }
     }
 }
@@ -282,8 +298,10 @@ function mp_dlg_step()
         }
         else
         {
-            // closed: by the authority's Z (it was waiting) - tell the others to close too
+            // closed: by the authority's Z (it was waiting) - tell the others to close too;
+            // closed while still typing (skipped, or closed by the game): say it is closed
             if (auth && e.halt != 0 && e.halt != 5) mp_dlg_send_adv(e.key, e.page, 0);
+            else if (auth && e.halt == 0) mp_dlg_send_adv(e.key, e.page, 2);
             if (e.begun) mp_dlg_send_end(e.key);
             if (e.halt != 0 && e.halt != 5) mp_dlg_consume_token(e.key, e.page);
         }
@@ -299,10 +317,31 @@ function mp_dlg_step()
     // 4) stale tokens
     var t = global.mp_dlg_tokens;
     var nt = [];
-    for (var i = 0; i < array_length(t); i++) if (current_time - t[i].t < 20000) array_push(nt, t[i]);
+    for (var i = 0; i < array_length(t); i++) if (current_time - t[i].t < 60000) array_push(nt, t[i]);
     global.mp_dlg_tokens = nt;
 
     mp_vote_host_step();
+    mp_vote_client_step();
+}
+
+/// Has the host counted our vote (its state lists us)?
+function mp_vote_counted()
+{
+    var v = global.mp_vote;
+    if (v.key != global.mp_vote_mine_key) return false;
+    for (var j = 0; j < array_length(v.voters); j++) if (v.voters[j] == global.mp_local_id) return true;
+    return false;
+}
+
+/// Guest: a vote not yet counted by the host is sent again every second.
+function mp_vote_client_step()
+{
+    if (mp_is_host() || global.mp_vote_mine < 0 || global.mp_vote_mine_key == "") exit;
+    if (mp_dlg_vote_key() != global.mp_vote_mine_key) exit;
+    if (mp_vote_counted() || global.mp_frames - global.mp_vote_sent_t < 30) exit;
+    global.mp_vote_sent_t = global.mp_frames;
+    mp_log("vote: not counted yet - sending it again");
+    mp_vote_send(global.mp_vote_mine_key, global.mp_vote_mine);
 }
 
 function mp_dlg_drop_tokens(key, upto_page)
@@ -331,7 +370,10 @@ function mp_dlg_on_adv(from, buf)
     var page = buffer_read(buf, buffer_u8);
     var kind = buffer_read(buf, buffer_u8);
     if (from != mp_dlg_authority()) exit;              // only the authority moves text
+    if (kind == 2) { ds_map_replace(global.mp_dlg_auth_seen, key, 999); exit; }   // it closed this text
     array_push(global.mp_dlg_tokens, { key: key, page: page, kind: kind, t: current_time });
+    var seen = ds_map_find_value(global.mp_dlg_auth_seen, key);
+    if (kind == 0 && (is_undefined(seen) || page + 1 > seen)) ds_map_replace(global.mp_dlg_auth_seen, key, page + 1);
 }
 
 function mp_dlg_send_begin(w)
@@ -561,7 +603,14 @@ function mp_dlg_on_choice(from, buf)
 function mp_vote_cast(key, c)
 {
     global.mp_vote_mine = c;
+    global.mp_vote_mine_key = key;
+    global.mp_vote_sent_t = global.mp_frames;
     snd_play_safe("snd_select");
+    mp_vote_send(key, c);
+}
+
+function mp_vote_send(key, c)
+{
     if (mp_is_host()) mp_vote_host_add(global.mp_local_id, key, c);
     else
     {
@@ -586,7 +635,8 @@ function mp_vote_host_add(pid, key, c)
     var ct = ds_map_find_value(global.mp_vote_closed, key);
     if (!is_undefined(ct) && current_time - ct < 2000) exit;
     var v = ds_map_find_value(global.mp_vote_h, key);
-    if (is_undefined(v)) { v = ds_map_create(); ds_map_replace(global.mp_vote_h, key, v); }
+    if (is_undefined(v)) { v = ds_map_create(); ds_map_replace(global.mp_vote_h, key, v); ds_map_replace(global.mp_vote_open_t, key, current_time); }
+    mp_log("vote: P" + string(pid) + " -> option " + string(c));
     ds_map_replace(v, pid, c);              // one vote per player; a new one replaces it until the count closes
 }
 
@@ -611,6 +661,14 @@ function mp_vote_host_step()
             array_push(voters, m[i].pid);
         }
         var done = (missing == 0 && array_length(voters) > 0);
+        // never open for good: after 30 s the votes cast decide (a player who cannot or does
+        // not vote no longer holds everybody)
+        var ot = ds_map_find_value(global.mp_vote_open_t, k);
+        if (!done && array_length(voters) > 0 && !is_undefined(ot) && current_time - ot > 30000)
+        {
+            mp_log("vote: 30 s without " + string(missing) + " vote(s) - deciding with the votes cast");
+            done = true;
+        }
         var result = -1;
         if (done)
         {
@@ -645,6 +703,7 @@ function mp_vote_host_step()
         {
             ds_map_destroy(v);
             ds_map_delete(global.mp_vote_h, k);
+            ds_map_delete(global.mp_vote_open_t, k);
             ds_map_replace(global.mp_vote_closed, k, current_time);
             global.mp_vote_hsent = "";
             mp_log("vote closed: option " + string(result));
@@ -696,7 +755,8 @@ function mp_vote_draw_gui(s)
     draw_set_color(c_white);
     draw_rectangle(x0, y0, x0 + w, y0 + ((nopt + 2) * lh) + (4 * s), true);
     draw_set_halign(fa_center);
-    var title = (global.mp_vote_mine >= 0) ? "Vote cast - waiting for the others" : "Party vote - choose, then [Z]";
+    var title = "Party vote - choose, then [Z]";
+    if (global.mp_vote_mine >= 0) title = mp_vote_counted() ? "Vote cast - waiting for the others" : "Sending your vote...";
     mp_ui_text(x0 + (w * 0.5), y0 + (2 * s), title, k, c_yellow);
     draw_set_halign(fa_left);
     var yy = y0 + (2 * s) + (lh * 1.2);
@@ -824,9 +884,13 @@ function mp_dlg_catch_up()
         var e = tr[i];
         if (!instance_exists(e.inst)) continue;
         var w = e.inst;
-        if (w.halt == 0 || w.halt == 5 || w.siner <= 0) continue;
+        if (w.halt == 5) continue;
         var seen = ds_map_find_value(global.mp_dlg_auth_seen, e.key);
-        var ahead = (!is_undefined(r) && r.key == e.key && r.page > w.msgno) || (!is_undefined(seen) && seen > w.msgno && e.wait > 30);
+        var behind = (!is_undefined(r) && r.key == e.key && r.page > w.msgno) || (!is_undefined(seen) && seen > w.msgno);
+        // behind the authority: show the page at once, then turn it
+        if (behind && w.halt == 0) { global.input_held[5] = 1; continue; }
+        if (w.halt == 0 || w.siner <= 0) continue;
+        var ahead = (!is_undefined(r) && r.key == e.key && r.page > w.msgno) || (!is_undefined(seen) && seen > w.msgno && (e.wait > 30 || seen == 999 || has_token_gap(e.key, w.msgno)));
         var moved_on = e.wait > 600 && (is_undefined(r) || r.key != e.key || current_time - r.t > 10000);
         if (e.begun == false) moved_on = moved_on && e.wait > 600;
         if (ahead || moved_on)
@@ -838,4 +902,20 @@ function mp_dlg_catch_up()
             exit;
         }
     }
+}
+
+
+/// The authority turned pages after this one (tokens queued for later pages) but the token for
+/// this page is gone: we are behind, no need to wait.
+function has_token_gap(key, page)
+{
+    var t = global.mp_dlg_tokens;
+    var later = false, here = false;
+    for (var i = 0; i < array_length(t); i++)
+    {
+        if (t[i].key != key || t[i].kind != 0) continue;
+        if (t[i].page == page) here = true;
+        if (t[i].page > page) later = true;
+    }
+    return later && !here;
 }

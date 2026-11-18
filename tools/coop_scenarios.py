@@ -72,6 +72,70 @@ NEW_SCENARIOS = {
           "until:charturn:0;wait:40;press:z;wait:10;press:z;until:charturn:1;wait:30;press:z;wait:10;press:z;wait:30;dump:N1;until:attack;wait:12;mash:z:60;wait:5;dump:N2;"
           "wait:600;dump:N3;wait:600",
     ),
+    # Holding C (auto-text option on) to skip a long text (playtest 2026-11-18, item 1). The Kris
+    # player's skip may only go as fast as the slowest game: the other game shows every page and the
+    # text closes in both. The guest holds C too (it must do nothing there).
+    "skip_hold_c": dict(
+        seconds=80,
+        A=Q_A + "arr:flag:10:1;wait:30;talk:* One./|* Two./|* Three./|* Four./|* Five./|* Six./|* Seven./|* Eight./;"
+                "until:dlg;wait:5;hold:c:450;wait:20;dump:K1;wait:120;dump:K2;wait:600",
+        B=Q_B + "arr:flag:10:1;until:hasmirror;hold:c:300;wait:20;dump:K1;wait:400;dump:K2;wait:600",
+    ),
+    # The same with the roles swapped: the GUEST plays Kris and holds C on the host's text.
+    "skip_hold_c_guestkris": dict(
+        seconds=80,
+        A=Q_A.replace("pick:1;", "pick:2;") + "arr:flag:10:1;wait:30;talk:* One./|* Two./|* Three./|* Four./|* Five./|* Six./|* Seven./|* Eight./;"
+                "until:dlg;wait:5;hold:c:300;wait:20;dump:K1;wait:400;dump:K2;wait:600",
+        B=Q_B.replace("pick:2;until:char:2:2;", "pick:1;until:char:2:1;") + "arr:flag:10:1;until:hasmirror;wait:5;hold:c:450;wait:20;dump:K1;wait:120;dump:K2;wait:600",
+    ),
+    # Votes with two players (playtest 2026-11-18, item 2).
+    # A watching guest (Susie not in the party) must be able to move the cursor and vote.
+    "vote_watcher": dict(
+        seconds=90,
+        A=Q_A.replace("party:1:2:0", "party:1:0:0") + "setopt:3;wait:90;ask:1;until:choice;wait:40;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
+        B=Q_B + "wait:30;dump:V0;until:choice;wait:20;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
+    ),
+    # Both present: simultaneous casts, then the guest's vote decides a second question.
+    "vote2": dict(
+        seconds=110,
+        A=Q_A + "setopt:3;wait:90;ask:1;until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
+                "wait:90;ask:1;until:choice;wait:20;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:600",
+        B=Q_B + "until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;"
+                "until:choice;wait:90;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V2;wait:600",
+    ),
+    # The guest never votes: after 30 s the host decides with the votes cast; nothing stays locked.
+    "vote_timeout": dict(
+        seconds=110,
+        A=Q_A + "setopt:3;wait:90;ask:1;until:choice;wait:30;press:r;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
+        B=Q_B + "until:choice;wait:20;dump:V0;until:nochoice;wait:30;dump:V1;wait:600",
+    ),
+    # Exit whose door has another instance id in the guest's game (the classroom exit is created at
+    # run time - playtest 2026-11-18, item 5): both still go through together, nobody waits for a follow.
+    "exit_runtime_door": dict(
+        seconds=80,
+        A=Q_A + "dump:E0;until:flag:606:1;wait:20;touchdoor;wait:150;dump:E1;wait:150;dump:E2;wait:600",
+        B=Q_B + "recreatedoor;wait:10;flag:606:1;until:proposal;wait:20;neardoor;wait:200;dump:E1;wait:120;dump:E2;wait:600",
+    ),
+    # A dust pile busted in one game is busted in the other too (item 6) - both directions.
+    "dustpile": dict(
+        seconds=80,
+        A=Q_A + "spawnobj:obj_dustpile:300:240;spawnobj:obj_dustpile:500:240;flag:607:1;until:flag:608:1;wait:60;logvar:obj_dustpile:bust;"
+                "faceobj:obj_dustpile:1;wait:5;press:z;wait:30;flag:609:1;wait:600",
+        B=Q_B + "until:flag:607:1;spawnobj:obj_dustpile:300:240;spawnobj:obj_dustpile:500:240;wait:30;faceobj:obj_dustpile:0;wait:5;press:z;"
+                "wait:30;flag:608:1;until:flag:609:1;wait:60;logvar:obj_dustpile:bust;wait:600",
+    ),
+    # The host checks a save point: no copy of it in the guest's game, nobody waits (item 4).
+    "savepoint": dict(
+        seconds=90,
+        A=Q_A + "warp:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;advance:240;wait:30;dump:S1;press:r;wait:5;press:z;wait:60;dump:S2;wait:600",
+        B=Q_B + "until:room:room_dark1a;wait:150;dump:S0;wait:110;dump:S1;walk:r:10;wait:20;dump:S2;wait:600",
+    ),
+    # The guest checks a save point: its save is refused, the host gets no copy and does not wait.
+    "savepoint_guest": dict(
+        seconds=90,
+        A=Q_A + "warp:room_dark1a;wait:150;dump:S0;wait:200;dump:S1;walk:r:10;wait:20;dump:S2;wait:600",
+        B=Q_B + "until:room:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;advance:240;wait:30;dump:S1;press:x;wait:10;press:x;wait:60;dump:S2;wait:600",
+    ),
     # Story-choice voting: 3 voters (majority), then a tie after one player dropped out
     # (Kris decides).
     "vote": dict(
@@ -186,6 +250,73 @@ def check_battle_nosession(ck, A, B, C, ta, tb, tc):
        _f(A.get("N3"), "mnfight") in ("2", "0") and _f(A.get("N3"), "turn") is not None)
 
 
+def _pages(t, n):
+    """every page turn 0->1 ... (n-1)->n of one text key appears in this log"""
+    keys = {}
+    for m in re.finditer(r"text (\w+) page (\d+) -> (\d+)", t):
+        keys.setdefault(m.group(1), set()).add(int(m.group(2)))
+    return any(all(p in v for p in range(n)) for v in keys.values())
+
+
+def check_skip(ck, A, B, C, ta, tb, tc, kris="A"):
+    K, O = (A, B) if kris == "A" else (B, A)
+    tk, to = (ta, tb) if kris == "A" else (tb, ta)
+    ck("the Kris player's held C went through all 8 pages", _pages(tk, 7))
+    ck("the other game showed and turned every page too (nobody left behind)", _pages(to, 7))
+    ck("the text closed in both games", _f(K.get("K2"), "writers") == "0" and _f(O.get("K2"), "writers") == "0")
+    ck("skipping waited for the other game (page barrier used)", "waiting for the others to show page" in tk)
+    ck("no 'still behind after 5 s' (the skip never outran the other game)", "still behind after 5 s" not in tk)
+    ck("the non-Kris player's own C moved nothing (its game never led a page turn)",
+       "catching up" not in tk)
+
+
+def check_vote_watcher(ck, A, B, C, ta, tb, tc):
+    ck("the guest was watching (Susie not in the party)", _f(B.get("V0"), "spec") == "1")
+    ck("the watching guest's vote reached the host", "vote: P2 -> option 1" in ta)
+    ck("Kris voted too; tie -> Kris decides: option 0", "vote: P1 -> option 0" in ta and "vote closed: option 0" in ta)
+    ck("the result was applied in both games", _f(A.get("V1"), "choice") == "0" and _f(B.get("V1"), "choice") == "0")
+    ck("no choice box left open", _f(A.get("V1"), "choicers") == "0" and _f(B.get("V1"), "choicers") == "0")
+
+
+def check_vote2(ck, A, B, C, ta, tb, tc):
+    ck("simultaneous casts: both counted, same option -> applied in both", "vote closed: option 1" in ta
+       and _f(A.get("V1"), "choice") == "1" and _f(B.get("V1"), "choice") == "1")
+    ck("second question: the guest's late vote completes it", ta.count("vote closed") == 2
+       and _f(A.get("V2"), "choice") == "0" and _f(B.get("V2"), "choice") == "0")
+    ck("no choice box left open", _f(A.get("V2"), "choicers") == "0" and _f(B.get("V2"), "choicers") == "0")
+
+
+def check_vote_timeout(ck, A, B, C, ta, tb, tc):
+    ck("the guest had the question but did not vote", _f(B.get("V0"), "choicers") == "1")
+    ck("after 30 s the host decided with the votes cast", "30 s without 1 vote(s)" in ta and "vote closed: option 1" in ta)
+    ck("the result was applied in both games, nothing left open",
+       _f(A.get("V1"), "choice") == "1" and _f(B.get("V1"), "choice") == "1" and _f(B.get("V1"), "choicers") == "0")
+
+
+def check_exit_runtime_door(ck, A, B, C, ta, tb, tc):
+    ck("the guest's doors have other instance ids than the host's", "TEST recreatedoor" in tb)
+    r0, ra, rb = _f(A.get("E0"), "room"), _f(A.get("E2"), "room"), _f(B.get("E2"), "room")
+    ck("both went through the exit together into the same room", ra is not None and ra == rb and ra != r0)
+    ck("the guest found the door by object and place and ran it itself", "exit GO: through door" in tb and "door not found" not in tb)
+    ck("one GO for the proposal", ta.count("exit GO: everybody is at door") == 1)
+
+
+def check_dustpile(ck, A, B, C, ta, tb, tc):
+    ck("the guest's bust was replayed in the host's game", "replay: P2 checked obj_dustpile - same here" in ta)
+    ck("host: pile 1 busted, pile 2 not yet", "TEST logvar obj_dustpile bust=1,0" in ta)
+    ck("the host's bust was replayed in the guest's game", "replay: P1 checked obj_dustpile - same here" in tb)
+    ck("guest: both piles busted", "TEST logvar obj_dustpile bust=1,1" in tb)
+    ck("no party scene started for a dust pile", "story event" not in ta + tb)
+
+
+def check_savepoint(ck, A, B, C, ta, tb, tc, who="host"):
+    me, other = (ta, tb) if who == "host" else (tb, ta)
+    ck("no party scene for the save point (no copy, no waiting)", "obj_savepoint" not in ta + tb and "host: story event" not in ta)
+    ck("the other player can move while the save point is in use",
+       ((A if who == "guest" else B).get("S2") or "") != "" and _f((A if who == "guest" else B).get("S1"), "interact") == "0")
+    if who == "guest": ck("the guest's own save is refused", "Saving is off" in tb)
+
+
 def check_vote(ck, A, B, C, ta, tb, tc):
     ck("3 votes (Kris: Yes, Susie: No, Ralsei: No) -> majority No applied in Susie's game", _f(B.get("V1"), "choice") == "1")
     ck("host counted it: option 1", "vote closed: option 1" in ta)
@@ -273,7 +404,12 @@ def check_solo(ck, A, B, C, ta, tb, tc):
     ck("the battle ended normally and the player is back in the room", _f(A.get("S7"), "bt") == "0/0" and _f(A.get("S7"), "room") == "room_field1" and "battle over" in ta)
 
 
-SCENARIO_CHECKS = {"deep": check_deep, "battle_nosession": check_battle_nosession, "solo": check_solo, "exits": check_exits, "dialog": check_dialog, "vote": check_vote, "battle": check_battle,
+SCENARIO_CHECKS = {"exit_runtime_door": check_exit_runtime_door, "dustpile": check_dustpile,
+                   "savepoint": check_savepoint, "savepoint_guest": lambda *a: check_savepoint(*a, who="guest"),
+                   "vote_watcher": check_vote_watcher, "vote2": check_vote2, "vote_timeout": check_vote_timeout,
+                   "skip_hold_c": check_skip,
+                   "skip_hold_c_guestkris": lambda *a: check_skip(*a, kris="B"),
+                   "deep": check_deep, "battle_nosession": check_battle_nosession, "solo": check_solo, "exits": check_exits, "dialog": check_dialog, "vote": check_vote, "battle": check_battle,
                    "buster": check_buster, "items": check_items, "collision": check_collision}
 
 
@@ -380,7 +516,7 @@ SCENARIO_CHECKS.update(_PTC)
 # ---------------------------------------------------------------- network stress (simulated)
 # <name>_lossy = the same scenario and checks with 10% packet loss and 60-120 ms latency.
 _LOSSY = {"battle": 190, "story_susie": 200, "dialog": 100,
-          "exits": 140, "exits2": 140, "vote": 125, "items": 110, "sdk_late": 150}
+          "exits": 140, "exits2": 140, "vote": 125, "items": 110, "sdk_late": 150, "skip_hold_c": 120, "vote2": 150}
 for _name, _secs in _LOSSY.items():
     _sc = dict(NEW_SCENARIOS[_name]); _sc["lag"] = "60,60"; _sc["loss"] = 10; _sc["seconds"] = _secs
     NEW_SCENARIOS[_name + "_lossy"] = _sc
@@ -390,7 +526,7 @@ for _name, _secs in _LOSSY.items():
 # taken a fixed time after an action, so every scripted wait is doubled: they then test that the
 # outcome arrives, not how fast.
 import re as _re
-for _name, _secs in {"battle": 300, "dialog": 200, "story_susie": 330, "exits": 260}.items():
+for _name, _secs in {"battle": 300, "dialog": 200, "story_susie": 330, "exits": 260, "skip_hold_c": 160}.items():
     _sc = dict(NEW_SCENARIOS[_name]); _sc["lag"] = "100,100"; _sc["loss"] = 20; _sc["seconds"] = _secs
     for _t in ("A", "B", "C"):
         # battle waits are gameplay timing (when a bar is pressed decides the damage): not scaled

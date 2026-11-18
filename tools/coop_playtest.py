@@ -143,7 +143,18 @@ SCENARIOS = {
 }
 
 
+def _phantoms(t):
+    """host state lines where P2's puppet wears a Kris sprite AND is visible (= a second Kris)"""
+    bad = 0
+    for line in re.findall(r"^\d+ DUMP .*$", t, re.M):
+        m = re.search(r"remote\[P2\]=\S+ spr=(\S+)", line); v = re.search(r"rvis\[P2\]=(\d)", line)
+        if m and v and "kris" in m.group(1) and v.group(1) == "1": bad += 1
+    return bad
+
+
 def check_story_susie(ck, A, B, C, ta, tb, tc):
+    ck("no phantom Kris: the host never shows the watching / scene-copying guest as a visible Kris (playtest 2026-11-18)",
+       _phantoms(ta) == 0)
     ck("save state: Susie not in the party in both games (1,0,0)", _f(A.get("S0"), "party") == "1,0,0" and _f(B.get("S0"), "party") == "1,0,0")
     ck("guest picked Susie but is not shown: watching, invisible, hidden on the host",
        _f(B.get("S0"), "spec") == "1" and _f(B.get("S0"), "vis") == "0" and "rvis[P2]=0" in (A.get("S0") or ""))

@@ -38,6 +38,7 @@ function mp_test_init()
     global.mp_test_press = -1;
     global.mp_test_ask = false;
     global.mp_test_mash = [-1, 0];
+    global.mp_test_hold = [-1, 0];
     global.mp_test_advance = 0;
     global.mp_test_watch = [];
     var t = environment_get_variable("DELTACOOP_TEST");
@@ -77,6 +78,14 @@ function mp_after_input()
         var d = global.mp_test_walk[0];
         if (global.input_held[d] == 0) global.input_pressed[d] = 1;
         global.input_held[d] = 1;
+    }
+    if (global.mp_test_hold[1] > 0)
+    {
+        // hold:KEY:N - the key held down for N frames (pressed on the first)
+        var hk = global.mp_test_hold[0];
+        if (global.input_held[hk] == 0) global.input_pressed[hk] = 1;
+        global.input_held[hk] = 1;
+        global.mp_test_hold[1] -= 1;
     }
     if (global.mp_test_mash[1] > 0)
     {
@@ -288,7 +297,7 @@ function mp_test_step()
                 // stand just above the first instance of an object, facing down, so the
                 // player's own "check" rectangle (obj_mainchara Step, facing 0) covers it
                 var fo = asset_get_index(c[1]);
-                var ft = (fo >= 0) ? instance_find(fo, 0) : noone;
+                var ft = (fo >= 0) ? instance_find(fo, (array_length(c) > 2) ? real(c[2]) : 0) : noone;
                 if (ft != noone && instance_exists(obj_mainchara))
                 {
                     var pm = obj_mainchara;
@@ -314,11 +323,43 @@ function mp_test_step()
             case "pref":  variable_struct_set(global.mp_prefs, c[1], real(c[2])); mp_prefs_changed(); break;
             case "press": global.mp_test_press = mp_test_dir(c[1]); break;
             case "advance": global.mp_test_advance = real(c[1]); global.mp_test_wait = real(c[1]); exit;
+            case "hold":
+                global.mp_test_hold = [mp_test_dir(c[1]), real(c[2])];
+                break;
             case "mash":
                 global.mp_test_mash = [mp_test_dir(c[1]), real(c[2])];
                 global.mp_test_wait = real(c[2]) + 1;
                 exit;
             case "pos": obj_mainchara.x = real(c[1]); obj_mainchara.y = real(c[2]); break;
+            case "recreatedoor":
+                // every door replaced by an identical copy (same object, place, scale, variables):
+                // the doors then have other ids than in the other games, like a door the game
+                // creates at run time (playtest 2026-11-18, classroom exit)
+                var olds = [];
+                with (obj_doorparent) array_push(olds, id);
+                for (var q = 0; q < array_length(olds); q++)
+                {
+                    var od = olds[q];
+                    var names = variable_instance_get_names(od);
+                    var vals = [];
+                    for (var v = 0; v < array_length(names); v++) array_push(vals, variable_instance_get(od, names[v]));
+                    var nd = instance_create_depth(od.x, od.y, od.depth, od.object_index);
+                    nd.image_xscale = od.image_xscale; nd.image_yscale = od.image_yscale;
+                    for (var v = 0; v < array_length(names); v++) variable_instance_set(nd, names[v], vals[v]);
+                    mp_log("TEST recreatedoor " + object_get_name(od.object_index) + " " + string(od) + " -> " + string(nd));
+                    with (od) instance_destroy();
+                }
+                break;
+            case "spawnobj":
+                var so = asset_get_index(c[1]);
+                if (so >= 0) instance_create_depth(real(c[2]), real(c[3]), object_get_depth(so), so);
+                break;
+            case "logvar":
+                var lo = asset_get_index(c[1]);
+                var lv = "";
+                if (lo >= 0) with (lo) lv += ((lv == "") ? "" : ",") + (variable_instance_exists(id, c[2]) ? string(variable_instance_get(id, c[2])) : "?");
+                mp_log("TEST logvar " + c[1] + " " + c[2] + "=" + lv);
+                break;
             case "touchdoor": case "neardoor": case "awaydoor":
                 var dr = instance_find(obj_doorparent, 0);
                 if (dr != noone && instance_exists(obj_mainchara))

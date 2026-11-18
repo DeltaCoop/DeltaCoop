@@ -7,7 +7,7 @@
 
 function mp_init()
 {
-    global.mp_version      = "0.7.1";
+    global.mp_version      = "0.8.0-dev";
     global.mp_api_version  = 3;
     global.mp_chapter      = variable_global_exists("chapter") ? global.chapter : 1;
     global.mp_local_id     = 0;
@@ -44,6 +44,7 @@ function mp_init()
     mp_story_init();
     mp_api_init();
     mp_sdk_init();
+    mp_replay_init();
     mp_test_init();
     mp_log("init: chapter " + string(global.mp_chapter) + ", sidecar port " + string(global.mp_port));
 }
@@ -132,6 +133,7 @@ function mp_step_end()
     mp_status_step();
     mp_sync_step();
     mp_say_step();
+    mp_replay_step();
     mp_scene_host_step();
     mp_api_fire("step_end", global.mp_frames);
 }
@@ -299,7 +301,11 @@ function mp_send_local_state()
     buffer_write(b, buffer_f32, p.y);
     buffer_write(b, buffer_u16, room);
     buffer_write(b, buffer_u8, clamp(global.facing, 0, 3));
-    buffer_write(b, buffer_u8, (p.visible && p.image_alpha > 0) ? 1 : 0);   // "move" byte now carries visibility
+    // "move" byte carries visibility. A player whose object only stands in for Kris (watching, or
+    // playing its copy of a scene as the protagonist) is not shown to the others: they would see
+    // a second Kris (playtest 2026-11-18, "phantom Kris").
+    var stand_in = (mp_my_char() != 1) && (mp_spectating() || mp_ev_busy());
+    buffer_write(b, buffer_u8, (p.visible && p.image_alpha > 0 && !stand_in) ? 1 : 0);
     buffer_write(b, buffer_u16, max(0, p.sprite_index));
     buffer_write(b, buffer_f32, p.image_index);
     buffer_write(b, buffer_f32, p.image_xscale);

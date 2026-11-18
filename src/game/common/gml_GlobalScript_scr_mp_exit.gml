@@ -7,11 +7,14 @@
 ///   1. walking into an exit PROPOSES it (no room change happens);
 ///   2. the others see the proposal and walk to the same exit ("near" = within a short
 ///      distance of the door's box);
-///   3. when everybody is near, each one CONFIRMS with Z (X takes it back; walking away
-///      also takes it back);
-///   4. the HOST, which owns the proposal state, sends GO, and every game runs that
-///      door's own User Event 9 - the game's own fade, music and entrance logic - so the
-///      whole party changes room together. Nobody is ever moved to the door.
+///   3. as soon as everybody is at the exit (for a third of a second) the HOST, which owns
+///      the proposal state, sends GO - no button press (playtest 2026-11-18) - and every
+///      game runs that door's own User Event 9 - the game's own fade, music and entrance
+///      logic - so the whole party changes room together. Nobody is ever moved to the door;
+///      a player who walks into an exit that is still waiting stays at its threshold.
+/// A door is named by id AND object + position: doors the game creates at run time have a
+/// different id in every game (the classroom exit, playtest 2026-11-18). After a door GO
+/// the host announces its new room, so anyone who could not go through follows.
 /// Story-driven room changes (cutscenes, warps that are not doors) are not gated; they
 /// keep the host-ordered follow in scr_mp_world so nobody ends up in another room.
 ///
@@ -59,6 +62,41 @@ function mp_door_touch_do(door)
         exit;
     }
     if (global.mp_ex.phase == 0 || global.mp_ex.door != door) global.mp_ex_want = door;
+    // the exit is waiting for the others: do not walk on through it (door triggers sit at
+    // the edge of the room - walking on leaves the map)
+    with (obj_mainchara) { x = xprevious; y = yprevious; }
+}
+
+/// A door as the other games can find it: { id, obj, x, y }.
+function mp_door_desc(door)
+{
+    if (!instance_exists(door)) return { id: noone, obj: -1, x: 0, y: 0 };
+    return { id: door, obj: door.object_index, x: door.x, y: door.y };
+}
+
+function mp_door_write(b, door)
+{
+    var d = mp_door_desc(door);
+    buffer_write(b, buffer_s32, d.id);
+    buffer_write(b, buffer_s32, d.obj);
+    buffer_write(b, buffer_f32, d.x);
+    buffer_write(b, buffer_f32, d.y);
+}
+
+/// Read a door and find OUR instance of it: the same id if it is the same door, otherwise the
+/// same object at the same place.
+function mp_door_read(b)
+{
+    var did = buffer_read(b, buffer_s32);
+    var dobj = buffer_read(b, buffer_s32);
+    var dx = buffer_read(b, buffer_f32);
+    var dy = buffer_read(b, buffer_f32);
+    if (did == noone) return noone;
+    if (instance_exists(did) && did.object_index == dobj && abs(did.x - dx) < 2 && abs(did.y - dy) < 2) return did;
+    if (dobj < 0 || !object_exists(dobj)) return noone;
+    var found = noone;
+    with (dobj) if (found == noone && object_index == dobj && abs(x - dx) < 2 && abs(y - dy) < 2) found = id;
+    return found;
 }
 
 /// Is the local player close enough to the door to count as "at the exit"?
@@ -78,6 +116,8 @@ function mp_exit_is_near(door)
 /// a used button is consumed so it does not also talk to an object.
 function mp_exit_input()
 {
+    // (no confirmation since playtest 2026-11-18: being at the exit is enough)
+    exit;
     if (!mp_exit_gated()) exit;
     var e = global.mp_ex;
     if (e.phase == 0 || e.rm != room || !global.mp_ex_near) exit;
@@ -133,8 +173,8 @@ function mp_exit_step()
     else
     {
         var b = mp_msg_begin(16);
-        buffer_write(b, buffer_s32, want);
-        buffer_write(b, buffer_s32, cur);
+        mp_door_write(b, want);
+        mp_door_write(b, cur);
         buffer_write(b, buffer_u16, room);
         buffer_write(b, buffer_u8, global.mp_ex_near);
         buffer_write(b, buffer_u8, global.mp_ex_ready);
@@ -145,8 +185,8 @@ function mp_exit_step()
 function mp_exit_on_report(from, buf)
 {
     if (!mp_is_host()) exit;
-    var want = buffer_read(buf, buffer_s32);
-    var cur  = buffer_read(buf, buffer_s32);
+    var want = mp_door_read(buf);
+    var cur  = mp_door_read(buf);
     var rm   = buffer_read(buf, buffer_u16);
     var near = buffer_read(buf, buffer_u8);
     var rdy  = buffer_read(buf, buffer_u8);
@@ -158,10 +198,10 @@ function mp_exit_on_report(from, buf)
 function mp_exit_host_report(pid, want, cur, rm, near, rdy)
 {
     var h = global.mp_ex_h;
-    if (is_undefined(h) && want != noone)
+    if (is_undefined(h) && want != noone && rm == room)
     {
         global.mp_ex_hnonce = (global.mp_ex_hnonce + 1) mod 250;
-        h = { door: want, rm: rm, init: pid, near: ds_map_create(), ready: ds_map_create(), nonce: global.mp_ex_hnonce, idle: 0 };
+        h = { door: want, rm: rm, init: pid, near: ds_map_create(), ready: ds_map_create(), nonce: global.mp_ex_hnonce, idle: 0, all_t: 0 };
         global.mp_ex_h = h;
         mp_log("exit proposed by P" + string(pid) + ": door " + string(want) + " in room " + string(rm));
         ds_map_replace(h.near, pid, true);
@@ -201,7 +241,9 @@ function mp_exit_host_step()
         if (!any_near) h.idle += 1; else h.idle = 0;
         if (h.idle > 45) { mp_log("exit proposal dropped (nobody at the door)"); mp_exit_host_clear(); exit; }
         phase = all_near ? 2 : 1;
-        if (all_near && all_ready) { phase = 3; go = true; }
+        // everyone has been at the exit for 10 frames: go (no confirmation press)
+        if (all_near) h.all_t += 1; else h.all_t = 0;
+        if (h.all_t >= 10) { phase = 3; go = true; }
     }
     var sig = string(phase);
     if (!is_undefined(h))
@@ -251,11 +293,11 @@ function mp_exit_write_state(b, phase, h)
     buffer_write(b, buffer_u8, phase);
     if (is_undefined(h))
     {
-        buffer_write(b, buffer_s32, noone); buffer_write(b, buffer_u16, 0);
+        mp_door_write(b, noone); buffer_write(b, buffer_u16, 0);
         buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u8, 0);
         exit;
     }
-    buffer_write(b, buffer_s32, h.door);
+    mp_door_write(b, h.door);
     buffer_write(b, buffer_u16, h.rm);
     buffer_write(b, buffer_u8, h.init);
     buffer_write(b, buffer_u8, h.nonce);
@@ -275,7 +317,7 @@ function mp_exit_read_state(buf)
 {
     var e = {};
     e.phase = buffer_read(buf, buffer_u8);
-    e.door  = buffer_read(buf, buffer_s32);
+    e.door  = mp_door_read(buf);
     e.rm    = buffer_read(buf, buffer_u16);
     e.init  = buffer_read(buf, buffer_u8);
     e.nonce = buffer_read(buf, buffer_u8);
@@ -309,7 +351,7 @@ function mp_exit_go(e)
     global.mp_ex_near = false;
     if (e.rm != room || !instance_exists(e.door))
     {
-        mp_log("exit GO for room " + string(e.rm) + " but we are in " + string(room) + " - waiting for the room follow");
+        mp_log("exit GO for room " + string(e.rm) + " but we are in " + string(room) + (instance_exists(e.door) ? "" : " (door not found here)") + " - following the host to its next room");
         exit;
     }
     mp_log("exit GO: through door " + string(e.door) + " with the party");
@@ -351,7 +393,7 @@ function mp_exit_draw_gui(s)
     draw_set_alpha(a);
     draw_set_color(c_white);
     draw_rectangle(x0, y0, x0 + w, y0 + h, true);
-    var title = "Everyone is here - [Z] ready  [X] wait";
+    var title = "Everyone is here - going through";
     if (e.phase == 1) title = mp_char_name(mp_char_of(e.init)) + " wants to go through here";
     if (e.rm != room) title = "The party is leaving from another room";
     draw_set_halign(fa_center);
@@ -364,8 +406,8 @@ function mp_exit_draw_gui(s)
         var mem = mp_member(mm.pid);
         if (is_undefined(mem)) continue;
         var col = mp_char_color(mem.char);
-        var txt = mm.ready ? "READY" : (mm.near ? "at the exit" : "on the way");
-        var tcol = mm.ready ? c_lime : (mm.near ? c_white : c_ltgray);
+        var txt = mm.near ? "at the exit" : "on the way";
+        var tcol = mm.near ? c_lime : c_ltgray;
         if (!mem.online) { txt = "disconnected"; tcol = c_gray; }
         else if (mm.pid != global.mp_local_id && (mp_pst_get(mm.pid).flags & MP_ST_AFK()) && !mm.near) { txt = "on the way (AFK)"; tcol = c_orange; }
         var nm = mp_char_name(mem.char) + ((mm.pid == global.mp_local_id) ? " (you)" : "");
@@ -378,7 +420,7 @@ function mp_exit_draw_gui(s)
     if (e.phase == 2 && !global.mp_ex_near && e.rm == room)
     {
         draw_set_halign(fa_center);
-        mp_ui_text(x0 + (w * 0.5), yy, "Walk to the exit to confirm", k, c_ltgray);
+        mp_ui_text(x0 + (w * 0.5), yy, "Walk to the exit to go along", k, c_ltgray);
         draw_set_halign(fa_left);
     }
     draw_set_alpha(1);

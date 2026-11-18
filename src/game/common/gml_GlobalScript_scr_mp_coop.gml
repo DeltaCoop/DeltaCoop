@@ -89,6 +89,9 @@ function mp_on_interact_do(inst)
     global.mp_interact_frame = global.mp_frames;
     global.mp_interact_inst = inst;
     global.mp_st_obj = mp_pretty_object(inst);
+    // short world interactions that are safe to repeat: the same object reacts in the
+    // other games too (playtest 2026-11-18: a dust pile busted in one game only)
+    if (!global.mp_replaying_now && mp_replay_allowed(inst)) mp_replay_send(inst);
     global.mp_st_ox = inst.x;
     global.mp_st_oy = inst.y;
     if (inst.sprite_index >= 0 || inst.mask_index >= 0)
@@ -417,4 +420,82 @@ function mp_on_interact(inst)
 {
     try { mp_on_interact_do(inst); }
     catch (e) { mp_error("mp_on_interact", e);  }
+}
+
+
+// ================================================================ personal / replayed interactions
+
+/// A save point (or one of its kind): each player's own business, never a party scene.
+function mp_interact_personal(inst)
+{
+    if (!instance_exists(inst)) return false;
+    var sp = asset_get_index("obj_savepoint");
+    return sp >= 0 && (inst.object_index == sp || object_is_ancestor(inst.object_index, sp));
+}
+
+function mp_replay_init()
+{
+    // objects whose check is pure world effect (no items, money, flags or text) and safe to run
+    // in every game; mods add theirs with mp_replay_allow("obj_name")
+    global.mp_replay_objs = ["obj_dustpile"];
+    global.mp_replay_queue = [];
+    global.mp_replay_quiet = 0;
+    global.mp_replaying_now = false;
+}
+
+function mp_replay_allow(object_name)
+{
+    array_push(global.mp_replay_objs, object_name);
+}
+
+function mp_replay_allowed(inst)
+{
+    if (!instance_exists(inst)) return false;
+    var n = object_get_name(inst.object_index);
+    for (var i = 0; i < array_length(global.mp_replay_objs); i++) if (global.mp_replay_objs[i] == n) return true;
+    return false;
+}
+
+function mp_replay_send(inst)
+{
+    var b = mp_msg_begin(50);
+    buffer_write(b, buffer_string, object_get_name(inst.object_index));
+    buffer_write(b, buffer_u16, room);
+    buffer_write(b, buffer_f32, inst.x);
+    buffer_write(b, buffer_f32, inst.y);
+    mp_msg_send(1, 0);
+}
+
+function mp_replay_on(from, buf)
+{
+    var n = buffer_read(buf, buffer_string);
+    var rm = buffer_read(buf, buffer_u16);
+    var rx = buffer_read(buf, buffer_f32);
+    var ry = buffer_read(buf, buffer_f32);
+    array_push(global.mp_replay_queue, { obj: n, rm: rm, x: rx, y: ry, from: from, t: current_time });
+}
+
+/// Every frame: run queued interactions on our instance of the same object at the same place,
+/// once this player is free (the object's own code takes control for a moment).
+function mp_replay_step()
+{
+    var q = global.mp_replay_queue;
+    if (array_length(q) == 0) exit;
+    var keep = [];
+    for (var i = 0; i < array_length(q); i++)
+    {
+        var r = q[i];
+        if (r.rm != room || current_time - r.t > 10000) continue;           // elsewhere or too old
+        if (!variable_global_exists("interact") || global.interact != 0 || mp_dlg_any_text()) { array_push(keep, r); continue; }
+        var o = asset_get_index(r.obj);
+        var target = noone;
+        if (o >= 0) with (o) if (target == noone && abs(x - r.x) < 2 && abs(y - r.y) < 2) target = id;
+        if (target == noone) { mp_log("replay: no " + r.obj + " at " + string(round(r.x)) + "," + string(round(r.y)) + " here"); continue; }
+        mp_log("replay: P" + string(r.from) + " checked " + r.obj + " - same here");
+        global.mp_replay_quiet = global.mp_frames + 20;      // not a party scene
+        global.mp_replaying_now = true;
+        with (target) event_user(0);
+        global.mp_replaying_now = false;
+    }
+    global.mp_replay_queue = keep;
 }

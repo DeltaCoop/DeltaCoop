@@ -181,6 +181,9 @@ function mp_spec_follow()
 function mp_spec_input()
 {
     if (!global.mp_spec || mp_ev_busy() || mp_in_battle() || mp_in_menu()) exit;
+    // text and choices are the dialogue gate's (a watcher must still be able to vote:
+    // playtest 2026-11-18, a watching guest could not move the vote cursor - softlock)
+    if (mp_dlg_any_text()) exit;
     for (var i = 0; i < 5; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
     global.input_pressed[7] = 0; global.input_held[7] = 0;
 }
@@ -216,6 +219,10 @@ function mp_ev_step()
         if (global.mp_frames - global.mp_interact_frame <= 5 && instance_exists(global.mp_interact_inst)
             && global.mp_interact_inst.object_index != obj_mainchara) global.mp_ev_cand_by = global.mp_interact_inst;
         if (global.mp_ev_replaying) global.mp_ev_cand_by = noone;
+        // personal interactions are never a party scene: a save point (each game would open
+        // its own save menu - playtest 2026-11-18) or a replayed world interaction
+        if (instance_exists(global.mp_ev_cand_by) && mp_interact_personal(global.mp_ev_cand_by)) global.mp_ev_cand = -1;
+        if (global.mp_frames < global.mp_replay_quiet) global.mp_ev_cand = -1;
     }
     if (global.mp_ev_cand >= 0 && !global.mp_ev_local)
     {
