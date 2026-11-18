@@ -98,7 +98,7 @@ SCENARIOS = {
     "smoke": dict(
         seconds=60,
         A="until:linked;warp:room_krisroom;wait:30;set:plot:10;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;dump:H1;"
-          "dark:1;party:1:2:3;warp:room_dw_castle_area_1;wait:200;dump:H2;wait:900",
+          "dark:1;party:1:2:4;warp:room_dw_castle_area_1;wait:200;dump:H2;wait:900",
         B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:4;until:char:2:4;ready;until:world;until:room:room_krisroom;wait:120;dump:G1;"
           "until:room:room_dw_castle_area_1;wait:100;dump:G2;wait:900",
     ),
@@ -259,8 +259,8 @@ foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [S
         ck("guest save attempt wrote nothing to disk", not any(f.startswith("filech") for f in os.listdir(os.path.join(LOCAL, "DELTARUNE_coopB"))))
     if scen == "smoke":
         ck("guest owns Noelle and got the host world (plot 10)", "P2:4r" in (B.get("G1") or "") and field(B.get("G1"), "plot") == "10")
-        ck("guest's player wears Noelle's Light World sprites", "noelle" in (field(B.get("G1"), "spr") or ""))
-        ck("host sees the guest as Noelle", "noelle" in (re.search(r"remote\[P2\]=\S+ spr=(\S+)", A.get("H1") or "") or [None, ""])[1])
+        ck("Noelle not in the party (Light World start): her player watches", field(B.get("G1"), "spec") == "1")
+        ck("host sees the guest as Noelle once she is in the party", "noelle" in (re.search(r"remote\[P2\]=\S+ spr=(\S+)", A.get("H2") or "") or [None, ""])[1])
         ck("guest followed into the Dark World room", field(B.get("G2"), "room") == "room_dw_castle_area_1" and field(B.get("G2"), "dark") == "1")
         ck("guest wears Noelle's Dark World sprites", "noelle" in (field(B.get("G2"), "spr") or "") and "_dw" in (field(B.get("G2"), "spr") or ""))
         ck("remote players have matching scale on both sides", field(B.get("G2"), "scale") is not None and
