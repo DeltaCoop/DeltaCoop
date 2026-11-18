@@ -177,6 +177,31 @@ The example mod (`coop_demo` 1.1) uses all of it.
 | `sdk_demo`, `sdk_late`, `sdk_scene_offline` with the changes | Verified locally / Simulated | 12/12, 9/9, 8/8 |
 | `validate_all.py --mods examples/coop_demo` | Verified locally | launcher + ch1–5 compile |
 
+## Milestone 9 — more of the game under packet loss (done)
+
+Lossy variants (10% loss, 60–120 ms) now exist for every multi-step co-op flow:
+`battle_lossy`, `dialog_lossy`, `story_susie_lossy` (milestone 2) plus `exits_lossy`, `exits2_lossy`,
+`vote_lossy`, `items_lossy`, `sdk_late_lossy` (one list in `tools/coop_scenarios.py`).
+
+`items_lossy` failed once in five runs. Cause (from the failed run's values): with latency the two
+"simultaneous" actions became sequential — a legal order in which nothing has to be refused — and the
+test's `item:SLOT:ID` command writes into a slot even when it is occupied, which a real pick-up never
+does. Not a DeltaCoop bug. Test changes:
+- new `pickup:ID` test command (first free slot, like the game's own pick-up);
+- the items checks are now invariants that hold in either order (both items kept; weapon 7 exactly once,
+  nothing duplicated or lost, same everywhere; a refused player is told when the host refused);
+- the "told" check used to pass on the host's own log line; toasts are now written to the game log
+  (`toast: ...`), so the check verifies that the message actually reached the refused player.
+
+| Test | Category | Result |
+|---|---|---|
+| `exits_lossy` | Simulated | 11/11 |
+| `exits2_lossy` | Simulated | 6/6 |
+| `vote_lossy` | Simulated | 5/5 |
+| `sdk_late_lossy` | Simulated | 9/9 |
+| `items_lossy` | Simulated | 8/8 in 6 of 7 runs; the 1 failure is explained above (test assumption), 3/3 after the test fix |
+| `items` (no loss) after the test fix | Verified locally | 8/8 |
+
 ## Tasks that need you
 - Two-PC Steam test of 0.7.1 (checklist: `docs/BUILD_AND_TEST.md`, "The remaining external test").
 

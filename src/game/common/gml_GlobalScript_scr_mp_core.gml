@@ -491,6 +491,7 @@ function mp_error(where, e)
 
 function mp_toast_show(s)
 {
+    if (global.mp_toast != s || global.mp_toast_timer <= 0) mp_log("toast: " + s);
     global.mp_toast = s;
     global.mp_toast_timer = 120;
 }

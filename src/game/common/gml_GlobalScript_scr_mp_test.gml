@@ -267,6 +267,9 @@ function mp_test_step()
             case "set":   variable_global_set(c[1], real(c[2])); break;
             case "flag":  global.flag[real(c[1])] = real(c[2]); break;
             case "item":  global.item[real(c[1])] = real(c[2]); break;
+            case "pickup":                       // like the game's own pick-up: the first free slot
+                for (var q = 0; q < array_length(global.item); q++) if (global.item[q] == 0) { global.item[q] = real(c[1]); break; }
+                break;
             case "party": global.char[0] = real(c[1]); global.char[1] = real(c[2]); global.char[2] = real(c[3]); break;
             case "event": mp_event_send(c[1], c[2]); break;
             case "claim":

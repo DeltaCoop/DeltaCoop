@@ -110,9 +110,9 @@ NEW_SCENARIOS = {
         seconds=70, players=["A", "B", "C"],
         A=P_A + "arr:weapon:0:7;arr:item:2:0;arr:item:3:0;arr:item:4:0;wait:90;flag:600:1;wait:150;dump:I1;"
                 "press:c;wait:20;press:r;wait:10;press:z;wait:15;dump:M1;press:r;wait:10;dump:M2;press:l;wait:10;dump:M3;press:x;wait:10;press:x;wait:10;press:x;wait:600",
-        B=P_B + "until:flag:600:1;item:2:4;wait:6;swap:1:0;wait:120;dump:I1;"
+        B=P_B + "until:flag:600:1;pickup:4;wait:6;swap:1:0;wait:120;dump:I1;"
                 "press:c;wait:20;press:r;wait:10;press:z;wait:15;dump:M1;press:l;wait:10;dump:M2;press:r;wait:10;press:r;wait:10;dump:M3;press:x;wait:10;press:x;wait:10;press:x;wait:600",
-        C=P_C + "until:flag:600:1;item:2:5;wait:6;swap:2:0;wait:120;dump:I1;wait:600",
+        C=P_C + "until:flag:600:1;pickup:5;wait:6;swap:2:0;wait:120;dump:I1;wait:600",
     ),
     # Collision: Susie keeps Kris's collision box; her sprite is drawn with its feet on it.
     "collision": dict(
@@ -225,14 +225,21 @@ def check_buster(ck, A, B, C, ta, tb, tc):
 
 def check_items(ck, A, B, C, ta, tb, tc):
     its = [_f(x.get("I1"), "items") for x in (A, B, C)]
-    ck("two pick-ups into the same slot: both items kept, same inventory everywhere",
+    # With latency the two "simultaneous" actions may become sequential (a legal order, nothing refused);
+    # the invariants below hold either way.
+    ck("two pick-ups at once (same free slot): both items kept, same inventory everywhere",
        its[0] is not None and its[0] == its[1] == its[2] and "4" in its[0].split(",") and "5" in its[0].split(","))
     w = [(_f(x.get("I1"), "weapon0"), _f(x.get("I1"), "cw")) for x in (A, B, C)]
     def count7(t):
         if t[0] is None or t[1] is None: return -1
         return [t[0]].count("7") + t[1].split(",").count("7")
-    ck("two players took the same weapon at once: exactly one has it, no copy", all(count7(t) == 1 for t in w) and w[0] == w[1] == w[2])
-    ck("refused player was told", "Someone else got to it first" in tb + tc or "refused" in ta)
+    def bag(t):
+        if t[0] is None or t[1] is None: return None
+        return sorted([t[0]] + t[1].split(","))
+    ck("two players swapped for the same weapon: exactly one has it, nothing duplicated or lost, same everywhere",
+       all(count7(t) == 1 for t in w) and w[0] == w[1] == w[2] and bag(w[0]) == ["1", "2", "3", "7"])
+    ck("a refused player is told (when the host had to refuse)",
+       ("refused P" not in ta) or ("Someone else got to it first" in tb + tc))
     ck("each player may equip only their own character", all(_f(x.get("I1"), "eqslots") == "1" for x in (A, B, C)))
     ck("EQUIP menu opened with C on Susie's game starts on Susie and arrows never leave her",
        _f(B.get("M1"), "submenu") == "10" and all(_f(B.get(k), "charselect") == "1" for k in ("M1", "M2", "M3")))
@@ -371,15 +378,10 @@ SCENARIO_CHECKS.update(_PTC)
 
 
 # ---------------------------------------------------------------- network stress (simulated)
-import copy as _copy
-for _name in ("battle", "story_susie", "dialog"):
-    pass
-_bl = dict(NEW_SCENARIOS["battle"]); _bl["lag"] = "60,60"; _bl["loss"] = 10; _bl["seconds"] = 190
-NEW_SCENARIOS["battle_lossy"] = _bl
-SCENARIO_CHECKS["battle_lossy"] = SCENARIO_CHECKS["battle"]
-_sl = dict(NEW_SCENARIOS["story_susie"]); _sl["lag"] = "60,60"; _sl["loss"] = 10; _sl["seconds"] = 200
-NEW_SCENARIOS["story_susie_lossy"] = _sl
-SCENARIO_CHECKS["story_susie_lossy"] = SCENARIO_CHECKS["story_susie"]
-_dl = dict(NEW_SCENARIOS["dialog"]); _dl["lag"] = "60,60"; _dl["loss"] = 10; _dl["seconds"] = 100
-NEW_SCENARIOS["dialog_lossy"] = _dl
-SCENARIO_CHECKS["dialog_lossy"] = SCENARIO_CHECKS["dialog"]
+# <name>_lossy = the same scenario and checks with 10% packet loss and 60-120 ms latency.
+_LOSSY = {"battle": 190, "story_susie": 200, "dialog": 100,
+          "exits": 140, "exits2": 140, "vote": 125, "items": 110, "sdk_late": 150}
+for _name, _secs in _LOSSY.items():
+    _sc = dict(NEW_SCENARIOS[_name]); _sc["lag"] = "60,60"; _sc["loss"] = 10; _sc["seconds"] = _secs
+    NEW_SCENARIOS[_name + "_lossy"] = _sc
+    SCENARIO_CHECKS[_name + "_lossy"] = SCENARIO_CHECKS[_name]
