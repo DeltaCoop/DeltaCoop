@@ -25,6 +25,15 @@ ZIP = os.path.join(BASE, "DeltaCoop.zip")
 STEAM_DLL = os.path.join(ROOT, "src", "sidecar", "bin", "Release", "net10.0", "steam_api64.dll")
 
 
+# anything game-like (data, audio, the executable, language files, saves, patches) must never ship
+GAME_FILE = re.compile(r"(\.win$|\.ogg$|\.wav$|DELTARUNE\.exe$|audiogroup.*\.dat$|[\\/]lang[\\/]|options\.ini$|dr\.ini$|filech|[\\/]mus[\\/]|[\\/]work[\\/]|\.xdelta$)", re.I)
+
+
+def game_files(names):
+    """The names in a package listing that look like game files."""
+    return [n for n in names if GAME_FILE.search(n)]
+
+
 def run(*a):
     r = subprocess.run(a, capture_output=True, text=True)
     if r.returncode != 0:
@@ -57,10 +66,9 @@ def main():
             for f in files:
                 full = os.path.join(d, f)
                 z.write(full, os.path.join("DeltaCoop", os.path.relpath(full, OUT)))
-    bad = re.compile(r"(\.win$|\.ogg$|\.wav$|DELTARUNE\.exe$|audiogroup.*\.dat$|[\\/]lang[\\/]|options\.ini$|dr\.ini$|filech|[\\/]mus[\\/]|[\\/]work[\\/]|\.xdelta$)", re.I)
     with zipfile.ZipFile(ZIP) as z:
         names = z.namelist()
-    hits = [n for n in names if bad.search(n)]
+    hits = game_files(names)
     if hits:
         os.remove(ZIP); sys.exit("GAME FILES IN PACKAGE: " + ", ".join(hits[:10]))
     top = sorted({n.split("/")[1] for n in names if n.count("/") >= 1})

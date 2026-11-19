@@ -1,7 +1,8 @@
 """DeltaCoop test runner: headless tests first, then game tests one at a time.
 
     python tools/run_tests.py                      headless + build checks only (no game window)
-    python tools/run_tests.py --suite fixes        + the playtest-2026-11-18 regression scenarios
+    python tools/run_tests.py --suite unit         + the GML unit tests (one minimized game at a time)
+    python tools/run_tests.py --suite fixes        + GML unit tests + the playtest-2026-11-18 regression scenarios
     python tools/run_tests.py --suite full         + every game scenario
     python tools/run_tests.py --only vote2,exits   just these game scenarios
     python tools/run_tests.py --windows minimized  game windows minimized without focus (default)
@@ -9,8 +10,11 @@
     python tools/run_tests.py --stop               stop a running test session's processes
 
 Categories (never mixed up in the report):
-  headless     no game process, no window: sidecar self-tests, scenario-table checks
+  headless     no game process, no window: sidecar unit + self-tests (C#), Python unit tests,
+               GML static checks, scenario-table checks
   build        the patcher compiles every chapter (no window)
+  gml-unit     DeltaCoop's GML functions called directly in ONE real game process per chapter
+               (minimized; no sidecar, no session) - not headless
   game         real game instances on this PC over loopback UDP
   simulated    game instances + simulated loss / latency / outages
   two-pc       not run here - needs two computers over Steam (see docs/TEST_INFRASTRUCTURE.md)
@@ -38,7 +42,33 @@ def category(name):
     return "game"
 
 
+def _summary(out, ok_prefixes):
+    lines = [l for l in out.splitlines() if l.strip()]
+    return next((l for l in reversed(lines) if l.startswith(ok_prefixes)), lines[-1] if lines else "?")
+
+
 def headless(results):
+    # sidecar unit tests (C#, own runner: no test packages to download)
+    t0 = time.time()
+    b = subprocess.run(["dotnet", "build", "-c", "Release", os.path.join(ROOT, "tests", "sidecar")], capture_output=True, text=True)
+    if b.returncode != 0:
+        results.append(("sidecar unit tests (C#)", "headless", "FAILED", int(time.time() - t0), "build failed: " + b.stdout[-300:]))
+    else:
+        exe = os.path.join(ROOT, "tests", "sidecar", "bin", "Release", "net10.0", "DeltaCoopSidecarTests.exe")
+        r = subprocess.run([exe], capture_output=True, text=True)
+        fails = [l.strip() for l in r.stdout.splitlines() if l.startswith(("[FAIL]", "       -"))]
+        results.append(("sidecar unit tests (C#)", "headless", "OK" if r.returncode == 0 else "FAILED", int(time.time() - t0),
+                        _summary(r.stdout, ("ALL", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9")) + ("; " + " ".join(fails[:6]) if fails else "")))
+    # Python unit tests (tools, scenario scripts, packaging safeguards, the GML checker)
+    t0 = time.time()
+    r = subprocess.run([sys.executable, "-W", "ignore", "-m", "unittest", "discover", "-s", os.path.join(ROOT, "tests", "python")], capture_output=True, text=True, cwd=ROOT)
+    last = [l for l in r.stderr.splitlines() if l.startswith(("Ran ", "OK", "FAILED"))]
+    results.append(("Python unit tests", "headless", "OK" if r.returncode == 0 else "FAILED", int(time.time() - t0), " ".join(last)))
+    # GML static checks
+    t0 = time.time()
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gml_lint.py"), "--with-tests"], capture_output=True, text=True)
+    results.append(("GML static checks", "headless", "OK" if r.returncode == 0 else "FAILED", int(time.time() - t0),
+                    "; ".join(r.stdout.strip().splitlines()[-6:])))
     t0 = time.time()
     r = subprocess.run([SIDECAR, "selftest"], capture_output=True, text=True, cwd=os.path.dirname(SIDECAR))
     ok = r.returncode == 0
@@ -55,6 +85,15 @@ def build(results):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "validate_all.py")], capture_output=True, text=True)
     last = (r.stdout.strip().splitlines() or ["?"])[-1]
     results.append(("compile launcher + chapters 1-5", "build", "OK" if last == "ALL OK" else "FAILED", int(time.time() - t0), last))
+
+
+def gml_unit(run_dir, results, windows):
+    t0 = time.time()
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "run_gml_unit.py"), "--chapters", "1,2,3,4,5", "--windows", windows, "--out", run_dir],
+                       capture_output=True, text=True)
+    lines = [l for l in r.stdout.splitlines() if l.startswith(("GML unit", "  FAIL", "  ERROR", "  GameMaker", "SKIPPED"))]
+    status = "OK" if r.returncode == 0 else ("SKIPPED" if r.returncode == 2 else "FAILED")
+    results.append(("GML unit tests (chapters 1-5 + chapter select)", "gml-unit", status, int(time.time() - t0), "; ".join(lines[:12])))
 
 
 def game(name, run_dir, results, windows):
@@ -108,6 +147,11 @@ def main():
     print(f"run folder: {run_dir}")
     headless(results); write_report(run_dir, results, started, windows)
     if "--no-build" not in sys.argv: build(results); write_report(run_dir, results, started, windows)
+    if suite in ("unit", "fixes", "full") and "--only" not in sys.argv:
+        print(f"[{datetime.datetime.now():%H:%M:%S}] GML unit tests ...", flush=True)
+        gml_unit(run_dir, results, windows)
+        print("   ", results[-1][2], results[-1][4][:300], flush=True)
+        write_report(run_dir, results, started, windows)
     try:
         for n in names:
             print(f"[{datetime.datetime.now():%H:%M:%S}] {n} ...", flush=True)

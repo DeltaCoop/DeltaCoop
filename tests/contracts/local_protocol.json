@@ -1,0 +1,92 @@
+{
+  "_about": "Local protocol contract (game <-> sidecar). Checked by tests/sidecar (C#) and tests/gml (GML, in the game). Regenerate: dotnet run --project tests/sidecar -- --write-fixtures",
+  "lobby": {
+    "hex": "8439303037313939323534373430393932310002040202ff1e0607094e65772067616d6500636f6e6e6563746564007564700003010102486f737420c3a40002040347756573740003030000",
+    "expect": {
+      "id": "90071992547409921",
+      "role": 2,
+      "phase": 4,
+      "self": 2,
+      "chapter": 2,
+      "slot": -1,
+      "charmask": 30,
+      "partymask": 6,
+      "kris_equip": true,
+      "started": true,
+      "options": 1,
+      "nonce": 9,
+      "label": "New game",
+      "status": "connected",
+      "backend": "udp",
+      "members": [
+        {
+          "pid": 1,
+          "char": 1,
+          "ready": false,
+          "online": true,
+          "name": "Host ä"
+        },
+        {
+          "pid": 2,
+          "char": 4,
+          "ready": true,
+          "online": true,
+          "name": "Guest"
+        },
+        {
+          "pid": 3,
+          "char": 3,
+          "ready": false,
+          "online": false,
+          "name": ""
+        }
+      ]
+    }
+  },
+  "friends": {
+    "hex": "8503373635363131393739363032383739333000416e6e0002373635363131393739363032383739333100626f62000133005a6fc3ab0000",
+    "expect": [
+      [
+        "76561197960287930",
+        "Ann",
+        2
+      ],
+      [
+        "76561197960287931",
+        "bob",
+        1
+      ],
+      [
+        "3",
+        "Zoë",
+        0
+      ]
+    ]
+  },
+  "gamemsg_in": {
+    "hex": "86012468656c6c6f2066726f6d2074686520686f737400",
+    "expect": "hello from the host"
+  },
+  "config": {
+    "hex": "0902ff1e060546696c65203100",
+    "args": [
+      2,
+      -1,
+      30,
+      6,
+      5,
+      "File 1"
+    ]
+  },
+  "gamemsg_out": {
+    "hex": "0c01ff24686900",
+    "type": 36,
+    "text": "hi",
+    "reliable": 1,
+    "target": 255
+  },
+  "pick": {
+    "hex": "0803",
+    "char": 3
+  }
+}

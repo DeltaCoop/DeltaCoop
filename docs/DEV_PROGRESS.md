@@ -240,6 +240,27 @@ Diagnosis and per-issue results: `docs/PLAYTEST_2026-11-18.md`. Test infrastruct
 
 All game tests ran with minimized, unfocused windows at 30 FPS per instance.
 
+## Unit tests for all layers (2026-11-19)
+
+Details: `docs/TEST_INFRASTRUCTURE.md` ("Unit tests").
+
+| Test | Category | Result |
+|---|---|---|
+| sidecar unit tests (`tests/sidecar`) | Headless | 45/45 |
+| sidecar self-tests | Headless | 11/11 |
+| Python unit tests (`tests/python`) | Headless | 32/32 |
+| GML static checks (`tools/gml_lint.py`) | Headless | 0 findings (src/game + tests/gml) |
+| GML unit tests, chapters 1–5 | Game (one minimized instance, no session) | 427/427 each |
+| GML unit tests, chapter select | Game (one minimized instance) | 28/28 |
+| compile launcher + chapters 1–5 | Build | pass |
+| core, lobby, dialog, exits, story_susie after the changes below | Game | all pass |
+
+Code changes that came with them: unit-test seams (send capture in `mp_link_send` / `mpl_send`, receive entry
+points `mp_link_on_data` / `mpl_on_data`, `call` and `quit` in the lobby test driver); the chapter's friend-list
+reader now reads the 0.8 status byte (it was unused there - the sidecar sends friends to the chapter select only);
+the chapter-select hook calls `mpl_open()` inside try/catch like every chapter hook. Nothing here is multiplayer
+verification: the GML tests simulate a session inside one game.
+
 ## Regression of the development branch (after milestone 10)
 
 The full suite was started one scenario at a time (`builds/regression_dev.txt`). Claude Code stopped

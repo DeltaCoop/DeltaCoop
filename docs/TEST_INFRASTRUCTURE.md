@@ -7,8 +7,9 @@ Measured on the development PC (Windows 11 IoT Enterprise LTSC, build 26100, 2 v
 
 | Category | What it is | Window? | Command |
 |---|---|---|---|
-| **headless** | sidecar self-tests (sessions, reliable channel under 20% loss, routing, reconnect, version rejection, friend order), scenario-table check | none | `python tools/run_tests.py` |
+| **headless** | sidecar unit tests (C#, 45) and self-tests (11); Python unit tests (32, incl. every scenario command); GML static checks; scenario-table check | none | `python tools/run_tests.py` |
 | **build** | the patcher compiles DeltaCoop for the launcher and chapters 1–5 from the backups (read-only) | none | `python tools/run_tests.py` (or `tools/validate_all.py`) |
+| **gml-unit** | DeltaCoop's GML functions called directly in the real GameMaker runtime: 427 assertions per chapter (1–5), 28 in the chapter select | one game window at a time, minimized | `python tools/run_tests.py --suite unit` (or `tools/run_gml_unit.py`) |
 | **game** | 2–3 real game instances on this PC over loopback UDP, driven by in-game test scripts | yes | `python tools/run_tests.py --suite fixes|full` |
 | **simulated** | game + the test sidecar's latency / loss / outage simulation (`_lossy`, `_harsh`, blackout scenarios) | yes | same |
 | **two-pc** | two computers over Steam | — | manual, `docs/DEV_PROGRESS.md` checklist |
@@ -23,6 +24,30 @@ run without the GameMaker runtime, and the runtime always opens a window. **Thes
 What genuinely runs headless is everything in the sidecar (C#): transport, reliable delivery, lobby, routing,
 reconnect, interpolation, version checks, the friend-list order; plus the build check and the scenario table.
 Nothing in this repository claims a test is headless if it starts `DELTARUNE.exe`.
+
+## Unit tests (added 2026-11-19)
+
+| Layer | Where | Runs in | What it covers |
+|---|---|---|---|
+| sidecar (C#) | `tests/sidecar` (own small runner, no test packages downloaded) | headless | wire format and byte order, packet header and version, reliable channel (order, duplicates, fragments, retransmits, window, 16-bit wrap), lobby rules and wire round trip, interpolation, in-memory transport, UDP peer keys, settings file (in a temp folder via `DELTACOOP_PREFS`), friend order, the game bridge over loopback (HELLO, player state with/without GameMaker's header, every command, malformed datagrams), the session self-tests |
+| contract | `tests/contracts/local_protocol.json` | both sides | the exact bytes between game and sidecar: the C# tests check GameBridge writes / reads them, the GML tests check the game's real parser / writer against the same bytes |
+| GML | `tests/gml` (separate mod root, **never in a package**) | one real game process | core queries and the sidecar link both ways, settings, presence and status text, personal objects and replayed interactions, input gate, world values / change detection / host rules / item batches / snapshot round trip / room follow / permissions, exits (doors by id and by object+place, host proposal and GO timing, watchers, client reports, threshold), ready check, dialogue tokens / announcements / choices / votes (majority, Kris tie-break, 30 s close, guests counted), story presence / host event lifecycle / held state / pre-game queue, the mod API, SDK synced objects / spawn / ownership / scenes, UI rows, sprites, battle command rights; launcher: helpers, friend-list scrolling and cursor, lobby parsing |
+| Python | `tests/python` | headless | test-tool helpers (FPS, script position, dumps, unit-result parsing), every scenario command against the in-game drivers, runner lists, process safety (only `builds/dev` copies count as test processes; no `taskkill /IM`), packaging (release folder protected, game files detected, unit tests never shipped), the GML checker's rules |
+| GML static checks | `tools/gml_lint.py` | headless | undefined functions, duplicates, two buffer reads in one statement (GML evaluates array items and arguments right to left), built-in local names, accessors, sent game messages without a dispatch case, local-protocol ops each side does not understand, `.hooks` syntax, hooks calling DeltaCoop code without try/catch, undeclared objects |
+
+How the GML tests run: `run_gml_unit.py` builds `builds/dev/U` with `src/game` **plus** `tests/gml`, its own save
+area `DELTARUNE_coopU`, no sidecar and a port nothing listens on. The game warps to Kris's room, waits ~35 s of game
+time (timeout tests backdate timestamps by up to 31 s), calls `mp_unit_run` and quits. Everything the code would
+send is captured in memory (one unit-test seam in `mp_link_send` / `mpl_send`, inert unless a test sets
+`global.mp_unit_cap`); incoming messages go through the real receive path (`mp_link_on_data` / `mpl_on_data`).
+Sessions are simulated by filling in the lobby view the sidecar would send. These are not multiplayer tests.
+
+Lessons the unit tests taught (now checked by `gml_lint.py` or noted here): GML evaluates the items of an array
+literal right to left (`[buffer_read(b), buffer_read(b)]` reads backwards); `other` is a keyword; instance ids
+are refs that compare equal (`==`) to their number; the chapter's friend-list reader still expected the 0.7
+layout without the status byte (fixed - the sidecar only sends friends to the chapter select today).
+Each suite was checked to catch a planted bug (exit GO after 1 instead of 10 frames: 5 GML failures; friend
+order reversed: the C# test fails).
 
 ## Input and focus isolation (verified by design)
 
@@ -82,7 +107,8 @@ seen during development) even one test can be refused by the 1500 MB guard.
 
 ```
 python tools/run_tests.py                       # headless + build (no game window)
-python tools/run_tests.py --suite fixes         # + playtest regression scenarios, one at a time
+python tools/run_tests.py --suite unit          # + GML unit tests (one minimized game per chapter, ~4 min)
+python tools/run_tests.py --suite fixes         # + GML unit tests + playtest regression scenarios, one at a time
 python tools/run_tests.py --only vote2,dustpile # chosen scenarios
 python tools/run_tests.py --windows normal      # watch the games
 python tools/run_tests.py --stop                # stop test processes (test copies only)
