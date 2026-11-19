@@ -1,0 +1,302 @@
+/// DeltaCoop — shared puzzle props (playtest 2026-11-20, items 8 and 11).
+///
+/// DELTARUNE's puzzles keep their state in the room's objects (a box's position, the suits row, the eye
+/// switches), driven by the LOCAL player: pressing a button, pushing a box, standing on a tile. In a session
+/// only the game of the player who did it changed, so the puzzle was solved in one game and not the other.
+///
+/// One mechanism for every puzzle object (extensible: mp_prop_define, also for mods):
+///   * ACTIONS - interacting with a registered prop (Z) is applied in our game at once (prediction) and
+///     sent to the host; the host applies it in its game and passes it on to everybody else, in its order
+///     (game message 52). Receivers run the same action on the same instance: the object's own User
+///     Event 0, or for a pushable box the same 8-px steps (without taking the receiver's controls).
+///   * FEET - tiles that react to who stands on them (glow tiles, box tiles) are pressed in every game by
+///     every player standing there: the others' puppets count like the local player (their feet = Kris's
+///     collision box at their position).
+///   * STATE - the host sends the registered state of the props in its room (game message 53) when it
+///     changes and every 2 s; the others take the host's values (host authority). A prop this game itself
+///     moved in the last 1.5 s keeps its predicted value until the host's answer can have arrived.
+///   * COMPLETION follows: every game's own puzzle controller sees the same state and runs its own
+///     "solved" code (spikes, blocks, flags); the flags themselves are shared world state anyway.
+/// Instances are matched by object and their place in the room's creation order (the same in every game).
+
+function mp_prop_init()
+{
+    global.mp_props = ds_map_create();            // object name -> { act, vars, feet }
+    global.mp_prop_pred = ds_map_create();        // key -> current_time of our own action on it
+    global.mp_prop_state_sig = "";
+    global.mp_prop_state_t = 0;
+    global.mp_prop_seq = 0;
+    global.mp_prop_applying = false;               // running somebody else's action here
+    // Chapter 1's puzzles (names missing in a chapter are simply never found)
+    mp_prop_define("obj_pushableblock",        { act: "push", vars: ["x", "y"], feet: false });
+    mp_prop_define("obj_suitspuzz_button",     { act: "event0", vars: [], feet: false });
+    mp_prop_define("obj_suitspuzz",            { act: "", vars: ["suit", "cur_s", "won", "reset", "swap"], feet: false });
+    mp_prop_define("obj_darkeyepuzzle_switch", { act: "event0", vars: [], feet: false });
+    mp_prop_define("obj_darkeyepuzzle",        { act: "", vars: ["eye"], feet: false });
+    mp_prop_define("obj_glowtilepuzz",         { act: "event0", vars: [], feet: false });
+    mp_prop_define("obj_glowtile",             { act: "", vars: [], feet: true });
+    mp_prop_define("obj_blocktile",            { act: "", vars: [], feet: true });
+}
+
+/// Register a puzzle object. opts: { act: "" | "event0" | "push", vars: [names], feet: bool }.
+function mp_prop_define(object_name, opts)
+{
+    ds_map_replace(global.mp_props, object_name, opts);
+}
+
+function mp_prop_kind(inst)
+{
+    if (!instance_exists(inst)) return undefined;
+    return ds_map_find_value(global.mp_props, object_get_name(inst.object_index));
+}
+
+/// "name#n": the n-th instance of that object in this room (creation order - the same in every game).
+function mp_prop_key(inst)
+{
+    var o = inst.object_index;
+    var n = instance_number(o);
+    for (var i = 0; i < n; i++) if (instance_find(o, i) == inst) return object_get_name(o) + "#" + string(i);
+    return "";
+}
+
+function mp_prop_find(key)
+{
+    var p = string_pos("#", key);
+    if (p <= 0) return noone;
+    var o = asset_get_index(string_copy(key, 1, p - 1));
+    var n = real(string_delete(key, 1, p));
+    if (o < 0 || n < 0 || n >= instance_number(o)) return noone;
+    return instance_find(o, n);
+}
+
+// ---------------------------------------------------------------- actions
+
+/// scr_interact hook (via mp_on_interact): the local player pressed Z on inst. True when it is a prop.
+function mp_prop_on_interact(inst)
+{
+    var k = mp_prop_kind(inst);
+    if (is_undefined(k) || k.act == "") return false;
+    if (global.mp_prop_applying) return true;            // our own replay of somebody else's action
+    var key = mp_prop_key(inst);
+    if (key == "") return false;
+    global.mp_replay_quiet = global.mp_frames + 20;      // a puzzle press is not a party scene
+    // a push is shared when the box really starts moving (the game's own checks decide: mp_prop_push_detect)
+    if (k.act == "push") return true;
+    ds_map_replace(global.mp_prop_pred, key, current_time);
+    mp_prop_send_act(global.mp_local_id, key, k.act, 0, mp_is_host() ? 0 : 255, -1);
+    mp_log("prop: " + key + " " + k.act);
+    return true;
+}
+
+function mp_prop_send_act(origin, key, act, f, target, except)
+{
+    if (target == -2)
+    {
+        // host passing an action on: everybody except the origin
+        var m = global.mp_lobby.members;
+        for (var i = 0; i < array_length(m); i++)
+        {
+            if (m[i].pid == global.mp_local_id || m[i].pid == except || !m[i].online) continue;
+            mp_prop_send_act(origin, key, act, f, m[i].pid, -1);
+        }
+        exit;
+    }
+    var b = mp_msg_begin(52);
+    buffer_write(b, buffer_u8, origin);
+    buffer_write(b, buffer_string, key);
+    buffer_write(b, buffer_string, act);
+    buffer_write(b, buffer_u8, f);
+    buffer_write(b, buffer_u16, room);
+    mp_msg_send(1, target);
+}
+
+function mp_prop_on_act(from, buf)
+{
+    var origin = buffer_read(buf, buffer_u8);
+    var key = buffer_read(buf, buffer_string);
+    var act = buffer_read(buf, buffer_string);
+    var f = buffer_read(buf, buffer_u8);
+    var rm = buffer_read(buf, buffer_u16);
+    if (mp_is_host())
+    {
+        if (from != origin) exit;                        // a guest only reports its own actions
+        if (rm == room) mp_prop_apply(key, act, f, origin);
+        mp_prop_send_act(origin, key, act, f, -2, origin);
+        global.mp_prop_state_sig = "";                   // the state changes: tell everybody soon
+        exit;
+    }
+    if (from != 1 || origin == global.mp_local_id || rm != room) exit;
+    mp_prop_apply(key, act, f, origin);
+}
+
+function mp_prop_apply(key, act, f, origin)
+{
+    var inst = mp_prop_find(key);
+    if (inst == noone || !instance_exists(inst)) { mp_log("prop: no " + key + " here"); exit; }
+    var k = mp_prop_kind(inst);
+    if (is_undefined(k) || k.act != act) exit;
+    mp_log("prop: P" + string(origin) + " " + act + " " + key + " - same here");
+    global.mp_prop_applying = true;
+    if (act == "event0") with (inst) event_user(0);
+    else if (act == "push") with (inst) { mp_push_dir = f; mp_push_n = 5; var bs = asset_get_index("spr_npc_block"); if (bs >= 0) sprite_index = bs; }
+    global.mp_prop_applying = false;
+}
+
+// ---------------------------------------------------------------- per frame
+
+function mp_prop_step()
+{
+    if (!mp_active()) exit;
+    // pushes we replay: the same 8 px per frame for 5 frames the game uses, without taking anybody's controls
+    mp_prop_push_detect();
+    mp_prop_push_step();
+    mp_prop_feet_step();
+    mp_prop_state_step();
+}
+
+/// A box started moving in OUR game (the game's own push: movecourse 0 -> 1): share it.
+function mp_prop_push_detect()
+{
+    var o = asset_get_index("obj_pushableblock");
+    if (o < 0) exit;
+    with (o)
+    {
+        var mc = variable_instance_exists(id, "movecourse") ? movecourse : 0;
+        if (!variable_instance_exists(id, "mp_mc_prev")) mp_mc_prev = mc;
+        if (mc == 1 && mp_mc_prev == 0)
+        {
+            var key = mp_prop_key(id);
+            ds_map_replace(global.mp_prop_pred, key, current_time);
+            mp_prop_send_act(global.mp_local_id, key, "push", clamp(movedir, 0, 3), mp_is_host() ? 0 : 255, -1);
+            mp_log("prop: " + key + " push dir " + string(movedir));
+        }
+        mp_mc_prev = mc;
+    }
+}
+
+function mp_prop_push_step()
+{
+    var o = asset_get_index("obj_pushableblock");
+    if (o < 0) exit;
+    with (o)
+    {
+        if (!variable_instance_exists(id, "mp_push_n") || mp_push_n <= 0) continue;
+        if (mp_push_dir == 1) x += 8;
+        if (mp_push_dir == 0) y += 8;
+        if (mp_push_dir == 2) y -= 8;
+        if (mp_push_dir == 3) x -= 8;
+        mp_push_n -= 1;
+    }
+}
+
+/// The others' feet press tiles here as our own player's do (the tile's own "stepped on" event).
+function mp_prop_feet_step()
+{
+    if (!instance_exists(obj_mainchara) || mp_in_battle()) exit;
+    var p = obj_mainchara;
+    // Kris's collision box relative to the player position (everybody walks with Kris's box)
+    var bl = p.bbox_left - p.x, bt = p.bbox_top - p.y, br = p.bbox_right - p.x, bb = p.bbox_bottom - p.y;
+    var kinds = ds_map_keys_to_array(global.mp_props);
+    for (var i = 0; i < array_length(kinds); i++)
+    {
+        var k = ds_map_find_value(global.mp_props, kinds[i]);
+        if (!k.feet) continue;
+        var o = asset_get_index(kinds[i]);
+        if (o < 0 || !instance_exists(o)) continue;
+        with (obj_mp_remote)
+        {
+            if (net_visible == 0 || first) continue;
+            var hit = collision_rectangle(x + bl, y + bt, x + br, y + bb, o, false, true);
+            if (hit != noone) with (hit) event_user(7);
+        }
+    }
+}
+
+/// Host: the registered state of the props in our room, when it changes and every 2 s.
+function mp_prop_state_step()
+{
+    if (!mp_is_host()) exit;
+    var entries = mp_prop_collect();
+    if (array_length(entries) == 0) exit;
+    var sig = json_stringify(entries);
+    if (sig == global.mp_prop_state_sig && current_time - global.mp_prop_state_t < 2000) exit;
+    // a box still moving: wait until it rests
+    var o = asset_get_index("obj_pushableblock");
+    if (o >= 0) { var moving = false; with (o) if ((variable_instance_exists(id, "movecourse") && movecourse == 1) || (variable_instance_exists(id, "mp_push_n") && mp_push_n > 0)) moving = true; if (moving) exit; }
+    global.mp_prop_state_sig = sig;
+    global.mp_prop_state_t = current_time;
+    var b = mp_msg_begin(53);
+    buffer_write(b, buffer_u16, room);
+    buffer_write(b, buffer_string, sig);
+    mp_msg_send(1, 0);
+}
+
+/// [[key, [values...]], ...] for every registered prop with state in this room.
+function mp_prop_collect()
+{
+    var out = [];
+    var kinds = ds_map_keys_to_array(global.mp_props);
+    array_sort(kinds, true);
+    for (var i = 0; i < array_length(kinds); i++)
+    {
+        var k = ds_map_find_value(global.mp_props, kinds[i]);
+        if (array_length(k.vars) == 0) continue;
+        var o = asset_get_index(kinds[i]);
+        if (o < 0) continue;
+        var n = instance_number(o);
+        for (var j = 0; j < n; j++)
+        {
+            var inst = instance_find(o, j);
+            var vals = [];
+            for (var v = 0; v < array_length(k.vars); v++)
+                array_push(vals, variable_instance_exists(inst, k.vars[v]) ? variable_instance_get(inst, k.vars[v]) : undefined);
+            array_push(out, [kinds[i] + "#" + string(j), vals]);
+        }
+    }
+    return out;
+}
+
+function mp_prop_on_state(from, buf)
+{
+    var rm = buffer_read(buf, buffer_u16);
+    var sig = buffer_read(buf, buffer_string);
+    if (from != 1 || mp_is_host() || rm != room) exit;
+    var entries = undefined;
+    try { entries = json_parse(sig); } catch (e) { entries = undefined; }
+    if (!is_array(entries)) exit;
+    var fixed = 0;
+    for (var i = 0; i < array_length(entries); i++)
+    {
+        var key = entries[i][0];
+        var vals = entries[i][1];
+        var pt = ds_map_find_value(global.mp_prop_pred, key);
+        if (!is_undefined(pt) && current_time - pt < 1500) continue;        // our own action is on its way
+        var inst = mp_prop_find(key);
+        if (inst == noone) continue;
+        var k = mp_prop_kind(inst);
+        if (is_undefined(k) || array_length(k.vars) != array_length(vals)) continue;
+        if ((variable_instance_exists(inst, "movecourse") && inst.movecourse == 1) || (variable_instance_exists(inst, "mp_push_n") && inst.mp_push_n > 0)) continue;
+        for (var v = 0; v < array_length(vals); v++)
+        {
+            if (is_undefined(vals[v])) continue;
+            var cur = variable_instance_exists(inst, k.vars[v]) ? variable_instance_get(inst, k.vars[v]) : undefined;
+            if (!mp_prop_same(cur, vals[v])) { variable_instance_set(inst, k.vars[v], vals[v]); fixed += 1; }
+        }
+    }
+    if (fixed > 0) mp_log("prop: took " + string(fixed) + " value(s) from the host's puzzle state");
+}
+
+/// Same value (numbers with a tolerance, arrays element by element).
+function mp_prop_same(a, b)
+{
+    if (is_array(a) && is_array(b))
+    {
+        if (array_length(a) != array_length(b)) return false;
+        for (var i = 0; i < array_length(a); i++) if (!mp_prop_same(a[i], b[i])) return false;
+        return true;
+    }
+    if (is_array(a) || is_array(b)) return false;
+    if (is_string(a) || is_string(b)) return string(a) == string(b);
+    if (is_undefined(a) || is_undefined(b)) return is_undefined(a) == is_undefined(b);
+    return abs(a - b) < 0.001;
+}

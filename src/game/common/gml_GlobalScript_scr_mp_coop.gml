@@ -92,6 +92,8 @@ function mp_on_interact_do(inst)
     // short world interactions that are safe to repeat: the same object reacts in the
     // other games too (playtest 2026-11-18: a dust pile busted in one game only)
     if (!global.mp_replaying_now && mp_replay_allowed(inst)) mp_replay_send(inst);
+    // puzzle objects: shared through the host (scr_mp_prop)
+    mp_prop_on_interact(inst);
     global.mp_st_ox = inst.x;
     global.mp_st_oy = inst.y;
     if (inst.sprite_index >= 0 || inst.mask_index >= 0)
@@ -249,6 +251,7 @@ function mp_status_text(pid)
     var m = mp_member(pid);
     if (is_undefined(m)) return "";
     if (!m.online) return "disconnected";
+    if (!mp_responsive(pid)) return "not responding";
     var s = mp_pst_get(pid);
     var f = s.flags;
     if (f & MP_ST_SPECTATE()) return "watching (joins later)";
@@ -382,7 +385,7 @@ function mp_draw_coop_gui(s)
                 if (string_length(nm) > 22) nm = string_copy(nm, 1, 21) + ".";
                 mp_ui_text(x0 + (13 * s), yy, nm, k, col);
                 var scol = c_ltgray;
-                if (st == "AFK" || st == "disconnected") scol = c_orange;
+                if (st == "AFK" || st == "disconnected" || st == "not responding") scol = c_orange;
                 else if (st == "ready to go") scol = c_lime;
                 draw_set_halign(fa_right);
                 mp_ui_text(x0 + w - (4 * s), yy, st, k, scol);
@@ -398,6 +401,7 @@ function mp_draw_coop_gui(s)
         mp_ui_text(gw * 0.5, display_get_gui_height() - (30 * s), global.mp_ev_watch ? "Watching the scene..." : "Waiting for the others to finish the scene...", k, c_ltgray);
         draw_set_halign(fa_left);
     }
+    if (!ui) mp_save_draw_gui(s);
     mp_exit_draw_gui(s);
     mp_ready_draw_gui(s);
     mp_vote_draw_gui(s);

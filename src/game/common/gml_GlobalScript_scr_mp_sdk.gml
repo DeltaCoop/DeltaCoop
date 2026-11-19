@@ -580,7 +580,7 @@ function mp_scene_host_step()
     for (var i = 0; i < array_length(h.parts); i++)
     {
         var mem = mp_member(h.parts[i]);
-        if (is_undefined(mem) || !mem.online) continue;
+        if (is_undefined(mem) || !mp_present(h.parts[i])) continue;
         if (!ds_map_exists(h.ended, h.parts[i])) done = false;
     }
     if (current_time - h.t > 300000) { mp_log("host: mod scene " + h.name + " timed out"); done = true; }

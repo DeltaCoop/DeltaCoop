@@ -45,6 +45,10 @@ function mp_init()
     mp_api_init();
     mp_sdk_init();
     mp_replay_init();
+    mp_live_init();
+    mp_save_init();
+    mp_prop_init();
+    mp_bt09_init();
     mp_test_init();
     mp_log("init: chapter " + string(global.mp_chapter) + ", sidecar port " + string(global.mp_port));
 }
@@ -118,6 +122,7 @@ function mp_step_end()
 {
     if (global.mp_toast_timer > 0) global.mp_toast_timer -= 1;
     if (!mp_active()) exit;
+    mp_live_step();
     mp_spec_step();
     mp_overworld_gameover();
     mp_ev_step();
@@ -131,10 +136,13 @@ function mp_step_end()
     mp_exit_host_step();
     mp_ready_step();
     mp_bt_step();
+    mp_dmg_step();
     mp_status_step();
     mp_sync_step();
     mp_say_step();
     mp_replay_step();
+    mp_save_step();
+    mp_prop_step();
     mp_scene_host_step();
     mp_api_fire("step_end", global.mp_frames);
 }
@@ -428,6 +436,7 @@ function mp_lobby_read(buf)
             if (old[j].online && !nm.online && nm.pid != l.self) mp_dlg_on_player_left(nm.pid);
         }
     }
+    mp_live_lobby(old, l.members);
     global.mp_lobby = l;
     // host reachability (client): phase 5 = lost the host, retrying
     if (l.role == 2 && l.phase == 5) { if (old_phase != 5 || global.mp_host_lost_t < 0) { global.mp_host_lost_t = current_time; mp_log("lost the host - waiting for it"); } }

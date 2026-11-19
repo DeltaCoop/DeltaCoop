@@ -322,7 +322,7 @@ function mp_ev_host_start(from, rm, px, py, facing, inst, obj)
     var m = global.mp_lobby.members;
     for (var i = 0; i < array_length(m); i++)
     {
-        if (!m[i].online) continue;
+        if (!mp_present(m[i].pid)) continue;
         var srm = (m[i].pid == global.mp_local_id) ? room : mp_pst_get(m[i].pid).rm;
         if (srm == rm || m[i].pid == from) array_push(parts, m[i].pid);
     }
@@ -392,7 +392,7 @@ function mp_ev_host_step()
     {
         var pid = h.parts[i];
         var mem = mp_member(pid);
-        if (is_undefined(mem) || !mem.online) continue;
+        if (is_undefined(mem) || !mp_present(pid)) continue;          // offline or frozen: not waited for
         if (!ds_map_exists(h.ended, pid)) everyone = false;
     }
     if (everyone) { mp_ev_host_close("everyone finished"); exit; }

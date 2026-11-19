@@ -67,6 +67,7 @@ function mp_bt_reset()
     ds_map_destroy(b.seen); ds_map_destroy(b.parts); ds_map_destroy(b.bolts); ds_map_destroy(b.bust);
     global.mp_bt = mp_bt_fresh();
     ds_map_clear(global.mp_bt_souls);
+    if (variable_global_exists("mp_soulbuf")) { ds_map_clear(global.mp_soulbuf); ds_map_clear(global.mp_dmg_seen); }
 }
 
 /// Co-op battle rules apply (a session with someone else in it, and a battle on).
@@ -99,7 +100,7 @@ function mp_bt_slot_of(ch)
 function mp_bt_in_battle(pid)
 {
     if (pid == global.mp_local_id) return global.mp_bt.active;
-    return ds_map_exists(global.mp_bt.parts, pid) && !is_undefined(mp_member(pid)) && mp_member(pid).online;
+    return ds_map_exists(global.mp_bt.parts, pid) && mp_present(pid);        // a frozen player's character DEFENDs
 }
 
 /// Who presses for party slot s, and whether it is the automatic safe state.
@@ -637,18 +638,9 @@ function mp_bt_on_bust(from, buf)
 
 function mp_bt_souls_send()
 {
-    var b = global.mp_bt;
+    mp_bul_send();                          // host: where its bullets are (scr_mp_bt09)
     if (!instance_exists(obj_heart) || global.mnfight != 2 || mp_spectating()) exit;
-    b.soul_timer += 1;
-    if (b.soul_timer < 2) exit;
-    b.soul_timer = 0;
-    var cam = view_camera[0];
-    var m = mp_msg_begin(24);
-    buffer_write(m, buffer_u16, b.id);
-    buffer_write(m, buffer_f32, obj_heart.x - camera_get_view_x(cam));
-    buffer_write(m, buffer_f32, obj_heart.y - camera_get_view_y(cam));
-    buffer_write(m, buffer_u8, mp_my_char());
-    mp_msg_send(0, 0);
+    mp_soul_send();                         // every frame, sequence numbered (playtest 2026-11-20, item 7)
 }
 
 function mp_bt_on_soul(from, buf)
@@ -657,8 +649,10 @@ function mp_bt_on_soul(from, buf)
     var sx = buffer_read(buf, buffer_f32);
     var sy = buffer_read(buf, buffer_f32);
     var ch = buffer_read(buf, buffer_u8);
+    var seq = buffer_read(buf, buffer_u16);
     if (bid != global.mp_bt.id) exit;
     ds_map_replace(global.mp_bt_souls, from, { x: sx, y: sy, t: current_time, ch: ch });
+    mp_soul_add(from, sx, sy, ch, seq, current_time);
 }
 
 /// Room draw (obj_mp_net, on top): our soul in our colour, the others' souls dimmed.
@@ -678,10 +672,12 @@ function mp_bt_draw_souls()
     {
         var s = ds_map_find_value(global.mp_bt_souls, k);
         var mem = mp_member(k);
-        if (current_time - s.t < 600 && !is_undefined(mem) && mem.online)
+        var e = ds_map_find_value(global.mp_soulbuf, k);
+        var pos = is_undefined(e) ? undefined : mp_soul_pos(e, current_time);    // interpolated (scr_mp_bt09)
+        if (!is_undefined(pos) && !is_undefined(mem) && mem.online)
         {
             gpu_set_fog(true, mp_soul_color(s.ch), 0, 0);
-            draw_sprite_ext(spr, 0, vx + s.x, vy + s.y, h.image_xscale, h.image_yscale, 0, c_white, a);
+            draw_sprite_ext(spr, 0, vx + pos[0], vy + pos[1], h.image_xscale, h.image_yscale, 0, c_white, a);
             gpu_set_fog(false, c_black, 0, 0);
         }
         k = ds_map_find_next(global.mp_bt_souls, k);
@@ -933,6 +929,7 @@ function mp_damage_gate_do()
     if (!mp_active()) exit;
     if (mp_spectating() || mp_party_all_down()) { global.inv = max(global.inv, 2); exit; }
     if (mp_bt_coop() || !mp_in_battle()) mp_bt_retarget();
+    mp_dmg_before();                       // our soul's hit: reported to the host as a delta (scr_mp_bt09)
     // nothing valid to hit here: skip this hit rather than let the original index a slot
     // that does not exist
     if (!is_real(target) || (target < 3 && !mp_slot_hittable(target))) global.inv = max(global.inv, 2);

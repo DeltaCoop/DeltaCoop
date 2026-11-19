@@ -120,6 +120,45 @@ SCENARIOS.update({
 })
 
 
+# the same puzzle objects, created in the same order in both games (as a room's own objects are)
+_PUZZLE = ("spawnobj:obj_suitspuzz:240:60;spawnobj:obj_suitspuzz_button:240:240;spawnobj:obj_suitspuzz_button:320:240;"
+           "spawnobj:obj_suitspuzz_button:400:240;spawnobj:obj_pushableblock:560:200;setvar:obj_pushableblock:event:0;"
+           "spawnobj:obj_glowtile:160:330;setvar:obj_glowtile:active:1;")
+_PLOG = "logvar:obj_suitspuzz:cur_s;logvar:obj_suitspuzz:suit;logvar:obj_suitspuzz:won;logvar:obj_pushableblock:y;logvar:obj_glowtile:stepped;"
+
+SCENARIOS.update({
+    # Items 8, 11: the GUEST presses the suits buttons (spade, then swap) and pushes a box; then stands on a
+    # glow tile. The host's game shows the same suits, the same box position, and the tile pressed by the
+    # guest's feet. Then the HOST presses a button: the guest's game follows.
+    "puzzle_props": dict(
+        seconds=100,
+        A=_Q_A + _PUZZLE + "flag:620:1;until:flag:621:1;wait:45;" + _PLOG + "dump:P1;flag:622:1;until:flag:623:1;"
+                 "faceobj:obj_suitspuzz_button:1;wait:5;press:z;wait:60;" + _PLOG + "flag:624:1;wait:600",
+        B=_Q_B + "until:flag:620:1;" + _PUZZLE + "wait:30;faceobj:obj_suitspuzz_button:0;wait:5;press:z;wait:20;"
+                 "faceobj:obj_suitspuzz_button:2;wait:5;press:z;wait:20;faceobj:obj_pushableblock:0;wait:5;press:z;wait:30;"
+                 "pos:150:280;wait:30;flag:621:1;until:flag:622:1;wait:10;" + _PLOG + "dump:P1;flag:623:1;until:flag:624:1;wait:30;" + _PLOG + "wait:600",
+    ),
+})
+
+
+def _logvars(text, var):
+    """Every 'TEST logvar <obj> <var>=...' value logged, in order."""
+    return re.findall(r"TEST logvar \S+ " + re.escape(var) + r"=(\S*)", text)
+
+
+def _check_puzzle_props(ck, A, B, C, ta, tb, tc):
+    a_cur, b_cur = _logvars(ta, "cur_s"), _logvars(tb, "cur_s")
+    a_suit, b_suit = _logvars(ta, "suit"), _logvars(tb, "suit")
+    a_y, b_y = _logvars(ta, "y"), _logvars(tb, "y")
+    a_st = _logvars(ta, "stepped")
+    ck("the guest's button presses reached the host's puzzle (2 presses: one suit, swapped)", a_cur[:1] == ["1"] and b_cur[:1] == ["1"])
+    ck("the same suits in both games after the guest's presses", a_suit[:1] == b_suit[:1] and a_suit[:1] != [])
+    ck("the guest's push moved the host's box too (same position)", a_y[:1] == b_y[:1] and a_y[:1] not in ([], ["200"]))
+    ck("the guest's feet press the glow tile in the host's game", a_st[:1] == ["1"])
+    ck("the host's press reached the guest's puzzle (same suits again)", len(a_suit) >= 2 and len(b_suit) >= 2 and a_suit[1] == b_suit[1] and a_cur[1:2] == b_cur[1:2] == ["2"])
+    ck("puzzle presses were not treated as party scenes", "story event starts here" not in ta + tb)
+
+
 def _check_save_popup(ck, A, B, C, ta, tb, tc):
     ck("the host's save menu was open", "savemenu=1" in (A.get("S1") or ""))
     ck("the guest sees the host's save popup (cursor on SAVE)", _f(B.get("S1"), "savepop") == "1:0")
@@ -166,7 +205,8 @@ def _check_menu_interrupt(ck, A, B, C, ta, tb, tc):
 
 
 CHECKS_EQUIP = {"equip_susie": _check_equip, "menu_interrupt": _check_menu_interrupt, "hang_dialog": _check_hang_dialog,
-                "save_popup": _check_save_popup, "save_guest_host": _check_save_guest_host}
+                "save_popup": _check_save_popup, "save_guest_host": _check_save_guest_host,
+                "puzzle_props": _check_puzzle_props}
 
 
 def _check_follow(ck, A, B, C, ta, tb, tc, kris="A"):

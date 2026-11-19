@@ -167,7 +167,7 @@ function mp_test_dump(tag)
            + " act=" + string(global.charaction[0]) + "," + string(global.charaction[1]) + "," + string(global.charaction[2])
            + " mhp=" + string(global.monsterhp[0]) + "," + string(global.monsterhp[1]) + "," + string(global.monsterhp[2])
            + " tp=" + string(global.tension) + " inj=" + string(b.injected) + " souls=" + string(ds_map_size(global.mp_bt_souls))
-           + " parts=" + string(ds_map_size(b.parts));
+           + " parts=" + string(ds_map_size(b.parts)) + " bfix=" + string(global.mp_bul_fix);
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
     s += " spec=" + string(mp_spectating()) + " ev=" + string(global.mp_ev.id) + ":" + string(global.mp_ev.phase) + ":" + string(global.mp_ev_local) + ":" + string(global.mp_ev_watch);
@@ -195,6 +195,11 @@ function mp_test_dump(tag)
     s += " lead=" + ((ld != noone) ? ("P" + string(ld.pid)) : "self");
     // the game's interface is up: name labels and the player list are not drawn over it
     s += " ui=" + string(mp_game_ui_up());
+    // save menus: ours open? the other player's popup shown here (pid:cursor)
+    var smo = mp_save_menu_obj();
+    s += " savemenu=" + string((smo >= 0 && instance_exists(smo)) ? 1 : 0);
+    var spp = mp_save_popup();
+    s += " savepop=" + (is_undefined(spp) ? "-" : (string(spp.pid) + ":" + string(spp.s.coord)));
     mp_log(s);
 }
 
@@ -347,6 +352,11 @@ function mp_test_step()
                 global.mp_test_wait = real(c[2]) + 1;
                 exit;
             case "pos": obj_mainchara.x = real(c[1]); obj_mainchara.y = real(c[2]); break;
+            case "setvar":
+                // setvar:OBJ:VAR:VALUE - an instance variable on every instance of OBJ (test setup)
+                var svo = asset_get_index(c[1]);
+                if (svo >= 0) with (svo) variable_instance_set(id, c[2], real(c[3]));
+                break;
             case "recreatedoor":
                 // every door replaced by an identical copy (same object, place, scale, variables):
                 // the doors then have other ids than in the other games, like a door the game

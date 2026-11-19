@@ -57,10 +57,30 @@ function mp_dlg_init()
     global.mp_vote_hsent   = "";
 }
 
+/// The dialogue lead: the Kris player while their game responds, else the host (playtest 2026-11-20:
+/// a frozen guest could hold the host's text). Every game also takes page turns from the host.
 function mp_dlg_authority()
 {
     var k = mp_owner_of(1);
-    return (k == 0) ? 1 : k;
+    if (k == 0 || !mp_present(k)) return 1;
+    return k;
+}
+
+/// May `from` move text / pick choices? The lead, and always the host (host authority).
+function mp_dlg_may_lead(from)
+{
+    return from == mp_dlg_authority() || from == 1;
+}
+
+/// Our own text that the lead is demonstrably NOT showing: its page reports name another text, newer
+/// than ours, and we have waited 5 s. (Playtest 2026-11-20, story event 10: the two games' copies of a
+/// scene took different branches; the guest's text could only wait for the 20 s fallback.)
+function mp_dlg_diverged(e)
+{
+    if (e.wait <= 150) return false;
+    var r = ds_map_find_value(global.mp_dlg_at, mp_dlg_authority());
+    if (is_undefined(r) || r.key == e.key) return false;
+    return r.t > e.open_t;
 }
 
 function mp_dlg_is_auth()
@@ -202,11 +222,18 @@ function mp_dlg_input()
     // (busy in a menu or a battle, or away): we may move it on ourselves, so nobody is stuck.
     var tr = global.mp_dlg_tracked;
     for (var i = 0; i < array_length(tr); i++)
+    {
         if (tr[i].begun && tr[i].wait > 600 && instance_exists(tr[i].inst) && !ds_map_exists(global.mp_dlg_auth_has, tr[i].key))
         {
             if (tr[i].wait == 601) mp_log("dialogue: no answer from the Kris player for 20 s - you may continue this text yourself");
             exit;
         }
+        if (instance_exists(tr[i].inst) && !tr[i].inst.mp_mirror && mp_dlg_diverged(tr[i]))
+        {
+            if (tr[i].wait == 151) mp_log("dialogue: the Kris player is showing another text - you may continue this one yourself");
+            exit;
+        }
+    }
     // not the authority: no own Z / X / C while text is up, arrows only outside choices
     global.input_pressed[4] = 0; global.input_pressed[5] = 0; global.input_pressed[6] = 0;
     global.input_pressed[7] = 0; global.input_pressed[8] = 0; global.input_pressed[9] = 0;
@@ -269,7 +296,7 @@ function mp_dlg_step()
             if (!mp_mirror)
                 mp_log("text " + string_copy(mp_key, 1, 6) + " opens (last checked: " + (instance_exists(global.mp_interact_inst) ? object_get_name(global.mp_interact_inst.object_index) : "-")
                     + ", " + string(global.mp_frames - global.mp_interact_frame) + " frames ago" + (mp_personal ? ", personal" : "") + ")");
-            var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false, wait: 0, at_sent: -1, at_t: 0 };
+            var entry = { inst: id, key: mp_key, page: msgno, halt: halt, begun: false, wait: 0, at_sent: -1, at_t: 0, open_t: current_time };
             if (dialoguer == 1 && !mp_mirror && !mp_personal && !mp_dlg_battle_menu())
             {
                 entry.begun = true;
@@ -377,7 +404,7 @@ function mp_dlg_on_adv(from, buf)
     var key = buffer_read(buf, buffer_string);
     var page = buffer_read(buf, buffer_u8);
     var kind = buffer_read(buf, buffer_u8);
-    if (from != mp_dlg_authority()) exit;              // only the authority moves text
+    if (!mp_dlg_may_lead(from)) exit;                  // only the lead (or the host) moves text
     if (kind == 2) { ds_map_replace(global.mp_dlg_auth_seen, key, 999); exit; }   // it closed this text
     array_push(global.mp_dlg_tokens, { key: key, page: page, kind: kind, t: current_time });
     var seen = ds_map_find_value(global.mp_dlg_auth_seen, key);
@@ -598,7 +625,7 @@ function mp_dlg_on_choice(from, buf)
     var key = buffer_read(buf, buffer_string);
     var v = buffer_read(buf, buffer_s8);
     var final = buffer_read(buf, buffer_u8);
-    if (from != mp_dlg_authority()) exit;
+    if (!mp_dlg_may_lead(from)) exit;
     if (final) { ds_map_replace(global.mp_dlg_choice, key, v); exit; }
     ds_map_replace(global.mp_dlg_cursor, key, v);
     if (mp_choicer_key() != key) exit;
@@ -662,7 +689,7 @@ function mp_vote_host_step()
         var voters = [];
         for (var i = 0; i < array_length(m); i++)
         {
-            if (!m[i].online) continue;
+            if (!mp_present(m[i].pid)) continue;            // offline or frozen: not waited for
             var c = ds_map_find_value(v, m[i].pid);
             if (is_undefined(c)) { missing++; continue; }
             counts[c] += 1;
@@ -786,7 +813,7 @@ function mp_vote_draw_gui(s)
     var m = global.mp_lobby.members;
     for (var i = 0; i < array_length(m); i++)
     {
-        if (!m[i].online) continue;
+        if (!mp_present(m[i].pid)) continue;
         var voted = false;
         if (v.key == vkey) for (var j = 0; j < array_length(v.voters); j++) if (v.voters[j] == m[i].pid) voted = true;
         if (!voted) waiting += ((waiting == "") ? "" : ", ") + mp_char_name(m[i].char);
@@ -906,7 +933,7 @@ function mp_dlg_others_caught_up()
     for (var i = 0; i < array_length(m); i++)
     {
         var pid = m[i].pid;
-        if (pid == global.mp_local_id || !m[i].online) continue;
+        if (pid == global.mp_local_id || !mp_present(pid)) continue;       // offline or frozen: not waited for
         if (mp_pst_get(pid).rm != room) continue;                  // elsewhere: not part of this text
         var r = ds_map_find_value(global.mp_dlg_at, pid);
         // everyone in the room shows this text (their own copy or a mirror): wait until
@@ -949,6 +976,12 @@ function mp_dlg_catch_up()
         var ahead = (!is_undefined(r) && r.key == e.key && r.page > w.msgno) || (!is_undefined(seen) && seen > w.msgno && (e.wait > 30 || seen == 999 || has_token_gap(e.key, w.msgno)));
         var moved_on = e.wait > 600 && (is_undefined(r) || r.key != e.key || current_time - r.t > 10000);
         if (e.begun == false) moved_on = moved_on && e.wait > 600;
+        // our copy of a scene took another branch than the lead's: nothing to wait for
+        if (!w.mp_mirror && mp_dlg_diverged(e))
+        {
+            moved_on = true;
+            if (!variable_struct_exists(e, "dlog")) { e.dlog = true; mp_log("dialogue: the Kris player is showing another text - continuing this one here"); }
+        }
         if (ahead || moved_on)
         {
             global.input_pressed[4] = 1;

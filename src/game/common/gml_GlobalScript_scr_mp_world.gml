@@ -59,6 +59,13 @@ function mp_world_init()
     global.mp_evt_counter = 0;
 }
 
+/// Index of a tracked value by name (-1 if not tracked).
+function mp_track_id(name)
+{
+    for (var i = 0; i < array_length(global.mp_track); i++) if (global.mp_track[i].name == name) return i;
+    return -1;
+}
+
 function mp_neq(a, b)
 {
     if (is_string(a) != is_string(b)) return true;
@@ -211,8 +218,12 @@ function mp_world_flush()
     var target = host ? 0 : 255;
     var plain = [];
     var cas = [];
+    // in a shared battle a guest's HP reaches the host only as damage reports (scr_mp_bt09): a plain value
+    // would overwrite hits from the other games (two games hitting the same unplayed character)
+    var hp_tid = (!host && mp_bt_coop()) ? mp_track_id("hp") : -2;
     for (var k = 0; k < total; k++)
     {
+        if (q[k][0] == hp_tid) continue;
         if (!host && global.mp_cas[q[k][0]] && array_length(q[k]) > 4) array_push(cas, q[k]);
         else array_push(plain, q[k]);
     }
@@ -749,8 +760,10 @@ function mp_world_step_end()
 /// Game-message dispatch (called from the Async event).
 function mp_on_msg(from, type, buf, size)
 {
+    mp_live_heard(from);                 // any message from their game: it is running
     switch (type)
     {
+        case 51: break;                  // heartbeat (scr_mp_live)
         case 1:      if (!mp_ev_hold_set(from, buf, size, 1)) mp_world_on_set(from, buf); break;
         case 2:     if (!mp_ev_hold_set(from, buf, size, 2)) mp_world_on_snapshot(from, buf); break;
         case 3:  if (mp_is_host()) mp_world_send_snapshot(from); break;
@@ -793,6 +806,14 @@ function mp_on_msg(from, type, buf, size)
         case 48: mp_scene_on_end(from, buf); break;
         case 49: mp_sync_on_req(from, buf); break;
         case 50: mp_replay_on(from, buf); break;
+        case 52: mp_prop_on_act(from, buf); break;
+        case 53: mp_prop_on_state(from, buf); break;
+        case 54: mp_save_on_menu(from, buf); break;
+        case 55: mp_save_on_req(from, buf); break;
+        case 56: mp_save_on_done(from, buf); break;
+        case 57: mp_dmg_on_report(from, buf); break;
+        case 58: mp_dmg_on_hp(from, buf); break;
+        case 59: mp_bul_on(from, buf); break;
     }
 }
 

@@ -294,6 +294,94 @@ Order chosen: characters first (they change what every other test sees), then me
 - Files: `scr_mp_world.gml` (`mp_equip_own_off`), `scr_mp_dialog.gml` (`mp_menu_*`), `scr_mp_coop.gml`
   (`mp_game_ui_up`), `scr_mp_core.gml`, `common.hooks`.
 
+Commit: `18ec9f6`.
+
+### Milestone 13 — liveness and a host-led dialogue (item 9)
+
+- **Heartbeat** (`scr_mp_live`, game message 51, 2/s unreliable; any game message counts). `online` only
+  says a player's *sidecar* is connected — a frozen game behind it looked present forever (the sidecar
+  keeps relaying its last state). `mp_present(pid)` (online + heard from within 4 s, 8 s grace after
+  coming online) is now what every wait asks: the dialogue page barrier, vote counting, story-event
+  completion, exit gathering, ready checks, battle command slots (a frozen owner's character DEFENDs),
+  mod-scene completion. A frozen player keeps character and slot and is waited for again once its game
+  answers. HUD: "not responding". Mod API events `player_unresponsive` / `player_responsive`.
+- **Dialogue lead**: the Kris player while their game responds, otherwise the host; every game also
+  accepts page turns and choices from the host (host authority).
+- **Diverged scene copies** (guest log, story event 10): our own text that the lead demonstrably is not
+  showing (its page reports name another, newer text) continues after 5 s instead of 20 s.
+
+### Milestone 14 — save points (item 2)
+
+- A guest's `scr_save` writes nothing (before, `scr_saveprocess` was blocked but `scr_save` still wrote
+  the slot's name/LV/time into the guest's own `dr.ini`) and becomes a request; the host saves its world
+  with the game's own `scr_save` when its game is free (not in a battle or a running scene; answered
+  "not saved" after 60 s), answers the guest; duplicates are not queued twice, a request within 3 s of a
+  save is answered with it.
+- Everybody sees the save popup: the player's save menu is reported (open / cursor / saved / closed and
+  what it shows); the others in the room get a read-only copy on screen that does not take their
+  controls (they can keep walking — the earlier "the other player can move" rule stays true).
+- A guest's own save menu shows what the host's save will contain (the shared world), not the guest's
+  own file.
+- Test change: `savepoint_guest`'s "the guest's own save is refused" now checks that no file appears in
+  the guest's save area and that the host saved instead (it used to check a toast text).
+
+| Test | Category | Result |
+|---|---|---|
+| `hang_dialog` (guest = Kris freezes 20 s in a real busy loop while the host's text is up: the host is told after ~4 s, turns its own pages, no 20 s fallback; the guest answers again, its mirror closes) | Verified locally | 8/8 |
+| `save_popup` (host saves: the guest sees the popup with the host's cursor and "saved", keeps walking, the popup closes with the host's) | Verified locally | 8/8 |
+| `save_guest_host` (guest saves: nothing written in the guest's save area, the host saves for it, the guest is told, the host sees the guest's popup) | Verified locally | 7/7 |
+| `savepoint`, `savepoint_guest` (earlier rules + the stricter guest check) | Verified locally | 6/6, 8/8 |
+| GML unit: liveness, lead fallback + host override, diverged copies, save requests/answers/expiry, popups | Game (unit) | in 578/578 (chapter 1) |
+
+### Milestone 15 — puzzle props and puzzle completion (items 8, 11)
+
+One mechanism for every puzzle object (`scr_mp_prop`, extensible with `mp_prop_define`, also for mods):
+- **Actions**: Z on a registered prop (suits buttons, eye switches, the glow-tile starter) is applied at
+  once and sent to the host (game message 52); the host applies it and passes it on in its order. A box
+  push is shared when the box really starts moving (the game's own checks decide); others move their
+  copy the same 8 px × 5 frames without taking anybody's controls.
+- **Feet**: tiles that react to who stands on them (glow tiles, box tiles) are pressed in every game by
+  the others' puppets too (Kris's collision box at their position).
+- **State**: the host sends the registered state of the room's props (53) on change and every 2 s; the
+  others take it (a prop this game moved in the last 1.5 s keeps its predicted value until the host's
+  answer can arrive).
+- **Completion** follows from the shared state: every game's own puzzle code sees the same suits / eyes /
+  box positions and runs its own "solved" part; progression flags are shared world state.
+- Puzzle presses are not treated as party scenes any more (guest log 02:43 / 02:46).
+- Instances are matched by object + creation order in the room (the same in every game).
+
+### Milestone 16 — battles: damage ownership, souls, bullets (items 6, 7)
+
+- **Damage** (`scr_mp_bt09`): a hit is confirmed only by the game whose own soul was hit; it applies it
+  (prediction) and reports the HP change as a delta with a sequence number (57). The host validates
+  (shared battle, same battle id, a loss, the sender's own character or one nobody plays, not seen
+  before), applies it — with the game's own "down" step — and sends the authoritative HP (58). In a
+  shared battle guests no longer send HP as plain values (two games hitting unplayed Ralsei used to
+  overwrite each other: a lost hit).
+- **Remote souls**: sent every frame with a sequence number; rendered 50–150 ms behind the newest
+  sample (adapting to measured jitter), interpolated, short extrapolation (≤ 60 ms), no sliding across
+  teleports, hidden after 0.6 s of silence. Out-of-order and duplicate samples dropped.
+- **Bullets**: the host sends its bullets (creation order, object, position, velocity; 10 Hz,
+  unreliable); the others pull matching bullets towards the host's (only same order + same object,
+  error 3–160 px). Aimed bullets thereby follow the host's aim in every game: one shared bullet field.
+  Bullets that do not match are left to the local simulation.
+
+| Test | Category | Result |
+|---|---|---|
+| `puzzle_props` (guest presses spade + swap and pushes a box: same suits and box position in the host's game; the guest's feet press a glow tile in the host's game; the host's press reaches the guest; no party scene from puzzle presses) | Verified locally | 8/8 (first run 6/8: the test's tile stood next to a chase enemy and the guest walked into a battle — moved) |
+| `battle`, `battle_lossy` (3 players; damage now by reports: every report applied exactly once by the host — 4/4 and 2/2 for P2, 2/2 and 1/1 for P3 — same HP in all games) | Verified locally / Simulated | 15/15, 15/15 |
+| `buster` | Verified locally | 4/4 |
+| GML unit: prop keys/actions/host relay/state + prediction window, suits puzzle everywhere, feet on tiles, damage reports (duplicates, two hits on Ralsei, not-yours, heal-as-damage, other battle), no plain HP from guests in battle, soul interpolation / ordering / extrapolation / staleness / jitter | Game (unit) | 578/578 ch1, 554–555 ch2–5, 28/28 chapter select |
+| Real two-PC | — | **Not tested** (real latency for souls and bullets especially) |
+
+Known limits: glow-tile puzzles are pressed by every game from positions that arrive ~100 ms late, so a
+two-player simultaneous press can be seen a moment apart (the host's state does not reconcile glow-tile
+counters, whose side effects run inline). Bullet reconciliation covers bullets that inherit
+`obj_bulletparent`. Chapter 2–5 puzzles are not yet registered (only chapter 1's objects).
+
+Milestones 13–16 were developed together and share files (message dispatch, the unit-test file), so
+they are one commit.
+
 ### Test-runner safety fix (found while testing, 2026-11-20)
 
 The player's installed sidecar was still running (game port 27060) when the first new scenario ran. The

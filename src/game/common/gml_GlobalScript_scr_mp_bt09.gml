@@ -1,0 +1,279 @@
+/// DeltaCoop — host-authoritative battle state: damage reports, souls, bullets (playtest 2026-11-20,
+/// items 6 and 7). Ownership model: docs/AUTHORITY_MODEL.md.
+///
+///   * DAMAGE: a hit on a soul is confirmed only by the game whose OWN soul it is (bullets only collide
+///     with this game's obj_heart; the others' souls are drawings). That game applies the hit at once
+///     (prediction, the game's own scr_damage) and reports the change of that character's HP as a delta
+///     with a sequence number (BT-DMG). The host checks it (battle, sender entitled to that character,
+///     a loss, not seen before), applies it to the authoritative HP - including the game's own "down"
+///     step - and every game takes the host's HP (BT-HP). During a shared battle guests no longer send
+///     their HP as plain values (two games hitting the same unplayed character used to overwrite each
+///     other's result: lost hits).
+///   * SOULS: each game sends its soul every frame (30 Hz, unreliable, sequence numbered); the others
+///     render it ~2 frames behind the newest sample, interpolated, with a short extrapolation and a snap
+///     on teleports - smooth even with irregular arrival.
+///   * BULLETS: every game simulates the enemy turn from the shared seed (prediction). The host sends
+///     where its bullets are (BT-BULLETS, 10 Hz, unreliable; creation order + object + position +
+///     velocity); the others pull their matching bullets towards the host's (reconciliation) - bullets
+///     that do not match by order and object are left alone. Aimed bullets therefore follow the host's
+///     aim in every game (one shared bullet field) instead of each game aiming at its own soul.
+///
+/// Game messages: 57 BT-DMG (guest -> host), 58 BT-HP (host -> all), 59 BT-BULLETS (host -> all),
+///                24 BT-SOUL (now with a sequence number).
+
+function mp_bt09_init()
+{
+    global.mp_dmg_pending = ds_map_create();     // char -> HP before this frame's hits (our soul)
+    global.mp_dmg_seq = 0;
+    global.mp_dmg_seen = ds_map_create();        // host: "pid:seq" -> true
+    global.mp_soul_seq = 0;
+    global.mp_soulbuf = ds_map_create();         // pid -> { s: [{x, y, t, seq}], ch, jit, last_t }
+    global.mp_bul_t = 0;
+    global.mp_bul_fix = 0;                        // bullets corrected (diagnostics)
+}
+
+// ---------------------------------------------------------------- damage
+
+/// scr_damage gate (bullet scope), before the hit lands: remember every party member's HP (the game may
+/// still retarget the hit itself, e.g. away from a character who is down).
+function mp_dmg_before()
+{
+    if (!mp_bt_coop()) exit;
+    for (var s = 0; s < 3; s++)
+    {
+        var ch = global.char[s];
+        if (ch == 0 || ds_map_exists(global.mp_dmg_pending, ch)) continue;
+        ds_map_replace(global.mp_dmg_pending, ch, global.hp[ch]);
+    }
+}
+
+/// End Step: report what our soul's hits did (once per character per frame).
+function mp_dmg_step()
+{
+    if (ds_map_size(global.mp_dmg_pending) == 0) exit;
+    var keys = ds_map_keys_to_array(global.mp_dmg_pending);
+    for (var i = 0; i < array_length(keys); i++)
+    {
+        var ch = keys[i];
+        var before = ds_map_find_value(global.mp_dmg_pending, ch);
+        var delta = global.hp[ch] - before;
+        if (delta >= 0 || !mp_bt_coop()) continue;
+        if (mp_is_host()) { mp_dmg_broadcast(ch); continue; }     // the host's own soul: already authoritative
+        global.mp_dmg_seq = (global.mp_dmg_seq mod 60000) + 1;
+        var b = mp_msg_begin(57);
+        buffer_write(b, buffer_u16, global.mp_bt.id);
+        buffer_write(b, buffer_u16, global.mp_dmg_seq);
+        buffer_write(b, buffer_u8, ch);
+        buffer_write(b, buffer_f32, delta);
+        buffer_write(b, buffer_f32, before);
+        mp_msg_send(1, 255);
+        mp_log("battle: our soul was hit - " + mp_char_name(ch) + " " + string(delta) + " HP (report " + string(global.mp_dmg_seq) + ")");
+    }
+    ds_map_clear(global.mp_dmg_pending);
+}
+
+/// Host: may player `from` report damage to character ch? Its own character, or one nobody plays (the
+/// game retargets hits there when the player's own character is down).
+function mp_dmg_allowed(from, ch)
+{
+    if (ch < 1 || ch > 4 || mp_bt_slot_of(ch) < 0) return false;
+    var own = 0;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++) if (m[i].char == ch) own = m[i].pid;
+    return own == from || own == 0;
+}
+
+function mp_dmg_on_report(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var seq = buffer_read(buf, buffer_u16);
+    var ch = buffer_read(buf, buffer_u8);
+    var delta = buffer_read(buf, buffer_f32);
+    var before = buffer_read(buf, buffer_f32);
+    if (!mp_is_host() || !mp_bt_coop() || bid != global.mp_bt.id) exit;
+    var key = string(from) + ":" + string(seq);
+    if (ds_map_exists(global.mp_dmg_seen, key)) exit;                // duplicate
+    ds_map_replace(global.mp_dmg_seen, key, true);
+    if (delta >= 0 || delta < -9999) { mp_log("battle: dropped P" + string(from) + "'s damage report (not a loss)"); exit; }
+    if (!mp_dmg_allowed(from, ch)) { mp_log("battle: dropped P" + string(from) + "'s damage report for " + mp_char_name(ch) + " (not theirs)"); exit; }
+    mp_dmg_apply(ch, delta);
+    mp_log("battle: P" + string(from) + "'s soul was hit - " + mp_char_name(ch) + " " + string(delta) + " HP (now " + string(global.hp[ch]) + ")");
+    mp_dmg_broadcast(ch);
+}
+
+/// Host: apply a loss to character ch the way the game's scr_damage does (going down at 0: HP set to
+/// -max/2 and the character falls).
+function mp_dmg_apply(ch, delta)
+{
+    var was = global.hp[ch];
+    if (was <= 0) { global.hp[ch] = was + round(delta / 4); exit; }
+    global.hp[ch] = was + delta;
+    if (global.hp[ch] <= 0)
+    {
+        global.hp[ch] = round(-global.maxhp[ch] / 2);
+        var s = mp_bt_slot_of(ch);
+        if (s >= 0 && instance_exists(obj_battlecontroller)) scr_dead(s);
+    }
+}
+
+/// Host: the authoritative HP of one character, to everybody.
+function mp_dmg_broadcast(ch)
+{
+    var b = mp_msg_begin(58);
+    buffer_write(b, buffer_u16, global.mp_bt.id);
+    buffer_write(b, buffer_u8, ch);
+    buffer_write(b, buffer_f32, global.hp[ch]);
+    mp_msg_send(1, 0);
+}
+
+function mp_dmg_on_hp(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var ch = buffer_read(buf, buffer_u8);
+    var hp = buffer_read(buf, buffer_f32);
+    if (from != 1 || mp_is_host() || ch < 1 || ch > 4) exit;
+    if (global.mp_bt.id != 0 && bid != global.mp_bt.id) exit;
+    var was = global.hp[ch];
+    if (was == hp) exit;
+    mp_world_apply(mp_track_id("hp"), ch, 0, hp, true);   // (also our shadow: not sent back)
+    // the character went down by somebody else's hit: it falls here too
+    if (was > 0 && hp <= 0)
+    {
+        var s = mp_bt_slot_of(ch);
+        if (s >= 0 && instance_exists(obj_battlecontroller)) scr_dead(s);
+    }
+}
+
+// ---------------------------------------------------------------- souls
+
+function mp_soul_send()
+{
+    global.mp_soul_seq = (global.mp_soul_seq + 1) mod 65536;
+    var cam = view_camera[0];
+    var m = mp_msg_begin(24);
+    buffer_write(m, buffer_u16, global.mp_bt.id);
+    buffer_write(m, buffer_f32, obj_heart.x - camera_get_view_x(cam));
+    buffer_write(m, buffer_f32, obj_heart.y - camera_get_view_y(cam));
+    buffer_write(m, buffer_u8, mp_my_char());
+    buffer_write(m, buffer_u16, global.mp_soul_seq);
+    mp_msg_send(0, 0);
+}
+
+/// A soul sample arrived (seq: sender's counter, wraps at 65536).
+function mp_soul_add(pid, sx, sy, ch, seq, now)
+{
+    var e = ds_map_find_value(global.mp_soulbuf, pid);
+    if (is_undefined(e)) { e = { s: [], ch: ch, jit: 0, last_t: now }; ds_map_replace(global.mp_soulbuf, pid, e); }
+    var n = array_length(e.s);
+    if (n > 0)
+    {
+        var d = (seq - e.s[n - 1].seq + 65536) mod 65536;
+        if (d == 0 || d > 32768) exit;                                 // duplicate or out of order
+        // jitter: how irregular the arrival is (expected one sample per 33 ms per sequence step)
+        var dev = abs((now - e.last_t) - (d * 33.3));
+        e.jit = e.jit * 0.9 + dev * 0.1;
+    }
+    e.last_t = now;
+    e.ch = ch;
+    array_push(e.s, { x: sx, y: sy, t: now, seq: seq });
+    if (array_length(e.s) > 12) array_delete(e.s, 0, array_length(e.s) - 12);
+}
+
+/// Where to draw a remote soul now: [x, y] (view-relative) or undefined (nothing recent).
+/// Rendered `delay` ms behind the newest sample - enough to have two samples around most of the time,
+/// growing with the measured jitter, never more than 150 ms.
+function mp_soul_pos(e, now)
+{
+    var s = e.s;
+    var n = array_length(s);
+    if (n == 0 || now - s[n - 1].t > 600) return undefined;
+    var delay = clamp(50 + (e.jit * 2), 50, 150);
+    var rt = now - delay;
+    if (n == 1 || rt <= s[0].t) return [s[0].x, s[0].y];
+    if (rt >= s[n - 1].t)
+    {
+        // behind on samples: carry on along the last movement for at most 60 ms, then hold
+        var a = s[n - 2], b = s[n - 1];
+        var span = max(1, b.t - a.t);
+        var ahead = min(rt - b.t, 60);
+        if (point_distance(a.x, a.y, b.x, b.y) > 80) return [b.x, b.y];
+        return [b.x + (b.x - a.x) * (ahead / span), b.y + (b.y - a.y) * (ahead / span)];
+    }
+    for (var i = n - 1; i >= 1; i--)
+    {
+        if (s[i - 1].t <= rt)
+        {
+            var a = s[i - 1], b = s[i];
+            if (point_distance(a.x, a.y, b.x, b.y) > 80) return [b.x, b.y];      // a teleport: no sliding across
+            var span = max(1, b.t - a.t);
+            var k = clamp((rt - a.t) / span, 0, 1);
+            return [a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k];
+        }
+    }
+    return [s[0].x, s[0].y];
+}
+
+// ---------------------------------------------------------------- bullets
+
+function mp_bul_parent() { return asset_get_index("obj_bulletparent"); }
+
+/// Host, enemy turn: where our bullets are, 10 times a second.
+function mp_bul_send()
+{
+    if (!mp_is_host() || global.mnfight != 2) exit;
+    if (current_time - global.mp_bul_t < 100) exit;
+    global.mp_bul_t = current_time;
+    var o = mp_bul_parent();
+    if (o < 0) exit;
+    var n = min(instance_number(o), 60);
+    var cam = view_camera[0];
+    var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
+    var b = mp_msg_begin(59);
+    buffer_write(b, buffer_u16, global.mp_bt.id);
+    buffer_write(b, buffer_u16, global.mp_bt.turn);
+    buffer_write(b, buffer_u8, n);
+    for (var i = 0; i < n; i++)
+    {
+        var u = instance_find(o, i);
+        buffer_write(b, buffer_u16, u.object_index);
+        buffer_write(b, buffer_f32, u.x - vx);
+        buffer_write(b, buffer_f32, u.y - vy);
+        buffer_write(b, buffer_f32, u.hspeed);
+        buffer_write(b, buffer_f32, u.vspeed);
+    }
+    mp_msg_send(0, 0);
+}
+
+/// Guest: pull our bullets towards the host's (same creation order and object only).
+function mp_bul_on(from, buf)
+{
+    if (from != 1 || mp_is_host() || !mp_bt_coop() || !instance_exists(obj_battlecontroller) || global.mnfight != 2) exit;
+    var bid = buffer_read(buf, buffer_u16);
+    var turn = buffer_read(buf, buffer_u16);
+    var n = buffer_read(buf, buffer_u8);
+    if (bid != global.mp_bt.id || turn != global.mp_bt.turn) exit;
+    var o = mp_bul_parent();
+    if (o < 0) exit;
+    var cam = view_camera[0];
+    var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
+    var mine = instance_number(o);
+    for (var i = 0; i < n; i++)
+    {
+        var obj = buffer_read(buf, buffer_u16);
+        var hx = buffer_read(buf, buffer_f32) + vx;
+        var hy = buffer_read(buf, buffer_f32) + vy;
+        var hs = buffer_read(buf, buffer_f32);
+        var vs = buffer_read(buf, buffer_f32);
+        if (i >= mine) continue;
+        var u = instance_find(o, i);
+        if (u.object_index != obj) continue;
+        // where the host's bullet is NOW (the snapshot is ~2 frames old)
+        var tx = hx + (hs * 2), ty = hy + (vs * 2);
+        var err = point_distance(u.x, u.y, tx, ty);
+        if (err < 3 || err > 160) continue;                 // already there / not the same bullet after all
+        u.x += (tx - u.x) * 0.5;
+        u.y += (ty - u.y) * 0.5;
+        if (hs != 0 || vs != 0) { u.hspeed = hs; u.vspeed = vs; }
+        global.mp_bul_fix += 1;
+    }
+}

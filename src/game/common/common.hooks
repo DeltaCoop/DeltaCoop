@@ -25,6 +25,22 @@ $1
         return;
 [end]
 
+;; Saving (playtest 2026-11-20, item 2): a guest's scr_save writes nothing at all (before, its
+;; dr.ini slot info was still written) and becomes a request the host carries out.
+[regex gml_GlobalScript_scr_save]
+(function scr_save\([^)]*\)\s*\{)
+[with]
+$1
+    if (mp_save_gate())
+        return;
+[end]
+
+;; A guest's save menu shows what the host's save will contain (the shared world), not the
+;; guest's own file.
+[optional append gml_Object_obj_savemenu_Create_0]
+mp_save_menu_created();
+[end]
+
 ;; Shared equipment may only be changed by the host (or Kris, if the host allows it).
 [optional replace gml_Object_obj_darkcontroller_Step_0]
 global.menuno = global.menucoord[0] + 1;

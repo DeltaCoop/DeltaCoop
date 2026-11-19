@@ -70,6 +70,11 @@ function mp_ut_fresh()
     mp_api_init();
     mp_sdk_init();
     mp_replay_init();
+    mp_live_init();
+    mp_save_init();
+    mp_prop_init();
+    mp_bt09_init();
+    global.mp_lead_frame = -1; global.mp_lead_cache = noone; global.mp_lead_last = noone;
     for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
     if (variable_global_exists("interact")) global.interact = 0;
     if (instance_exists(obj_mainchara)) { obj_mainchara.x = global.mp_ut_px; obj_mainchara.y = global.mp_ut_py; }
@@ -243,6 +248,22 @@ function mp_unit_run()
         ["ui: settings rows", mp_ut_ui],
         ["chars: sprites and skins", mp_ut_chars],
         ["battle: slots and command rights", mp_ut_battle],
+        // 0.9 (playtest 2026-11-20): gml_GlobalScript_scr_mp_unit09.gml
+        ["chars: hiding without touching visible", mp_ut09_alpha],
+        ["chars: followers follow Kris", mp_ut09_lead],
+        ["chars: stand-ins of played characters", mp_ut09_standins],
+        ["equip: own armour in a session", mp_ut09_equip],
+        ["menus: party dialogue closes the menu", mp_ut09_menu],
+        ["live: heartbeats and responsiveness", mp_ut09_live],
+        ["dialog: the host leads when Kris is frozen", mp_ut09_lead_dialog],
+        ["dialog: diverged scene copies", mp_ut09_diverged],
+        ["save: guest requests, host saves", mp_ut09_save],
+        ["save: the save menu, shared", mp_ut09_save_menu],
+        ["props: actions, host order, state", mp_ut09_props],
+        ["props: the suits puzzle everywhere", mp_ut09_props_suits],
+        ["props: the others' feet press tiles", mp_ut09_props_feet],
+        ["battle: damage reports, host HP", mp_ut09_dmg],
+        ["battle: remote souls interpolated", mp_ut09_souls],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

@@ -230,7 +230,7 @@ function mp_exit_host_step()
         var all_near = true, all_ready = true, any_near = false;
         for (var i = 0; i < array_length(m); i++)
         {
-            if (!m[i].online || mp_exit_watcher(m[i].pid)) continue;
+            if (!mp_present(m[i].pid) || mp_exit_watcher(m[i].pid)) continue;   // offline or frozen: not waited for
             var n = ds_map_find_value(h.near, m[i].pid);
             var r = ds_map_find_value(h.ready, m[i].pid);
             n = !is_undefined(n) && n;
@@ -506,7 +506,7 @@ function mp_ready_step()
         {
             var r = ds_map_find_value(h.ready, m[i].pid);
             r = !is_undefined(r) && r;
-            if (m[i].online && !r) done = 0;
+            if (mp_present(m[i].pid) && !r) done = 0;
             hs += "|" + string(r) + string(m[i].online);
         }
         if (!mp_exit_gated()) done = 1;

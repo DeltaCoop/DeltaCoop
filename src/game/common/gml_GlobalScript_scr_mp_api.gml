@@ -6,7 +6,10 @@
 ///   mp_api_register(name, version)          announce your mod (checked between players)
 ///   mp_on(event, callback)                  session_start, session_end, player_joined,
 ///                                           player_left, room_changed, room_follow,
-///                                           state_changed, snapshot_applied
+///                                           state_changed, snapshot_applied,
+///                                           player_unresponsive, player_responsive (0.9)
+///   mp_present(pid)                         that player's game is running and answering (0.9):
+///                                           wait only for players who are present
 ///   mp_event_send(name, data, target)       reliable custom event (data: string/number/struct)
 ///   mp_event_on(name, callback)             callback(from_pid, data)
 ///   mp_shared_track(name, kind)             add your own global to the shared state
