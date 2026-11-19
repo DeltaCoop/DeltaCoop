@@ -26,6 +26,6 @@ switch \(arg1\)\s*\{
 switch (arg1)
     {
         case 99:
-            mpl_open();
+            try { mpl_open(); } catch (e) { show_debug_message("[DeltaCoop lobby] could not open: " + string(e)); }
             break;
 [end]

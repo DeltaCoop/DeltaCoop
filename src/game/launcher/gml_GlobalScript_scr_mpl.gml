@@ -54,6 +54,12 @@ function mpl_begin(op)
 
 function mpl_send()
 {
+    // GML unit tests (tests/gml, never shipped) capture what would be sent instead of sending it
+    if (variable_global_exists("mpl_unit_cap") && is_array(global.mpl_unit_cap))
+    {
+        array_push(global.mpl_unit_cap, buffer_base64_encode(global.mpl_buf, 0, buffer_tell(global.mpl_buf)));
+        exit;
+    }
     network_send_udp(global.mpl_socket, "127.0.0.1", global.mpl_port, global.mpl_buf, buffer_tell(global.mpl_buf));
 }
 
@@ -145,6 +151,12 @@ function mpl_async()
     if (ds_map_find_value(async_load, "id") != global.mpl_socket) exit;
     var buf = ds_map_find_value(async_load, "buffer");
     if (ds_map_find_value(async_load, "size") < 1) exit;
+    mpl_on_data(buf);
+}
+
+/// One datagram from the sidecar (local protocol, docs/PROTOCOL.md).
+function mpl_on_data(buf)
+{
     buffer_seek(buf, buffer_seek_start, 0);
     global.mpl_linked = true;
     var op = buffer_read(buf, buffer_u8);
@@ -587,6 +599,11 @@ function mpl_test_step()
         case "ready":  mpl_cmd_u8(0x05, 1); break;
         case "start":  mpl_cmd(0x0A); break;
         case "shot": screen_save("shot_" + c[1] + ".png"); break;
+        case "call":
+            var fnc = asset_get_index(c[1]);
+            if (fnc >= 0) script_execute(fnc); else mpl_log("TEST call: no function " + c[1]);
+            break;
+        case "quit": game_end(); break;
         case "dump":
             var s = "DUMP " + c[1] + " open=" + string(global.mpl_open) + " role=" + string(l.role) + " phase=" + string(l.phase) + " chapter=" + string(l.chapter)
                   + " slot=" + string(l.slot) + " label='" + l.label + "' started=" + string(l.started) + " status='" + l.status + "' saves=" + string(array_length(global.mpl_saves)) + " members=";

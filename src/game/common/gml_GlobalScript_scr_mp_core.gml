@@ -242,6 +242,12 @@ function mp_link_begin(op)
 
 function mp_link_send()
 {
+    // GML unit tests (tests/gml, never shipped) capture what would be sent instead of sending it
+    if (variable_global_exists("mp_unit_cap") && is_array(global.mp_unit_cap))
+    {
+        array_push(global.mp_unit_cap, buffer_base64_encode(global.mp_buf, 0, buffer_tell(global.mp_buf)));
+        exit;
+    }
     network_send_udp(global.mp_socket, "127.0.0.1", global.mp_port, global.mp_buf, buffer_tell(global.mp_buf));
 }
 
@@ -322,6 +328,12 @@ function mp_async()
     var buf  = ds_map_find_value(async_load, "buffer");
     var size = ds_map_find_value(async_load, "size");
     if (size < 1) exit;
+    mp_link_on_data(buf, size);
+}
+
+/// One datagram from the sidecar (local protocol, docs/PROTOCOL.md).
+function mp_link_on_data(buf, size)
+{
     buffer_seek(buf, buffer_seek_start, 0);
     global.mp_linked = true;
     var op = buffer_read(buf, buffer_u8);
@@ -347,7 +359,8 @@ function mp_async()
             {
                 var fid = buffer_read(buf, buffer_string);
                 var fname = buffer_read(buf, buffer_string);
-                array_push(flist, { id: fid, name: fname });
+                var fst = buffer_read(buf, buffer_u8);
+                array_push(flist, { id: fid, name: fname, status: fst });
             }
             global.mp_friends = flist;
             break;
