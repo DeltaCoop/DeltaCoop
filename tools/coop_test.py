@@ -194,7 +194,7 @@ SCENARIOS = {
     ),
     # chapter-agnostic smoke test (used for chapters 2-5): guest plays Noelle.
     "smoke": dict(
-        seconds=60,
+        chapters=[2, 3, 4, 5], seconds=60,
         A="until:linked;warp:room_krisroom;wait:30;set:plot:10;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;dump:H1;"
           "dark:1;party:1:2:4;warp:room_dw_castle_area_1;wait:200;dump:H2;wait:900",
         B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:4;until:char:2:4;ready;until:world;until:room:room_krisroom;wait:120;dump:G1;"

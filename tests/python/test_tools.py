@@ -53,6 +53,17 @@ class ScenarioTableTests(unittest.TestCase):
         for n in SCENARIO_CHECKS:
             self.assertIn(n, coop_test.SCENARIOS, f"checks for a scenario that does not exist: {n}")
 
+    def test_full_suite_runs_chapter_scenarios_in_their_chapters(self):
+        """2026-11-19: --suite full ran smoke/deep/battle_nosession (chapter 2-5 scenarios) in chapter 1."""
+        import io, contextlib
+        src = open(os.path.join(ROOT, "tools", "run_tests.py"), encoding="utf-8").read()
+        self.assertIn('get("chapters")', src)
+        for name, sc in coop_test.SCENARIOS.items():
+            chs = sc.get("chapters")
+            if chs: self.assertNotIn(1, chs, name)
+        for n in ("smoke", "deep", "battle_nosession"):
+            self.assertIn("chapters", coop_test.SCENARIOS[n], f"{n} is a chapter 2-5 scenario")
+
     def test_categories(self):
         self.assertEqual(run_tests.category("vote2_lossy"), "simulated")
         self.assertEqual(run_tests.category("battle_harsh"), "simulated")

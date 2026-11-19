@@ -139,7 +139,15 @@ def main():
     if suite == "fixes": names = FIXES
     if suite == "full":
         import coop_test
-        names = sorted(coop_test.SCENARIOS) + [f"smoke@ch{c}" for c in (2, 3, 4, 5)] + [f"deep@ch{c}" for c in (2, 3, 4, 5)]
+        # scenarios written for certain chapters run there only (smoke / deep / battle_nosession are
+        # chapter 2-5 scenarios: in chapter 1 they warp to rooms that do not exist - 2026-11-19 full run)
+        names = []
+        for n in sorted(coop_test.SCENARIOS):
+            chs = coop_test.SCENARIOS[n].get("chapters")
+            if not chs or 1 in chs: names.append(n)
+        for n in sorted(coop_test.SCENARIOS):
+            chs = coop_test.SCENARIOS[n].get("chapters") or []
+            names += [f"{n}@ch{c}" for c in chs if c != 1 and n in ("smoke", "deep")]
         names = [n for n in names if n not in ("lobby",)] + ["lobby"]
     if "--only" in sys.argv: names = sys.argv[sys.argv.index("--only") + 1].split(",")
     started = datetime.datetime.now()

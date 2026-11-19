@@ -52,7 +52,7 @@ NEW_SCENARIOS = {
     # with own commands / bars / souls. The battle is back in the first room because the next room
     # starts its own story scene. Without Ralsei some enemies stall even without DeltaCoop (ch3 Shuttah).
     "deep": dict(
-        seconds=150, enc={2: 67, 3: 111, 4: 185, 5: 212},   # a native single-enemy encounter per chapter
+        chapters=[2, 3, 4, 5], seconds=150, enc={2: 67, 3: 111, 4: 185, 5: 212},   # a native single-enemy encounter per chapter
         A="until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_dw_castle_area_1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;"
           "until:hasmirror;wait:20;dump:D1;until:waiting;wait:10;press:z;wait:30;dump:D2;until:waiting;wait:10;press:z;wait:45;dump:D3;"
           "wait:60;dump:E0;touchdoor;wait:200;dump:E1;flag:610:1;wait:90;"
@@ -67,7 +67,7 @@ NEW_SCENARIOS = {
     ),
     # Control for "deep": the same battle in ONE game without any session (is a stall DeltaCoop's?).
     "battle_nosession": dict(
-        seconds=70, players=["A"], enc={2: 67, 3: 111, 4: 185, 5: 212},
+        chapters=[2, 3, 4, 5], seconds=70, players=["A"], enc={2: 67, 3: 111, 4: 185, 5: 212},
         A="until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_dw_castle_area_1;wait:60;party:1:2:0;wait:30;arr:charauto:2:0;wait:30;battle:{ENC};"
           "until:charturn:0;wait:40;press:z;wait:10;press:z;until:charturn:1;wait:30;press:z;wait:10;press:z;wait:30;dump:N1;until:attack;wait:12;mash:z:60;wait:5;dump:N2;"
           "wait:600;dump:N3;wait:600",
@@ -489,16 +489,18 @@ SCENARIO_CHECKS.update({"dialog2": check_dialog2, "exits2": check_exits2, "ready
 # ---------------------------------------------------------------- screenshots of the multiplayer UI
 # (the game saves its own frame with screen_save into its dev save area - never the desktop)
 NEW_SCENARIOS.update({
+    # (the enemy gets 9999 HP in all three games: the shot of the souls needs the enemy's turn - with
+    # normal HP the three attacks won the battle first, 2026-11-19)
     "visual": dict(
         seconds=120, players=["A", "B", "C"], prefs={"C": '{"afk_seconds": 15}'},
         A=P_A + "touchdoor;wait:120;shot:exit;awaydoor;wait:60;f2;wait:30;shot:f2;f2;wait:30;setopt:3;wait:60;"
                 "until:hasmirror;wait:70;press:z;until:choice;wait:30;press:l;wait:5;press:z;wait:40;shot:vote;"
-                "until:nochoice;wait:40;press:z;wait:90;battle:4;until:charturn:0;wait:20;press:z;wait:8;press:z;"
+                "until:nochoice;wait:40;press:z;wait:90;battle:4;until:charturn:0;arr:monsterhp:0:9999;wait:20;press:z;wait:8;press:z;"
                 "until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:souls;wait:2000",
         B=P_B + "until:proposal;wait:60;neardoor;wait:60;shot:exitb;awaydoor;wait:420;ask:1;until:dlg;wait:70;press:z;until:choice;wait:20;press:r;wait:5;press:z;"
-                "until:battle;until:charturn:1;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:soulsb;wait:2000",
+                "until:battle;until:charturn:0;arr:monsterhp:0:9999;until:charturn:1;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:40;shot:soulsb;wait:2000",
         C=P_C + "until:choice;wait:200;press:r;wait:5;press:z;"
-                "until:battle;until:charturn:2;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:2000",
+                "until:battle;until:charturn:0;arr:monsterhp:0:9999;until:charturn:2;wait:20;press:z;wait:8;press:z;until:attack;wait:12;mash:z:60;until:mnfight:2;wait:2000",
     ),
 })
 SCENARIO_CHECKS.update({"visual": lambda ck, A, B, C, ta, tb, tc: ck("screenshots saved", "shot saved: shot_souls" in ta)})
