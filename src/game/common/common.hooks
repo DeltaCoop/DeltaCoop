@@ -37,6 +37,15 @@ global.menuno = global.menucoord[0] + 1;
             }
 [end]
 
+;; Equipment is personal in a session: the player who plays Susie may take off Susie's armour.
+;; (In single player Susie refuses - "Hey, hands off!" - because Kris is the one asking; the
+;; armour "nothing" entry has armorchar2temp = 0. Every other equip rule stays the game's.)
+[optional regex gml_Object_obj_darkcontroller_Step_0]
+if \(wwho == 2 && armorchar2temp == 1\)
+[with]
+if (wwho == 2 && (armorchar2temp == 1 || mp_equip_own_off(wwho)))
+[end]
+
 ;; ---------------------------------------------------------------- v0.7 cooperative play
 
 ;; Cooperative exits: the player's step no longer fires a door by itself; it hands the
@@ -54,6 +63,43 @@ mp_door_touch(collision_rectangle(bbox_left, bbox_top, bbox_right, bbox_bottom, 
 [with]
 $1
     mp_on_interact(id);
+[end]
+
+;; Followers follow KRIS (the Kris player's position), not whoever this game's player plays
+;; (playtest 2026-11-20: Ralsei walked behind Susie on Susie's screen). Every chapter's follower
+;; End Step reads its leader from obj_mainchara and global.facing; those reads go through
+;; mp_lead_x / mp_lead_y / mp_lead_facing, which return exactly the same unless another player
+;; plays Kris (then: Kris's puppet in this room). Assignments to global.facing are left alone.
+[optional regex gml_Object_obj_caterpillarchara_Step_2]
+\bobj_mainchara\.x\b
+[with]
+mp_lead_x()
+[end]
+
+[optional regex gml_Object_obj_caterpillarchara_Step_2]
+\bobj_mainchara\.y\b
+[with]
+mp_lead_y()
+[end]
+
+[optional regex gml_Object_obj_caterpillarchara_Step_2]
+\bglobal\.facing\b(?!\s*=(?!=))
+[with]
+mp_lead_facing()
+[end]
+
+;; Stand-ins of a played character are hidden with image_alpha (mp_alpha_hide); these objects draw
+;; themselves with a fixed alpha, so they are told to skip drawing while hidden.
+[optional prepend gml_Object_obj_npc_facing_Draw_0]
+if (mp_ah_hidden()) exit;
+[end]
+
+[optional prepend gml_Object_obj_caterpillarchara_Draw_0]
+if (mp_ah_hidden()) exit;
+[end]
+
+[optional prepend gml_Object_obj_marker_Draw_0]
+if (mp_ah_hidden()) exit;
 [end]
 
 ;; The player sprite is drawn with its feet on Kris's collision box (see mp_skin_offset).

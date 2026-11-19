@@ -125,6 +125,7 @@ function mp_step_end()
     mp_spec_follow();
     mp_chars_step_end();
     mp_world_step_end();
+    mp_menu_interrupt_step();
     mp_dlg_step();
     mp_exit_step();
     mp_exit_host_step();

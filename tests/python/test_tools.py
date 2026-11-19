@@ -127,13 +127,32 @@ class ProcessSafetyTests(unittest.TestCase):
         src = inspect.getsource(coop_test.stop_test_processes)
         self.assertIn("Where-Object", src)
         self.assertNotIn("taskkill", src)
-        for f in ("run_tests.py", "run_one.py", "coop_test.py", "run_gml_unit.py"):
+        for f in os.listdir(os.path.join(ROOT, "tools")):
+            if not f.endswith(".py"): continue
             text = open(os.path.join(ROOT, "tools", f), encoding="utf-8").read()
-            self.assertNotRegex(text, r"taskkill\s+/IM", f"{f}: kills by image name (would close the player's game)")
+            self.assertNotRegex(text, r"""taskkill["',\s]+(/F["',\s]+)?/IM""", f"{f}: kills by image name (would close the player's own game or sidecar)")
 
     def test_gml_unit_runs_use_their_own_copy_and_port(self):
         self.assertEqual(run_gml_unit.TAG, "U")
         self.assertNotIn(run_gml_unit.PORT, (27060, 27061, 27062), "not a port a real sidecar or scenario test uses")
+
+    def test_scenario_ports_avoid_an_installed_sidecar(self):
+        """2026-11-20: a player's own sidecar (game port 27060) was running; the test host's sidecar could
+        not bind 27060 and the test game talked to the player's real sidecar. Test ports must differ."""
+        for n in range(3):
+            self.assertNotEqual(coop_test.GAME_PORT_BASE + n, 27060, "the installed sidecar's game port")
+        src = open(os.path.join(ROOT, "tools", "coop_test.py"), encoding="utf-8").read()
+        self.assertIn("port_free(", src[src.index("def main"):], "busy test ports stop the run")
+        self.assertIn("exited at start", src, "a test sidecar that dies at start stops the run")
+
+    def test_port_check(self):
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("127.0.0.1", 0))
+        try:
+            self.assertFalse(coop_test.port_free(s.getsockname()[1]), "a bound port is busy")
+        finally:
+            s.close()
 
 
 class PackagingTests(unittest.TestCase):

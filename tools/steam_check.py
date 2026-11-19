@@ -11,14 +11,17 @@ game = json.load(open(os.path.join(LOCAL, "DeltaCoop", "manifest.json"), encodin
 out = os.path.abspath(sys.argv[1])
 log = os.path.join(LOCAL, "DELTARUNE", "deltacoop_lobby_27060.log")
 if os.path.exists(log): os.remove(log)
-subprocess.run(["taskkill", "/F", "/IM", "DeltaCoopSidecar.exe"], capture_output=True)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import coop_test
+# a running DeltaCoop (the player's own sidecar) is never stopped: with port 27060 taken, nothing starts
+if not coop_test.port_free(27060): sys.exit("port 27060 is in use (a DeltaCoop sidecar is running) - close it yourself first; nothing started")
 slog = open(os.path.join(ROOT, "builds", "dev", "steam_check_sidecar.log"), "w")
 side = subprocess.Popen([os.path.join(PKG, "sidecar", "DeltaCoopSidecar.exe"), "run", "--backend", "steam", "--game-port", "27060"],
                         stdout=slog, stderr=subprocess.STDOUT, cwd=os.path.join(PKG, "sidecar"))
 time.sleep(3)
 env = dict(os.environ, DELTACOOP_PORT="27060",
            DELTACOOP_LTEST="until:linked;wait:60;select;wait:30;open;create;until:phase:2;wait:40;pick:1;wait:40;dump:S1;wait:9000")
-subprocess.Popen([os.path.join(game, "DELTARUNE.exe")], cwd=game, env=env)
+gproc = subprocess.Popen([os.path.join(game, "DELTARUNE.exe")], cwd=game, env=env)
 time.sleep(16)
 ps = r'''
 Add-Type -AssemblyName System.Drawing
@@ -38,7 +41,7 @@ if ($p) {
 } else { "no game window" }
 '''.replace("OUT", out)
 print(subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.strip())
-subprocess.run(["taskkill", "/F", "/IM", "DELTARUNE.exe"], capture_output=True)
+gproc.kill()                            # only the game this script started
 side.kill(); slog.close()
 time.sleep(0.5)
 if os.path.exists(log):

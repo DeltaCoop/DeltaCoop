@@ -261,6 +261,62 @@ reader now reads the 0.8 status byte (it was unused there - the sidecar sends fr
 the chapter-select hook calls `mpl_open()` inside try/catch like every chapter hook. Nothing here is multiplayer
 verification: the GML tests simulate a session inside one game.
 
+## Playtest 2026-11-20 — 0.9 development
+
+Diagnosis: `docs/PLAYTEST_2026-11-20.md`. Ownership model (written first): `docs/AUTHORITY_MODEL.md`.
+Order chosen: characters first (they change what every other test sees), then menus/UI, then liveness
+(the base every "never wait forever" rule builds on), saves, puzzles, battles.
+
+### Milestone 11 — characters: followers follow Kris, no doubles (items 1, 10)
+
+- **Followers follow Kris.** Every chapter's `obj_caterpillarchara` End Step reads its leader from
+  `obj_mainchara` / `global.facing`; three optional regex hooks route those reads through
+  `mp_lead_x/y/facing`, which return the Kris player's puppet in this room when another player plays
+  Kris (else exactly what the game read). The game's own per-sprite offsets and slide logic stay.
+  When the leader changes, the followers' trail is laid again from the new leader (no retracing).
+- **No doubles.** DeltaCoop hides things with `image_alpha` now (`mp_alpha_hide`), never `visible`: a
+  scene's own `visible = 0` (follower → marker in `scr_markify_caterpillar`) is kept, so the follower no
+  longer reappears next to the scene's marker. Story stand-ins of a played character outside scenes
+  (`obj_npc_facing`, `obj_marker` wearing Susie/Ralsei/Noelle) are hidden while that player is in the
+  room; objects that draw at a fixed alpha get a draw guard (`mp_ah_hidden`).
+- Files: `scr_mp_chars.gml`, `common.hooks`, `scr_mp_test.gml` (dump: `fol[c]`, `sin[c]`, `lead`).
+
+### Milestone 12 — menus and the HUD (items 3, 4, 5)
+
+- **Susie's own armour** (item 4): optional regex hook in `obj_darkcontroller` Step lets the player who
+  plays Susie take off Susie's armour ("nothing" entry only, session only); the game's refusal stays in
+  single player and for anyone else.
+- **Dialogue interrupts menus** (item 5): when a party dialogue (mirrored text due for our room) or the
+  party's scene waits for this player, an open item/equipment menu is closed the way the game's own X
+  closes it; C cannot reopen it while that lasts. Same rule in every game.
+- **Labels and HUD** (item 3): name labels and the player list are not drawn while the game's own
+  interface is up (text, choices, menus, save menu, shops, battle). Vote/exit panels stay.
+- Files: `scr_mp_world.gml` (`mp_equip_own_off`), `scr_mp_dialog.gml` (`mp_menu_*`), `scr_mp_coop.gml`
+  (`mp_game_ui_up`), `scr_mp_core.gml`, `common.hooks`.
+
+### Test-runner safety fix (found while testing, 2026-11-20)
+
+The player's installed sidecar was still running (game port 27060) when the first new scenario ran. The
+test host's sidecar could not bind 27060 and exited; test game A then talked to the **player's real
+sidecar (Steam backend)** and ran its scenario script against it (host, pick, start, game messages).
+That sidecar's log shows it was still a guest in the playtest lobby with the host already lost: each
+test game became "P2 as Susie" there, its host/start commands were refused, and with no reachable host
+its messages had nowhere to go; no save or settings file was written. Changes: test game ports are 27160+ (never 27060), the
+runner refuses to start when a test port is busy and stops when a test sidecar exits at start;
+`lobby_shot.py` and `steam_check.py` no longer kill processes by image name (they would have closed a
+player's own game or sidecar). New Python tests guard all of it.
+
+| Test | Category | Result |
+|---|---|---|
+| `follow_kris` (guest = Susie: Ralsei trails the Kris puppet, not the guest's Susie; host: Ralsei trails Kris) | Verified locally | 13/13 |
+| `follow_kris_guest` (roles swapped: guest = Kris) | Verified locally | 13/13 |
+| `standin_npc` (Susie's stand-in hidden in both games while Susie's player is here, shown after she left; Ralsei's kept) | Verified locally | 5/5 |
+| `equip_susie` (Susie's player takes off her armour in the original EQUIP; the bag and the host agree) | Verified locally | 7/7 |
+| `menu_interrupt` (Kris in EQUIP; the guest's dialogue closes the menu, is mirrored, Kris turns the page, no 20 s fallback) | Verified locally | 6/6 |
+| GML unit: alpha hiding, leader selection + trail reset, stand-ins, own armour, menu interrupt + gate | Game (unit) | 472/472 per chapter (was 427) |
+| Python: test ports, busy-port check, no image-name kills in any tool | Headless | 34/34 |
+| Real two-PC | — | **Not tested** |
+
 ## Regression of the development branch (after milestone 10)
 
 The full suite was started one scenario at a time (`builds/regression_dev.txt`). Claude Code stopped

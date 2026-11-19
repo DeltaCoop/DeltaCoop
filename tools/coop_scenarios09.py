@@ -1,0 +1,203 @@
+"""Scenarios for the 2026-11-20 playtest (0.9 development): real game instances on one PC.
+
+Imported by coop_scenarios.py. A = host, B = first guest. Each check documents which playtest item it
+covers (docs/PLAYTEST_2026-11-20.md).
+"""
+import math
+import re
+
+
+def _f(d, name):
+    m = re.search(r"(?:^| )" + re.escape(name) + r"=(\S+)", d or "")
+    return m.group(1) if m else None
+
+
+def _xy(d, name):
+    """(x, y) from a dump field written as name=(x,y)... or None."""
+    m = re.search(r"(?:^| )" + re.escape(name) + r"=\((-?\d+),(-?\d+)\)", d or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _dist(a, b):
+    if a is None or b is None: return 9999
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+# session in room_field1 with Ralsei as an unplayed follower (party 1,2,3); host = A, guest = B
+def _session(a_char, b_char):
+    a = ("until:linked;dark:1;set:plot:10;party:1:2:3;warp:room_field1;wait:30;host;until:members:2;"
+         f"pick:{a_char};until:allready;start;until:active;wait:150;")
+    b = ("until:linked;wait:60;join:127.0.0.1:27050;until:members:2;"
+         f"pick:{b_char};until:char:2:{b_char};ready;until:world;until:room:room_field1;wait:120;")
+    return a, b
+
+
+_A_K, _B_S = _session(1, 2)       # host Kris, guest Susie
+_A_S, _B_K = _session(2, 1)       # host Susie, guest Kris
+
+SCENARIOS = {
+    # Item 1: Ralsei follows KRIS in every game, not the local player. The Kris player walks away from
+    # the Susie player; in the Susie player's game Ralsei must trail the Kris puppet.
+    "follow_kris": dict(
+        seconds=75,
+        A=_A_K + "dump:F0;walk:r:40;walk:d:20;wait:60;flag:611:1;dump:F1;wait:30;walk:l:30;wait:60;flag:612:1;dump:F2;wait:600",
+        B=_B_S + "dump:F0;until:flag:611:1;wait:10;dump:F1;until:flag:612:1;wait:10;dump:F2;wait:600",
+    ),
+    # Same with the roles swapped: the GUEST plays Kris, the host plays Susie and stands still.
+    "follow_kris_guest": dict(
+        seconds=75,
+        A=_A_S + "dump:F0;until:flag:611:1;wait:10;dump:F1;until:flag:612:1;wait:10;dump:F2;wait:600",
+        B=_B_K + "dump:F0;walk:r:40;walk:d:20;wait:60;flag:611:1;dump:F1;wait:30;walk:l:30;wait:60;flag:612:1;dump:F2;wait:600",
+    ),
+    # Item 10: a story actor standing in for Susie (an obj_npc_facing wearing Susie's sprite, as the
+    # puzzle rooms create) is hidden while Susie's player is in the room - in both games - and shown
+    # again when that player is gone. Ralsei's actor (nobody plays Ralsei) stays.
+    "standin_npc": dict(
+        seconds=80,
+        A=_A_K + "spawnobj:obj_npc_facing:320:200:spr_susied_dark;spawnobj:obj_npc_facing:380:200:spr_ralseid;wait:60;flag:611:1;dump:N1;"
+                 "until:flag:612:1;wait:120;dump:N2;wait:600",
+        B=_B_S + "spawnobj:obj_npc_facing:320:200:spr_susied_dark;spawnobj:obj_npc_facing:380:200:spr_ralseid;until:flag:611:1;wait:30;dump:N1;"
+                 "flag:612:1;wait:20;leave;wait:600",
+    ),
+}
+
+
+SCENARIOS.update({
+    # Item 4: in a session Susie's player takes off Susie's armour in the original EQUIP menu (the game's
+    # own "Hey, hands off!" refusal is for Kris asking). The change reaches the host.
+    "equip_susie": dict(
+        seconds=80,
+        A=_A_K.replace("party:1:2:3;", "party:1:2:3;arr:chararmor1:2:1;arr:armor:0:0;") + "dump:E0;until:flag:613:1;wait:60;dump:E3;wait:600",
+        B=_B_S + "dump:E0;press:c;wait:20;press:r;wait:10;press:z;wait:15;press:z;wait:15;press:d;wait:10;press:z;wait:15;dump:E1;"
+                 "press:z;wait:20;dump:E2;press:x;wait:10;press:x;wait:10;press:x;wait:10;press:x;wait:30;flag:613:1;dump:E3;wait:600",
+    ),
+    # Item 5 (and 3): the Kris player is in the EQUIP menu when the guest starts a dialogue. The menu closes,
+    # the guest's text is mirrored to the Kris player, who turns its page - no 20 s wait, nobody stuck.
+    # While the menu is open the game's interface counts as "up" (no name labels / player list over it).
+    "menu_interrupt": dict(
+        seconds=80,
+        A=_A_K + "press:c;wait:20;press:r;wait:10;press:z;wait:20;dump:M0;flag:614:1;until:hasmirror;wait:20;dump:M1;"
+                 "until:waiting;wait:10;press:z;wait:40;dump:M2;wait:600",
+        B=_B_S + "until:flag:614:1;wait:20;talk:* Hello from Susie./;until:dlg;wait:30;dump:M1;until:nodlg;wait:10;dump:M2;wait:600",
+    ),
+})
+
+
+SCENARIOS.update({
+    # Item 9: the GUEST plays Kris (the dialogue lead) and its game freezes for 20 s (a real busy-loop hang;
+    # its sidecar stays connected). The host's text must not wait for it: after ~4 s the host leads and
+    # turns the page itself. When the guest's game answers again, it catches up (its mirror closes).
+    "hang_dialog": dict(
+        seconds=95,
+        A=_A_S + "until:flag:615:1;wait:20;talk:* Hello from Susie./|* Second page./;until:dlg;wait:30;dump:H0;wait:200;press:z;wait:30;dump:H1;"
+                 "until:waiting;wait:10;press:z;wait:40;dump:H2;wait:450;dump:H3;wait:600",
+        B=_B_K + "flag:615:1;until:hasmirror;wait:10;dump:H0;hang:20000;wait:120;dump:H3;wait:600",
+    ),
+})
+
+
+_Q_A = ("until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_field1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;")
+_Q_B = ("until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_field1;wait:120;")
+
+SCENARIOS.update({
+    # Item 2: the host uses a save point and saves. The guest sees the save popup (a read-only copy, the
+    # host's cursor and "saved") while it can still walk; the popup closes with the host's.
+    "save_popup": dict(
+        seconds=95,
+        A=_Q_A + "warp:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;until:dlg;advance:240;wait:30;flag:616:1;dump:S1;wait:60;"
+                 "press:z;wait:60;dump:S2;flag:617:1;wait:30;press:x;wait:40;flag:618:1;dump:S3;wait:600",
+        B=_Q_B + "until:room:room_dark1a;until:flag:616:1;wait:20;dump:S1;walk:r:10;wait:10;dump:S1b;until:flag:617:1;wait:20;dump:S2;"
+                 "until:flag:618:1;wait:30;dump:S3;wait:600",
+    ),
+    # Item 2: the GUEST saves at a save point: nothing is written in the guest's game; the host saves its
+    # world and says so; the host sees the guest's save popup.
+    "save_guest_host": dict(
+        seconds=95,
+        A=_Q_A + "warp:room_dark1a;wait:150;dump:S0;until:flag:619:1;wait:20;dump:S1;until:flag:618:1;wait:60;dump:S2;wait:600",
+        B=_Q_B + "until:room:room_dark1a;wait:150;faceobj:obj_savepoint;wait:5;press:z;until:dlg;advance:240;wait:30;flag:619:1;dump:S1;wait:40;"
+                 "press:z;wait:90;dump:S2;press:x;wait:10;press:x;wait:30;flag:618:1;wait:600",
+    ),
+})
+
+
+def _check_save_popup(ck, A, B, C, ta, tb, tc):
+    ck("the host's save menu was open", "savemenu=1" in (A.get("S1") or ""))
+    ck("the guest sees the host's save popup (cursor on SAVE)", _f(B.get("S1"), "savepop") == "1:0")
+    ck("... and can still walk meanwhile", _f(B.get("S1"), "interact") == "0" and _xy(B.get("S1b"), "me") != _xy(B.get("S1"), "me"))
+    ck("the host saved", "save: the host saved at a save point" in ta)
+    ck("the guest's popup shows the save done", _f(B.get("S2"), "savepop") == "1:2")
+    ck("the popup closed with the host's menu", _f(B.get("S3"), "savepop") == "-")
+
+
+def _check_save_guest_host(ck, A, B, C, ta, tb, tc):
+    import os
+    guest_saves = [f for f in os.listdir(os.path.join(os.environ["LOCALAPPDATA"], "DELTARUNE_coopB")) if f.startswith("filech")]
+    ck("the guest wrote no save file", guest_saves == [])
+    ck("the guest's save became a request to the host", "save: asked the host to save" in tb)
+    ck("the host saved its world for the guest", "save: the host saved (P2's request)" in ta)
+    ck("the guest was told", "toast: Saved on the host" in tb)
+    ck("the host saw the guest's save popup", (_f(A.get("S1"), "savepop") or "").startswith("2:"))
+
+
+def _check_hang_dialog(ck, A, B, C, ta, tb, tc):
+    ck("the guest (Kris, the dialogue lead) showed the host's text, then froze", _f(B.get("H0"), "mirror") == "1" and "TEST hang 20000" in tb)
+    ck("the host noticed the frozen game (not responding)", "P2's game is not responding" in ta)
+    ck("the host turned its own pages while the lead was frozen (page 1, then closed)",
+       _f(A.get("H1"), "page") == "1" and _f(A.get("H2"), "writers") == "0")
+    ck("no 20 s fallback was needed", "no answer from the Kris player" not in ta)
+    ck("the guest's game answers again and is waited for again", "P2's game is responding again" in ta)
+    ck("after the freeze the guest's mirror of the finished text is closed", _f(B.get("H3"), "mirror") == "0" and _f(B.get("H3"), "writers") == "0")
+
+
+def _check_equip(ck, A, B, C, ta, tb, tc):
+    ck("start: Susie wears armour 1 in both games", all((_f(d.get("E0"), "ca1") or "").split(",")[1:2] == ["1"] for d in (A, B)))
+    ck("the guest reached Susie's armour list in EQUIP", _f(B.get("E1"), "submenu") == "13")
+    ck("Susie's player took the armour off (no refusal)", "takes off their own armour" in tb and (_f(B.get("E2"), "ca1") or ",x").split(",")[1] == "0")
+    ck("the armour went into the shared bag", "1" in (_f(B.get("E2"), "armors") or "").split(","))
+    ck("the host has the same result", (_f(A.get("E3"), "ca1") or ",x").split(",")[1] == "0" and "1" in (_f(A.get("E3"), "armors") or "").split(","))
+
+
+def _check_menu_interrupt(ck, A, B, C, ta, tb, tc):
+    ck("the Kris player was in the EQUIP menu, the interface counted as up", _f(A.get("M0"), "interact") == "5" and _f(A.get("M0"), "ui") == "1")
+    ck("the guest's dialogue closed the host's menu", "menu closed: a party dialogue started" in ta)
+    ck("the host shows the guest's text (mirror)", _f(A.get("M1"), "mirror") == "1")
+    ck("the Kris player turned the page: the guest's text closed without the 20 s fallback",
+       B.get("M2") is not None and _f(B.get("M2"), "writers") == "0" and "no answer from the Kris player" not in tb)
+
+
+CHECKS_EQUIP = {"equip_susie": _check_equip, "menu_interrupt": _check_menu_interrupt, "hang_dialog": _check_hang_dialog,
+                "save_popup": _check_save_popup, "save_guest_host": _check_save_guest_host}
+
+
+def _check_follow(ck, A, B, C, ta, tb, tc, kris="A"):
+    K, O = (A, B) if kris == "A" else (B, A)          # Kris's game, the other game
+    kpid = "P1" if kris == "A" else "P2"
+    for tag in ("F1", "F2"):
+        k, o = K.get(tag), O.get(tag)
+        ck(f"{tag}: the other game follows the Kris puppet (lead={kpid})", _f(o, "lead") == kpid)
+        ck(f"{tag}: Kris's own game leads by itself", _f(k, "lead") == "self")
+        ral_o = _xy(o, "fol[3]")
+        kris_o = _xy(o, f"remote[{kpid}]")
+        me_o = _xy(o, "me")
+        ck(f"{tag}: in the other game Ralsei trails Kris (within 120 px) - not that game's own player",
+           _dist(ral_o, kris_o) < 120 and _dist(ral_o, kris_o) < _dist(ral_o, me_o))
+        ral_k = _xy(k, "fol[3]")
+        ck(f"{tag}: in Kris's game Ralsei trails Kris (within 120 px)", _dist(ral_k, _xy(k, "me")) < 120)
+        ck(f"{tag}: Ralsei shown, Susie's follower hidden in both games", _f(k, "followers") == "1v/1h" and _f(o, "followers") == "1v/1h")
+    ck("Kris actually walked away from the other player", _dist(_xy(O.get("F1"), "me"), _xy(O.get("F1"), f"remote[{kpid}]")) > 60)
+
+
+def _check_standin(ck, A, B, C, ta, tb, tc):
+    ck("host: Susie's stand-in hidden while Susie's player is here, Ralsei's shown",
+       "sin[2]=h" in (A.get("N1") or "") and "sin[3]=v" in (A.get("N1") or ""))
+    ck("guest (Susie's player): Susie's stand-in hidden, Ralsei's shown",
+       "sin[2]=h" in (B.get("N1") or "") and "sin[3]=v" in (B.get("N1") or ""))
+    ck("host: Susie's stand-in shown again after Susie's player left", "sin[2]=v" in (A.get("N2") or ""))
+
+
+CHECKS = {
+    "follow_kris": _check_follow,
+    "follow_kris_guest": lambda *a: _check_follow(*a, kris="B"),
+    "standin_npc": _check_standin,
+}
+CHECKS.update(CHECKS_EQUIP)

@@ -1,0 +1,93 @@
+# Authority and ownership model (0.9 development, 2026-11-20)
+
+This document records who decides what in a DeltaCoop session, written **before** the 0.9 changes
+(playtest 2026-11-20, `screenshots/`) and kept up to date with them. It extends `ARCHITECTURE.md`
+("Host authority") and `COOP_GAMEPLAY.md`.
+
+## Principles
+
+1. **The host's game is the authority** for anything shared: campaign state, room progression, story
+   events, dialogue progression, battle outcome, puzzle state, saving.
+2. **A player owns what only they can observe**: their own movement (never delayed), their own soul's
+   collisions (damage), their own presses. Owned things are *reported* to the host; the host validates
+   and incorporates them; everybody else applies the host's result.
+3. **Prediction where waiting would feel bad, reconciliation always.** A game may apply its own action
+   at once (pushing a box, a hit on its own soul); the host's state later wins if they differ.
+4. **No game waits for another game forever.** Every wait has a liveness check (below) and a timeout;
+   an unresponsive player is skipped, never waited for.
+5. **One mechanism per kind of thing**, reused by every feature (no per-feature sync systems).
+
+## Liveness: online vs. responsive
+
+`online` (lobby) only means the player's *sidecar* is connected. A frozen or hung game behind a live
+sidecar used to look present forever (the sidecar keeps relaying its last state), so anything that
+waited for it could wait for good (issue 9).
+
+New: every game sends a **heartbeat** (game message 51, unreliable, 2 per second) from its own step.
+`mp_responsive(pid)` = online **and** a heartbeat (or any game message) arrived in the last 4 s
+(a grace period covers session start and room loads). `mp_present(pid)` is the single test every
+co-op wait uses (dialogue page barrier, votes, exits, story-event completion, battle turns, ready
+checks, save requests). An unresponsive player is treated like an offline one *for waiting*, but keeps
+their character and slot (they come back without a rejoin).
+
+## Who decides what
+
+| Thing | Authority | Others | Recovery |
+|---|---|---|---|
+| Campaign state (flags, party, items, gold, plot) | host (compare-and-swap for items/money) | send changes as requests | snapshot on (re)join |
+| Room changes | host order | follow | announce after door GO |
+| Story event (scene) | host opens/closes it; each game plays its own copy | report end | host closes after everyone present finished, or 20 s after the owner finished |
+| **Dialogue progression** | the **dialogue lead**: the Kris player while their game responds, otherwise the host; every game accepts page turns and choices from the lead **and from the host** (the host may always advance) | follow page tokens | lead unresponsive → host takes over within 4 s; barrier skips unresponsive players; 5 s barrier cap; a text the lead demonstrably is not showing continues after 5 s |
+| Choices / votes | lead's pick / host-counted vote | apply | 30 s vote close; unresponsive voters not waited for |
+| Menu vs. dialogue | dialogue wins | a player in the EQUIP / item menu is taken out of it when a party dialogue or scene needs them | — |
+| Equipment | each player for their own character (Kris player for unplayed ones) | — | item batches are host compare-and-swap |
+| **Saving** | host writes the file | a guest's SAVE is a request the host executes; everyone sees the save popup | duplicate requests within 2 s ignored |
+| **Puzzle props** | host | interaction applied locally (prediction) and sent; host applies and relays in its order | host state snapshot every 2 s / on change wins |
+| **Puzzle completion** | follows from prop state in every game; progression flags through the world state | — | host reconciliation of controller state |
+| Battle start, seed, turn checkpoint | host | join with host's id + seed | catch-up log |
+| Battle commands | owner of the character (Kris player for unplayed) | inject owner's presses | auto-DEFEND for absent/unresponsive owner |
+| **Damage to a character** | reported by the game whose **own soul** was hit (the heart owner) as a delta event; the host validates and applies it to the authoritative HP | never apply damage to another player's character from a bullet in their game; apply the host's HP | sequence numbers: duplicates dropped, reliable ordered channel |
+| **Bullets (projectiles)** | host: periodic snapshot (identity, position, velocity) | simulate locally from the shared seed (prediction), reconcile towards the host snapshot | entries that do not match by identity are left alone |
+| Remote souls | their owner | interpolated ~100 ms behind, short extrapolation, snap on large jumps | stale after 0.6 s |
+
+## Characters and in-game NPCs (issues 1, 10)
+
+One table: character → owning player (`mp_owner_of`). In every game:
+
+- The **local** player's character is `obj_mainchara` wearing that character's sprites.
+- A character owned by **another** player is drawn by an `obj_mp_remote` puppet.
+- A character nobody owns keeps the game's own follower (`obj_caterpillarchara`).
+- **Followers follow Kris**, not the local player: a follower's trail is recorded from the Kris
+  player's position (local `obj_mainchara` if this game plays Kris, else the Kris puppet), so Ralsei
+  walks behind Kris in every game.
+- The game's own stand-ins for a played character (its follower, and story **actors** such as the
+  markers/NPCs the game creates for Susie or Ralsei outside a scene) are hidden while that character's
+  player is present, so nobody exists twice. Hiding uses `image_alpha` (the game never uses it on these
+  objects), never `visible` — the game's own `visible` changes (scenes hide followers and create
+  markers) stay intact.
+- During a party scene the game's actors are shown and the puppets hidden (the scene is the game's).
+
+## Message types added in 0.9 (game messages)
+
+| Type | Name | Direction | Reliable |
+|---|---|---|---|
+| 51 | HEARTBEAT | all → all | no |
+| 52 | PROP-ACT (prop interaction / tile press) | player → host → all | yes |
+| 53 | PROP-STATE (host snapshot of props in a room) | host → all | yes |
+| 54 | SAVE-MENU (save popup state) | actor → all | yes |
+| 55 | SAVE-REQ (guest asks the host to save) | guest → host | yes |
+| 56 | SAVE-DONE (host saved; file info) | host → all | yes |
+| 57 | BT-DMG (damage to a character, delta, seq) | heart owner → host | yes |
+| 58 | BT-HP (authoritative HP after damage) | host → all | yes |
+| 59 | BT-BULLETS (bullet snapshot) | host → all | no |
+| 24 | BT-SOUL (changed: + sequence number, sent every frame) | all → all | no |
+
+(The dialogue lead is computed in every game from the lobby and liveness rather than broadcast: a game
+whose view of a frozen player lags by a moment still takes the host's page turns, so no extra message
+is needed.)
+
+## What cannot be verified on one PC
+
+Everything here is tested with real game instances on one PC over loopback UDP (plus the simulated
+latency / loss sidecar). Real latency between two machines over Steam, real freezes on another
+machine and real Wi-Fi drops still need the two-PC test (`docs/DEV_PROGRESS.md`, "Tasks that need you").

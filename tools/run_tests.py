@@ -111,7 +111,9 @@ def game(name, run_dir, results, windows):
     results.append((name, category(base), status, int(time.time() - t0), detail))
     # keep every instance's logs of this scenario
     d = os.path.join(run_dir, name.replace("@", "_")); os.makedirs(d, exist_ok=True)
-    for tag, port in (("A", 27060), ("B", 27061), ("C", 27062)):
+    import coop_test
+    for n, tag in enumerate(("A", "B", "C")):
+        port = coop_test.GAME_PORT_BASE + n
         f = os.path.join(LOCAL, f"DELTARUNE_coop{tag}", f"deltacoop_{port}.log")
         if os.path.exists(f) and os.path.getmtime(f) >= t0: shutil.copy2(f, os.path.join(d, f"game_{tag}.log"))
         s = os.path.join(ROOT, "builds", "dev", f"sidecar_{tag}.log")

@@ -39,6 +39,9 @@ function mp_skin_define(ch, world, dnames, rnames, unames, lnames)
 
 function mp_chars_init()
 {
+    global.mp_lead_frame = -1;            // followers' leader (mp_lead_inst), cached per frame
+    global.mp_lead_cache = noone;
+    global.mp_lead_last  = noone;
     global.mp_skin = [];
     for (var c = 0; c <= 4; c++)
     {
@@ -148,12 +151,9 @@ function mp_chars_step_end()
     var spec = mp_spectating();
     if (busy || spec) ch = 1;
     var world = (global.darkzone == 1) ? 1 : 0;
-    with (obj_mainchara)
-    {
-        if (!variable_instance_exists(id, "mp_spec_hid")) mp_spec_hid = false;
-        if (spec && !busy) { if (visible) { visible = false; mp_spec_hid = true; } }
-        else if (mp_spec_hid) { visible = true; mp_spec_hid = false; }
-    }
+    // hidden with image_alpha, never `visible`: scenes set the player object's visible themselves
+    // (e.g. obj_boxpuzzle_event hides Kris and puts a marker in its place) and must keep that
+    with (obj_mainchara) mp_alpha_hide(spec && !busy);
     if (instance_exists(obj_mainchara))
     {
         with (obj_mainchara)
@@ -178,23 +178,159 @@ function mp_chars_step_end()
             }
         }
     }
+    // the game's follower of a character somebody plays: hidden (the player IS that character).
+    // During a party scene the game's own followers/actors are shown again - and only shown: if the
+    // scene itself hid a follower (scr_markify_caterpillar puts a marker in its place), it stays hidden
+    // (playtest 2026-11-20: two Susies in the Lancer scene).
     with (obj_caterpillarchara)
     {
-        if (!variable_instance_exists(id, "mp_char")) { mp_char = mp_char_from_sprite(dsprite); mp_hidden = false; }
-        if (mp_char != 0 && mp_owner_of(mp_char) != 0 && !busy)
+        if (!variable_instance_exists(id, "mp_char")) mp_char = mp_char_from_sprite(dsprite);
+        mp_alpha_hide(mp_char != 0 && mp_owner_of(mp_char) != 0 && !busy);
+    }
+    mp_standins_step(busy);
+    mp_lead_step();
+}
+
+// ---------------------------------------------------------------- hiding without touching `visible`
+
+/// Instance scope: hide (on) or show (off) this instance for DeltaCoop's reasons only. Uses image_alpha,
+/// which the game never animates on these objects; the game's own `visible` stays the game's.
+function mp_alpha_hide(on)
+{
+    if (!variable_instance_exists(id, "mp_ah")) { mp_ah = false; mp_ah_a = 1; }
+    if (on)
+    {
+        if (!mp_ah) { mp_ah_a = image_alpha; mp_ah = true; }
+        else if (image_alpha != 0) mp_ah_a = image_alpha;      // the game changed it meanwhile: remember that
+        image_alpha = 0;
+    }
+    else if (mp_ah)
+    {
+        image_alpha = (mp_ah_a > 0) ? mp_ah_a : 1;
+        mp_ah = false;
+    }
+}
+
+/// Instance scope, from the Draw of objects that draw themselves at a fixed alpha (common.hooks):
+/// is this instance hidden by DeltaCoop right now?
+function mp_ah_hidden()
+{
+    try { return variable_instance_exists(id, "mp_ah") && mp_ah; }
+    catch (e) { mp_error("mp_ah_hidden", e); return false; }
+}
+
+/// Is this instance shown (by the game and by us)?
+function mp_shown(inst)
+{
+    return instance_exists(inst) && inst.visible && inst.image_alpha > 0;
+}
+
+/// Is the player of character ch here, in this room (this game's player, or their puppet)?
+function mp_char_here(ch)
+{
+    var own = mp_owner_of(ch);
+    if (own == 0) return false;
+    if (own == global.mp_local_id) return instance_exists(obj_mainchara) && !mp_spectating();
+    var inst = ds_map_find_value(global.mp_remotes, own);
+    return !is_undefined(inst) && instance_exists(inst) && inst.net_visible != 0;
+}
+
+/// Story actors that stand in for a party member outside a scene - the game's NPC / marker copies
+/// of Susie, Ralsei, Noelle (e.g. the puzzle rooms' obj_npc_facing Susie, obj_boxpuzzle_event's
+/// markers). While that character's player is in this room, the player IS that character: the copy
+/// is hidden (it keeps its collision and can still be talked to). Never during a scene or a battle.
+function mp_standins_names() { return ["obj_npc_facing", "obj_marker"]; }
+
+function mp_standins_step(busy)
+{
+    var free = !busy && !mp_in_battle();
+    var names = mp_standins_names();
+    for (var n = 0; n < array_length(names); n++)
+    {
+        var o = asset_get_index(names[n]);
+        if (o < 0) continue;
+        with (o)
         {
-            if (visible) { visible = false; mp_hidden = true; }
+            if (object_index != o) continue;                      // children have their own reasons
+            var c = mp_char_from_sprite(sprite_index);
+            mp_alpha_hide(free && c >= 2 && mp_char_here(c));
         }
-        else if (mp_hidden) { visible = true; mp_hidden = false; }
+    }
+}
+
+// ---------------------------------------------------------------- followers follow Kris
+
+/// Followers (obj_caterpillarchara) record the leader's trail. The game's leader is obj_mainchara - in a
+/// session that is THIS game's player, whoever they play, so Ralsei walked behind Susie on Susie's screen
+/// (playtest 2026-11-20). The followers' End Step reads its leader through these functions (common.hooks):
+/// Kris's position - this game's player if we play Kris, else the Kris player's puppet in this room - and
+/// the game's own leader during a scene or when Kris is not here.
+function mp_lead_inst()
+{
+    if (global.mp_lead_frame == global.mp_frames) return global.mp_lead_cache;
+    global.mp_lead_frame = global.mp_frames;
+    global.mp_lead_cache = noone;
+    if (!mp_active() || mp_ev_busy() || !instance_exists(obj_mainchara)) return noone;
+    var k = mp_owner_of(1);
+    if (k == 0 || k == global.mp_local_id) return noone;
+    var inst = ds_map_find_value(global.mp_remotes, k);
+    if (is_undefined(inst) || !instance_exists(inst) || inst.first || inst.net_visible == 0) return noone;
+    global.mp_lead_cache = inst;
+    return inst;
+}
+
+function mp_lead_x()
+{
+    try { var l = mp_lead_inst(); if (l != noone) return l.x; }
+    catch (e) { mp_error("mp_lead_x", e); }
+    return obj_mainchara.x;
+}
+
+function mp_lead_y()
+{
+    try { var l = mp_lead_inst(); if (l != noone) return l.y; }
+    catch (e) { mp_error("mp_lead_y", e); }
+    return obj_mainchara.y;
+}
+
+function mp_lead_facing()
+{
+    try { var l = mp_lead_inst(); if (l != noone) return clamp(l.net_facing, 0, 3); }
+    catch (e) { mp_error("mp_lead_facing", e); }
+    return global.facing;
+}
+
+/// The leader changed (Kris's puppet arrived or left, a scene began or ended): the followers' trail is
+/// laid again from the new leader to where they stand, the way scr_caterpillar_interpolate does, so they
+/// walk over instead of retracing the old leader's path.
+function mp_lead_step()
+{
+    var l = mp_lead_inst();
+    if (l == global.mp_lead_last) exit;
+    global.mp_lead_last = l;
+    var lx = mp_lead_x(), ly = mp_lead_y(), lf = mp_lead_facing();
+    with (obj_caterpillarchara)
+    {
+        if (!variable_instance_exists(id, "remx") || !variable_instance_exists(id, "target")) continue;
+        var n = array_length(remx);
+        var tg = max(1, target);
+        for (var i = 0; i < n; i++)
+        {
+            var t = min(1, i / tg);
+            remx[i] = lx + ((x - lx) * t);
+            remy[i] = ly + ((y - ly) * t);
+            if (is_array(facing) && i < array_length(facing)) facing[i] = lf;
+        }
     }
 }
 
 /// Session over: give obj_mainchara and the followers back to the game.
 function mp_chars_restore()
 {
+    global.mp_lead_last = noone;
     with (obj_mainchara)
     {
-        if (variable_instance_exists(id, "mp_spec_hid") && mp_spec_hid) { visible = true; mp_spec_hid = false; }
+        mp_alpha_hide(false);
         if (variable_instance_exists(id, "mp_skin_char") && mp_skin_char != 1)
         {
             var cur = [dsprite, rsprite, usprite, lsprite];
@@ -205,9 +341,12 @@ function mp_chars_restore()
             mp_skin_char = 1;
         }
     }
-    with (obj_caterpillarchara)
+    with (obj_caterpillarchara) mp_alpha_hide(false);
+    var names = mp_standins_names();
+    for (var n = 0; n < array_length(names); n++)
     {
-        if (variable_instance_exists(id, "mp_hidden") && mp_hidden) { visible = true; mp_hidden = false; }
+        var o = asset_get_index(names[n]);
+        if (o >= 0) with (o) mp_alpha_hide(false);
     }
 }
 

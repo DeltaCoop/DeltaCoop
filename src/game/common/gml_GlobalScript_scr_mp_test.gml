@@ -134,7 +134,7 @@ function mp_test_dump(tag)
         s += " remote[P" + string(pid) + "]=(" + string(round(net_x)) + "," + string(round(net_y)) + ") spr=" + ((net_sprite >= 0 && sprite_exists(net_sprite)) ? sprite_get_name(net_sprite) : "none")
            + " scale=" + string(net_xscale) + " depth=" + string(round(depth));
     var hid = 0; var vis = 0;
-    with (obj_caterpillarchara) { if (visible) vis++; else hid++; }
+    with (obj_caterpillarchara) { if (visible && image_alpha > 0) vis++; else hid++; }
     s += " followers=" + string(vis) + "v/" + string(hid) + "h";
     s += " ex=" + string(global.mp_ex.phase) + ":" + string(global.mp_ex_near) + string(global.mp_ex_ready);
     s += " st=" + string(global.mp_st_flags);
@@ -157,6 +157,9 @@ function mp_test_dump(tag)
     if (variable_global_exists("hp")) s += " hp=" + string(global.hp[1]) + "," + string(global.hp[2]) + "," + string(global.hp[3]);
     if (variable_global_exists("weapon")) s += " weapon0=" + string(global.weapon[0]) + " cw=" + string(global.charweapon[1]) + "," + string(global.charweapon[2]) + "," + string(global.charweapon[3]);
     if (variable_global_exists("item")) s += " items=" + string(global.item[0]) + "," + string(global.item[1]) + "," + string(global.item[2]) + "," + string(global.item[3]);
+    if (variable_global_exists("chararmor1"))
+        s += " ca1=" + string(global.chararmor1[1]) + "," + string(global.chararmor1[2]) + "," + string(global.chararmor1[3])
+           + " armors=" + string(global.armor[0]) + "," + string(global.armor[1]) + "," + string(global.armor[2]);
     var b = global.mp_bt;
     s += " bt=" + string(b.active) + "/" + string(b.id) + " turn=" + string(b.turn);
     if (instance_exists(obj_battlecontroller))
@@ -168,7 +171,7 @@ function mp_test_dump(tag)
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
     s += " spec=" + string(mp_spectating()) + " ev=" + string(global.mp_ev.id) + ":" + string(global.mp_ev.phase) + ":" + string(global.mp_ev_local) + ":" + string(global.mp_ev_watch);
-    if (instance_exists(obj_mainchara)) s += " vis=" + string(obj_mainchara.visible) + " skin=" + string(variable_instance_exists(obj_mainchara, "mp_skin_char") ? obj_mainchara.mp_skin_char : -1);
+    if (instance_exists(obj_mainchara)) s += " vis=" + string(obj_mainchara.visible && obj_mainchara.image_alpha > 0) + " gvis=" + string(obj_mainchara.visible) + " skin=" + string(variable_instance_exists(obj_mainchara, "mp_skin_char") ? obj_mainchara.mp_skin_char : -1);
     with (obj_mp_remote) s += " rvis[P" + string(pid) + "]=" + string(net_visible);
     for (var wi = 0; wi < array_length(global.mp_test_watch); wi++)
     {
@@ -177,8 +180,21 @@ function mp_test_dump(tag)
         with (wo) s += " " + object_get_name(object_index) + "=" + (variable_instance_exists(id, "con") ? string(con) : "?") + "@" + string(round(x)) + "," + string(round(y));
     }
     var nsu = 0;
-    with (obj_caterpillarchara) if (visible) nsu++;
+    with (obj_caterpillarchara) if (visible && image_alpha > 0) nsu++;
     s += " vfollow=" + string(nsu);
+    // followers / stand-ins: who stands where, shown or hidden (playtest 2026-11-20: Ralsei followed the
+    // local Susie; two Susies)
+    with (obj_caterpillarchara) s += " fol[" + string(variable_instance_exists(id, "mp_char") ? mp_char : mp_char_from_sprite(dsprite)) + "]=(" + string(round(x)) + "," + string(round(y)) + ")" + ((visible && image_alpha > 0) ? "v" : "h");
+    var sn = mp_standins_names();
+    for (var si = 0; si < array_length(sn); si++)
+    {
+        var so = asset_get_index(sn[si]);
+        if (so >= 0) with (so) { var sc = mp_char_from_sprite(sprite_index); if (sc >= 2) s += " sin[" + string(sc) + "]=" + ((visible && image_alpha > 0) ? "v" : "h"); }
+    }
+    var ld = mp_lead_inst();
+    s += " lead=" + ((ld != noone) ? ("P" + string(ld.pid)) : "self");
+    // the game's interface is up: name labels and the player list are not drawn over it
+    s += " ui=" + string(mp_game_ui_up());
     mp_log(s);
 }
 
@@ -352,7 +368,25 @@ function mp_test_step()
                 break;
             case "spawnobj":
                 var so = asset_get_index(c[1]);
-                if (so >= 0) instance_create_depth(real(c[2]), real(c[3]), object_get_depth(so), so);
+                if (so >= 0)
+                {
+                    var sinst = instance_create_depth(real(c[2]), real(c[3]), object_get_depth(so), so);
+                    // optional 4th part: the sprite it wears (a story actor standing in for a character)
+                    if (array_length(c) > 4 && asset_get_index(c[4]) >= 0)
+                    {
+                        var sspr = asset_get_index(c[4]);
+                        sinst.sprite_index = sspr; sinst.image_xscale = 2; sinst.image_yscale = 2;
+                        // NPCs pick their sprite from these every step (scr_npcdir)
+                        with (sinst) if (variable_instance_exists(id, "dtsprite")) { dtsprite = sspr; rtsprite = sspr; ltsprite = sspr; utsprite = sspr; }
+                    }
+                }
+                break;
+            case "hang":
+                // a real freeze of this game (busy loop): its sidecar stays connected and keeps
+                // relaying - the way a hung game looks to the others (playtest 2026-11-20, item 9)
+                mp_log("TEST hang " + c[1] + " ms");
+                var hend = get_timer() + (real(c[1]) * 1000);
+                while (get_timer() < hend) { }
                 break;
             case "logvar":
                 var lo = asset_get_index(c[1]);

@@ -16,6 +16,23 @@ PATCHER = os.path.join(ROOT, "tools", "patcher", "bin", "Release", "net10.0", "D
 SIDECAR = os.path.join(ROOT, "src", "sidecar", "bin", "Release", "net10.0", "DeltaCoopSidecar.exe")
 UMT = os.path.join(ROOT, "UndertaleModTool")
 LOCAL = os.environ["LOCALAPPDATA"]
+# loopback ports of the test instances (A, B, C = base + 0, 1, 2). An installed DeltaCoop uses game port
+# 27060, so the test games never share it with a player's own sidecar.
+GAME_PORT_BASE = 27160
+PEER_PORT_BASE = 27050
+
+
+def port_free(port):
+    """Can a UDP socket be bound to this loopback port right now? (Nothing else holds it.)"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
 
 
 def find_deltarune():
@@ -233,8 +250,14 @@ def main():
     inst = []
     tags = sc.get("players", ["A", "B"])
     names = {"A": "Host", "B": "Guest", "C": "Guest2"}
+    # Test ports are outside the range an installed DeltaCoop uses (game port 27060): a player's own
+    # sidecar may be running (2026-11-20: the test host's sidecar could not bind 27060, exited, and the
+    # test game talked to the player's real Steam sidecar instead). Busy ports stop the run.
+    busy = [p for n in range(len(tags)) for p in (GAME_PORT_BASE + n, PEER_PORT_BASE + n) if not port_free(p)]
+    if busy:
+        raise SystemExit(f"test ports in use: {busy} - another program (or a DeltaCoop sidecar) has them; nothing was started")
     for n, tag in enumerate(tags):
-        gport, pport = 27060 + n, 27050 + n
+        gport, pport = GAME_PORT_BASE + n, PEER_PORT_BASE + n
         d = stage(tag, chapter, dr)
         save = os.path.join(LOCAL, f"DELTARUNE_coop{tag}")
         os.makedirs(save, exist_ok=True)
@@ -253,6 +276,10 @@ def main():
                                 cwd=os.path.dirname(SIDECAR), env=senv)
         inst.append(dict(tag=tag, dir=d, log=log, side=side, gport=gport))
     time.sleep(1.0)
+    dead = [i["tag"] for i in inst if i["side"].poll() is not None]
+    if dead:
+        stop_test_processes()
+        raise SystemExit(f"test sidecar(s) {dead} exited at start (see builds/dev/sidecar_<tag>.log) - no game was started")
     use_launcher = sc.get("launcher", False)
     for i in inst[1:]:
         gdir = os.path.join(LOCAL, f"DELTARUNE_coop{i['tag']}")
@@ -356,8 +383,8 @@ foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [S
         ck("remote players have matching scale on both sides", field(B.get("G2"), "scale") is not None and
            ("scale=" + field(B.get("G2"), "scale")) in (re.search(r"remote\[P2\]=.*?scale=\S+", A.get("H2") or "") or [""])[0])
     if scen == "lobby":
-        LA, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopA", "deltacoop_lobby_27060.log"))
-        LB, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopB", "deltacoop_lobby_27061.log"))
+        LA, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopA", f"deltacoop_lobby_{GAME_PORT_BASE}.log"))
+        LB, _ = dumps(os.path.join(LOCAL, "DELTARUNE_coopB", f"deltacoop_lobby_{GAME_PORT_BASE + 1}.log"))
         print("--- lobby dumps ---"); print("LA |", LA.get("LA")); print("LB |", LB.get("LB"))
         ck("two game processes alive at the end", alive == len(inst))
         ck("lobby: host chose chapter 1 + its save file", "chapter=1" in (LA.get("LA") or "") and "slot=0" in (LA.get("LA") or "") and "File 1" in (LA.get("LA") or ""))

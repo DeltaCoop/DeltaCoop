@@ -327,14 +327,32 @@ function mp_draw_world()
 }
 
 /// GUI: compact player list (top right) + the exit / ready / vote panels.
+/// The game's own interface is on screen (a text box, a choice, the item / equipment menu, the save
+/// menu, a shop, a battle). DeltaCoop's overlays that sit on the game world - name labels, the player
+/// list - are not drawn over it (playtest 2026-11-20: a player's name over the EQUIP menu, the player
+/// list over the top text box). Panels that ARE about the interface (votes, exits) stay.
+function mp_game_ui_up()
+{
+    if (mp_in_battle() || mp_in_menu() || mp_dlg_any_text()) return true;
+    if (instance_exists(obj_dialoguer)) return true;
+    var names = ["obj_savemenu", "obj_shop1", "obj_shop2", "obj_shop_ch2_swatch", "obj_shop_ch2_spamton", "obj_shop_ch5", "obj_shop_vending"];
+    for (var i = 0; i < array_length(names); i++)
+    {
+        var o = asset_get_index(names[i]);
+        if (o >= 0 && asset_get_type(names[i]) == asset_object && instance_exists(o)) return true;
+    }
+    return false;
+}
+
 function mp_draw_coop_gui(s)
 {
     if (!mp_active()) exit;
-    if (!mp_in_battle()) mp_draw_name_labels(s);
+    var ui = mp_game_ui_up();
+    if (!ui) mp_draw_name_labels(s);
     var gw = display_get_gui_width();
     var k = s * 0.5;
     var a = global.mp_prefs.hud_alpha;
-    if (global.mp_prefs.hud)
+    if (global.mp_prefs.hud && !ui)
     {
         var m = global.mp_lobby.members;
         var rows = 0;
@@ -406,6 +424,7 @@ function mp_input_gate()
     // before there is a player (Legend, intros): the host plays, everyone follows
     if (mp_pre_active()) { mp_pre_input(); exit; }
     mp_spec_input();
+    mp_menu_gate();
     mp_ev_input();
     mp_bt_input();
     mp_dlg_input();

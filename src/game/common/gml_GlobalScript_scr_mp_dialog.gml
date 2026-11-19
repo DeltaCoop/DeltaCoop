@@ -796,6 +796,53 @@ function mp_vote_draw_gui(s)
 }
 
 
+// ---------------------------------------------------------------- menus give way to party dialogue
+
+/// Is a party dialogue or scene waiting for THIS player in this room (a mirrored text announced for
+/// us, or the party's story event that our game has not started)?
+function mp_party_text_waiting()
+{
+    if (!mp_active()) return false;
+    var p = global.mp_dlg_pending;
+    for (var i = 0; i < array_length(p); i++) if (p[i].rm == room && global.mp_frames >= p[i].due) return true;
+    var e = global.mp_ev;
+    return e.phase == 1 && e.rm == room && !global.mp_ev_local && e.owner != global.mp_local_id && !global.mp_ev_watch;
+}
+
+/// Take this player out of the item / equipment menu the way the game's own X does
+/// (obj_darkcontroller: menuno -1, interact 0, charcon 0; the light-world menu uses the same globals).
+function mp_menu_force_close(why)
+{
+    if (variable_global_exists("menuno")) global.menuno = -1;
+    if (variable_global_exists("submenu")) global.submenu = 0;
+    with (obj_darkcontroller)
+    {
+        if (variable_instance_exists(id, "charcon")) charcon = 0;
+        if (variable_instance_exists(id, "deschaver")) deschaver = 0;
+    }
+    with (obj_mainchara) { twobuffer = 2; threebuffer = 2; }
+    global.interact = 0;
+    mp_log("menu closed: " + why);
+    mp_toast_show("Menu closed - the party is talking");
+}
+
+/// Every frame: a dialogue that needs everybody wins over a menu (playtest 2026-11-20: a guest started a
+/// dialogue while the Kris player was in EQUIP; the others waited on someone stuck in a menu). The menu
+/// closes, then the mirrored text / our copy of the scene opens in the usual order - the same in every game.
+function mp_menu_interrupt_step()
+{
+    if (!mp_active() || !mp_in_menu() || mp_in_battle()) exit;
+    if (mp_party_text_waiting()) mp_menu_force_close("a party dialogue started");
+}
+
+/// Input gate: no opening the menu (C) while a party dialogue is waiting for us or a scene runs here.
+function mp_menu_gate()
+{
+    if (!mp_active() || mp_in_menu() || mp_in_battle()) exit;
+    if (!mp_party_text_waiting() && !mp_ev_busy()) exit;
+    global.input_pressed[6] = 0; global.input_pressed[9] = 0;
+}
+
 /// A player left: their dialogue can no longer move on - close our mirror of it, and
 /// forget their announced dialogues. (The authority falls back to the host by itself:
 /// mp_owner_of only counts players who are online.)

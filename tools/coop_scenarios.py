@@ -317,7 +317,13 @@ def check_savepoint(ck, A, B, C, ta, tb, tc, who="host"):
     ck("the player who checked it turned its pages (no 20 s wait)", "no answer from the Kris player" not in me and "waiting for the others" not in me)
     ck("the other player can move while the save point is in use",
        ((A if who == "guest" else B).get("S2") or "") != "" and _f((A if who == "guest" else B).get("S1"), "interact") == "0")
-    if who == "guest": ck("the guest's own save is refused", "Saving is off" in tb)
+    if who == "guest":
+        # 0.9: a guest's SAVE is refused locally (nothing written in the guest's own save area) and becomes a
+        # request the host carries out (playtest 2026-11-20, item 2) - stricter than the old toast check
+        import os
+        gsaves = [f for f in os.listdir(os.path.join(os.environ["LOCALAPPDATA"], "DELTARUNE_coopB")) if f.startswith("filech")]
+        ck("the guest's own save is refused (no file written in the guest's save area)", gsaves == [] and "save: asked the host to save" in tb)
+        ck("the host saved instead", "save: the host saved (P2's request)" in ta)
 
 
 def check_vote(ck, A, B, C, ta, tb, tc):
@@ -515,6 +521,11 @@ SCENARIO_CHECKS.update({"repro_lancer": lambda ck, A, B, C, ta, tb, tc: ck("ran"
 from coop_playtest import SCENARIOS as _PT, CHECKS as _PTC
 NEW_SCENARIOS.update(_PT)
 SCENARIO_CHECKS.update(_PTC)
+
+# playtest 2026-11-20 (0.9 development)
+from coop_scenarios09 import SCENARIOS as _S09, CHECKS as _C09
+NEW_SCENARIOS.update(_S09)
+SCENARIO_CHECKS.update(_C09)
 
 
 # ---------------------------------------------------------------- network stress (simulated)

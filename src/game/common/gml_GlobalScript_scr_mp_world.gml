@@ -873,6 +873,26 @@ function mp_equip_input()
     }
 }
 
+/// obj_darkcontroller Step (hook, instance scope), EQUIP armour list, Z pressed for character wwho:
+/// may this player take off their OWN character's armour although the game says no? Only the
+/// "nothing" entry (taking it off), only for the character this player plays, only in a session.
+function mp_equip_own_off_do(wwho)
+{
+    if (!mp_active() || mp_my_char() != wwho || mp_spectating()) return false;
+    if (!variable_global_exists("armor") || !variable_global_exists("submenu") || !variable_global_exists("submenucoord")) return false;
+    var slot = global.submenucoord[global.submenu];
+    if (slot < 0 || slot >= array_length(global.armor) || global.armor[slot] != 0) return false;
+    wmsg = " ";                                   // no "Hey, hands off!": it is Susie doing it
+    mp_log("equip: " + mp_char_name(wwho) + "'s player takes off their own armour");
+    return true;
+}
+
+function mp_equip_own_off(wwho)
+{
+    try { return mp_equip_own_off_do(wwho); }
+    catch (e) { mp_error("mp_equip_own_off", e); return false; }
+}
+
 /// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the
 /// original behaviour is used instead, so the game never stops on our account.
 function mp_save_blocked()
