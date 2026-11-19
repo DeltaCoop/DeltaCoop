@@ -2,9 +2,11 @@
 
 Three layers. All integers little-endian.
 
-## 1. Peer protocol v7 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
+## 1. Peer protocol v9 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
 
-v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages). Different versions refuse each other.
+v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages), v8 = 0.8.0-dev (doors by object + position, replay 50),
+v9 = 0.9.0-dev (game heartbeats and messages 51–59: a 0.8 game sends no heartbeat and would look frozen to a
+0.9 game). Different versions refuse each other.
 
 Datagram header (9 bytes): `'D' 'C'`, `u16 version`, `u8 type`, `u8 flags`, `u8 senderPid`, `u16 seq`.
 A packet with another version is dropped; the peer is told once (`Reject: VersionMismatch`) and the
@@ -94,7 +96,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 21 | BT-IN | controller→all | `u16 battle, u16 turn, u8 slot, u16 seq, u8 gapFrames, u8 mask (bits 0–3 dirs, 4 Z, 5 X)` |
 | 22 | BT-BOLT | bar owner→all | `u16 battle, u16 turn, u8 slot, f32 points` |
 | 23 | BT-BUST | Susie's controller→all | `u16 battle, u16 turn, s16 chosenBolt, s16 boltTimer` |
-| 24 | BT-SOUL | any→all (unreliable, 20 Hz) | `u16 battle, f32 x, f32 y (relative to the view), u8 char` |
+| 24 | BT-SOUL | any→all (unreliable, every frame) | `u16 battle, f32 x, f32 y (relative to the view), u8 char, u16 seq` (0.9: + seq; receivers interpolate) |
 | 25 | BT-SYNC | host→all | `u16 battle, u16 turn, 3 × f32 enemyHp, 3 × f32 mercy` |
 | 26 | BT-GRAZE | any→all | `u16 battle, u16 turn, f32 tpGained` |
 | 30 | DLG-END | owner→all | `str key` |
@@ -115,6 +117,16 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 47 | SCENE-STATE | host→all | `u16 id, u8 phase (1 start, 2 done), str name, str json` |
 | 48 | SCENE-END | player→host | `u16 id` |
 | 49 | SYNC-REQ | player→host | `u8 op (1 spawn, 2 destroy), str key, str json` |
+| 50 | REPLAY | player→all | `str object, u16 room, f32 x, f32 y` — a short world interaction (dust pile) to run on the same object |
+| 51 | HEARTBEAT | any→all (unreliable, 2/s) | `u32 frames` — the game itself is running (any message counts) |
+| 52 | PROP-ACT | player→host, host→others | `u8 origin, str propKey ("obj#n"), str action ("event0", "push"), u8 direction, u16 room` |
+| 53 | PROP-STATE | host→all | `u16 room, str json [[propKey, [values…]], …]` — on change and every 2 s |
+| 54 | SAVE-MENU | actor→all | `u8 open, u8 cursor (0 SAVE, 1 other, 2 saved), u16 room, str name, f64 level, f64 time, u16 shownRoom` |
+| 55 | SAVE-REQ | guest→host | `u16 seq, u16 room` |
+| 56 | SAVE-DONE | host→requester | `u8 target, u16 seq, u8 saved` |
+| 57 | BT-DMG | heart owner→host | `u16 battle, u16 seq, u8 char, f32 delta (< 0), f32 hpBefore` |
+| 58 | BT-HP | host→all | `u16 battle, u8 char, f32 hp` (authoritative) |
+| 59 | BT-BULLETS | host→all (unreliable, 10 Hz) | `u16 battle, u16 turn, u8 n, n × { u16 object, f32 x, f32 y (view-relative), f32 hspeed, f32 vspeed }` |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

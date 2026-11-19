@@ -79,9 +79,9 @@ public static class ProtocolTests
     }
 
     [Test]
-    public static void ProtocolVersionIsEight()
+    public static void ProtocolVersionIsNine()
     {
-        Assert.Eq(Wire.ProtocolVersion, (ushort)8, "0.8 game messages (doors by object+position, replay 50) differ from 0.7.1 (v7)");
+        Assert.Eq(Wire.ProtocolVersion, (ushort)9, "0.9 games send heartbeats (51) and messages 52-59: a 0.8 game would look frozen to them (v8)");
         Assert.Eq(Wire.HeaderSize, 9, "header size");
     }
 

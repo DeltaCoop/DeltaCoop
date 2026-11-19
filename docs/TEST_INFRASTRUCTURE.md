@@ -63,7 +63,22 @@ Only processes whose executable lies under `builds/dev` (the patched test copies
 own sidecar are ever stopped or inspected (`coop_test.stop_test_processes`, `run_one.py`). Until
 2026-11-18 the runner used `taskkill /IM DELTARUNE.exe` / `DeltaCoopSidecar.exe`, which would also have
 closed a player's own game and helper; that is fixed. `python tools/run_tests.py --stop` stops a test
-session's processes the same safe way.
+session's processes the same safe way (and does nothing else - it starts no tests).
+
+**Ports (2026-11-20).** Test games talk to their sidecars on 127.0.0.1:27160+ (A, B, C = +0, +1, +2) and the
+test sidecars peer on 27050+; an installed DeltaCoop uses 27060. Before 2026-11-20 the test ports were
+27060+: with the player's own sidecar running, the test host's sidecar could not bind 27060, exited, and
+test game A talked to the player's real sidecar (it was still a guest in a lost playtest session, so its
+commands were refused and nothing was saved — see `docs/DEV_PROGRESS.md`). Now the runner checks that every
+test port is free before starting anything and stops if a test sidecar exits at start. No tool kills
+processes by image name (a Python test scans every tool for `taskkill /IM`).
+
+**Freezes.** The test driver's `hang:MS` busy-loops the game for MS milliseconds — a real freeze: the game
+stops (no input, no drawing, no messages) while its sidecar stays connected, as a hung game looks to the
+others. Used by `hang_dialog` (playtest 2026-11-20, item 9).
+
+**Chapter-specific scenarios.** A scenario with `chapters=[...]` runs only there; `--suite full` runs
+`smoke` and `deep` as `@ch2..5` and never in chapter 1.
 
 ## Virtual Desktop 2 — feasibility (measured)
 

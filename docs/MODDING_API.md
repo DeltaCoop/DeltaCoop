@@ -57,7 +57,8 @@ GML notes for this game's compiler: use `ds_map_find_value`/`ds_map_replace` (no
 | `global.mp_local_id` | my player id (1 = host) |
 | `mp_my_char()` | my character: 1 Kris, 2 Susie, 3 Ralsei, 4 Noelle |
 | `mp_char_of(pid)` / `mp_owner_of(char)` | ownership lookups (0 = none) |
-| `mp_member(pid)` | `{ pid, char, ready, online, name }` or `undefined` |
+| `mp_member(pid)` | `{ pid, char, ready, online, name }` or `undefined` (`online` = their sidecar is connected) |
+| `mp_present(pid)` (0.9) | that player's **game** is running and answering (heartbeat within 4 s). Wait only for players who are present: a frozen game behind a connected sidecar is `online` but not present. Events `player_unresponsive` / `player_responsive` |
 | `mp_player_name(pid)`, `mp_char_name(char)` | display strings |
 | `global.mp_lobby` | `{ chapter, slot, kris_equip, started, members[], ... }` |
 
@@ -156,6 +157,11 @@ mp_char_color(ch), mp_soul_color(ch)
 mp_char_present(ch)     // is this character in the story right now (the game's party, global.char)? (0.7.1)
 mp_spectating()         // this player's character is not present: they only watch (0.7.1)
 mp_ev_busy()            // a synchronized story scene is playing in this room (0.7.1)
+mp_prop_define("obj_my_lever", { act: "event0", vars: ["state"], feet: false })
+                        // (0.9) share a puzzle object: Z on it runs its User Event 0 in every game in the
+                        // host's order (act "push" = an obj_pushableblock-style 8 px x 5 move); `vars` are taken
+                        // from the host's game every 2 s and on change; feet: true = the object's User Event 7
+                        // fires when any player (not only the local one) stands on it
 global.mp_prefs         // the player's personal visual settings (read-only for mods)
 ```
 
@@ -168,10 +174,9 @@ Rules that matter for mods:
 
 ## Custom synchronised objects
 
-There is no generic object replication yet. The supported pattern today: keep the object's state in a
-tracked global (array/struct fields flattened to arrays) and let each game render it from there, or send
-your own events and apply them in `mp_event_on`. A first-class "synced object" helper is planned on top of
-these two primitives.
+Use the SDK's synced objects (below: `mp_sync_spawn`, `mp_sync_bind`, ...) for your own objects, and
+`mp_prop_define` (above) for room objects that react to the player's Z or feet the way the game's
+puzzles do.
 
 ## SDK (API 3)
 
