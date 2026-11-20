@@ -167,6 +167,7 @@ function mp_test_dump(tag)
            + " act=" + string(global.charaction[0]) + "," + string(global.charaction[1]) + "," + string(global.charaction[2])
            + " mhp=" + string(global.monsterhp[0]) + "," + string(global.monsterhp[1]) + "," + string(global.monsterhp[2])
            + " tp=" + string(global.tension) + " inj=" + string(b.injected) + " souls=" + string(ds_map_size(global.mp_bt_souls))
+           + " yshot=" + string(global.mp_yshot_sent) + "/" + string(global.mp_yshot_got)
            + " parts=" + string(ds_map_size(b.parts)) + " bfix=" + string(global.mp_bul_fix);
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
@@ -352,6 +353,11 @@ function mp_test_step()
                 global.mp_test_wait = real(c[2]) + 1;
                 exit;
             case "pos": obj_mainchara.x = real(c[1]); obj_mainchara.y = real(c[2]); break;
+            case "heartcolor":
+                // heartcolor:N - the battle SOUL's colour (0 red, 1 yellow: shoots with Z), as the game's scr_heartcolor
+                var hcf = asset_get_index("scr_heartcolor");
+                if (hcf >= 0) script_execute(hcf, real(c[1]));
+                break;
             case "standon":
                 // standon:OBJ[:VAR:VALUE] - put the player's collision box on the centre of the first OBJ
                 // (whose VAR reads VALUE, e.g. a keyboard tile's letter) - floor puzzles

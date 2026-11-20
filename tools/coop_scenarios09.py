@@ -185,6 +185,15 @@ SCENARIOS.update({
         B=_C2_B.replace("pick:2;until:char:2:2", "pick:4;until:char:2:4") + "until:battle;set:tension:250;until:charturn:1;set:tension:250;wait:30;dump:B1;press:r;wait:10;press:z;wait:15;press:d;wait:8;press:d;wait:8;"
                   "dump:BS;press:z;wait:15;press:z;wait:30;dump:B2;until:mnfight:2;wait:20;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
     ),
+    # Milestone 22: the yellow SOUL (Spamton NEO's mode, forced here in a normal battle): during the enemy
+    # turn both players shoot with their own heart; every shot runs in the other game too.
+    "battle_yellow": dict(
+        chapters=[2], seconds=120, enc={2: 67},
+        A=_C2_A + "arr:charauto:2:0;battle:{ENC};until:charturn:0;wait:40;dump:B1;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
+                  "until:mnfight:2;until:obj:obj_grazebox;wait:5;heartcolor:1;wait:10;mash:z:40;wait:20;dump:Y1;until:turn:2;wait:60;dump:Y2;wait:2000",
+        B=_C2_B + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;dump:B1;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
+                  "until:mnfight:2;until:obj:obj_grazebox;wait:5;heartcolor:1;wait:25;mash:z:40;wait:20;dump:Y1;until:turn:2;wait:60;dump:Y2;wait:2000",
+    ),
     # Milestone 19: the keyboard puzzle in its own room. The GUEST walks A-P-P-L-E; only the host's game
     # types (the guest's feet count there) and sends each letter: both games type APPLE and win.
     "puzzle_ch2_keyboard": dict(
@@ -330,6 +339,19 @@ def _check_battle_noelle(ck, A, B, C, ta, tb, tc):
 
 
 CHECKS_EQUIP["battle_noelle"] = _check_battle_noelle
+
+
+def _check_battle_yellow(ck, A, B, C, ta, tb, tc):
+    ck("one battle joined by both games", _f(A.get("B1"), "parts") == "2" and _f(B.get("B1"), "parts") == "2")
+    ya, yb = (_f(A.get("Y2"), "yshot") or "0/0").split("/"), (_f(B.get("Y2"), "yshot") or "0/0").split("/")
+    ck("both players shot with their own yellow SOUL", int(ya[0]) > 0 and int(yb[0]) > 0)
+    ck("every shot of the guest ran in the host's game", int(ya[1]) == int(yb[0]))
+    ck("every shot of the host ran in the guest's game", int(yb[1]) == int(ya[0]))
+    ck("the battle went on (turn 2 in both games)", _f(A.get("Y2"), "turn") == "2" and _f(B.get("Y2"), "turn") == "2")
+    ck("no game errors", "ERROR in" not in ta + tb)
+
+
+CHECKS_EQUIP["battle_yellow"] = _check_battle_yellow
 CHECKS_EQUIP["puzzle_ch2_keyboard"] = _check_puzzle_ch2_keyboard
 
 

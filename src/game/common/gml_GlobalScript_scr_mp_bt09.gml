@@ -23,6 +23,8 @@
 
 function mp_bt09_init()
 {
+    global.mp_yshot_sent = 0;
+    global.mp_yshot_got = 0;
     global.mp_dmg_pending = ds_map_create();     // char -> HP before this frame's hits (our soul)
     global.mp_dmg_seq = 0;
     global.mp_dmg_seen = ds_map_create();        // host: "pid:seq" -> true
@@ -276,4 +278,85 @@ function mp_bul_on(from, buf)
         if (hs != 0 || vs != 0) { u.hspeed = hs; u.vspeed = vs; }
         global.mp_bul_fix += 1;
     }
+}
+
+// ---------------------------------------------------------------- yellow SOUL shots (milestone 22)
+
+/// The yellow SOUL (chapter 2, Spamton NEO: scr_heartcolor) shoots with Z. Every player shoots with their
+/// own heart in their own game; each shot is sent (game message 60) and the other games run the same shot
+/// from the same place (marked mp_remote: not sent back). The shots then hit the same bullets and the same
+/// boss parts in every game, as the attacks of shared battles run in every game; the host's checkpoint
+/// keeps enemy HP the same. End Step, after obj_heart created (and set up) its shots this frame.
+function mp_yshot_step()
+{
+    if (!mp_bt_coop()) exit;
+    var so = asset_get_index("obj_yheart_shot");
+    if (so < 0 || !instance_exists(so)) exit;
+    var cam = view_camera[0];
+    var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
+    with (so)
+    {
+        if (variable_instance_exists(id, "mp_seen")) continue;
+        mp_seen = true;
+        if (variable_instance_exists(id, "mp_remote")) continue;
+        var b = mp_msg_begin(60);
+        buffer_write(b, buffer_u16, global.mp_bt.id);
+        buffer_write(b, buffer_f32, x - vx);
+        buffer_write(b, buffer_f32, y - vy);
+        buffer_write(b, buffer_u8, big);
+        buffer_write(b, buffer_f32, hspeed);
+        buffer_write(b, buffer_f32, friction);
+        buffer_write(b, buffer_s16, sprite_index);
+        buffer_write(b, buffer_f32, image_xscale);
+        buffer_write(b, buffer_f32, image_yscale);
+        buffer_write(b, buffer_f32, image_alpha);
+        buffer_write(b, buffer_u8, trail);
+        buffer_write(b, buffer_f32, damage);
+        mp_msg_send(1, 0);
+        global.mp_yshot_sent += 1;
+    }
+}
+
+function mp_yshot_on(from, buf)
+{
+    var bid = buffer_read(buf, buffer_u16);
+    var rx = buffer_read(buf, buffer_f32);
+    var ry = buffer_read(buf, buffer_f32);
+    var bg = buffer_read(buf, buffer_u8);
+    var hs = buffer_read(buf, buffer_f32);
+    var fr = buffer_read(buf, buffer_f32);
+    var spr = buffer_read(buf, buffer_s16);
+    var xs = buffer_read(buf, buffer_f32);
+    var ys = buffer_read(buf, buffer_f32);
+    var al = buffer_read(buf, buffer_f32);
+    var tr = buffer_read(buf, buffer_u8);
+    var dmg = buffer_read(buf, buffer_f32);
+    if (from == global.mp_local_id || !mp_bt_coop() || bid != global.mp_bt.id) exit;
+    var so = asset_get_index("obj_yheart_shot");
+    if (so < 0) exit;
+    var cam = view_camera[0];
+    var inst = instance_create_depth(camera_get_view_x(cam) + rx, camera_get_view_y(cam) + ry, object_get_depth(so), so);
+    with (inst)
+    {
+        mp_remote = true; mp_seen = true; mp_from = from;
+        big = bg; hspeed = hs; friction = fr;
+        if (spr >= 0 && sprite_exists(spr)) sprite_index = spr;
+        image_xscale = xs; image_yscale = ys; image_alpha = al; trail = tr; damage = dmg;
+    }
+    global.mp_yshot_got += 1;
+}
+
+/// obj_heart's own limit (3 shots on screen) counts OUR shots only: the other players' shots shown here
+/// must not stop us from shooting (common.hooks, chapter 2).
+function mp_yshot_own()
+{
+    var so = asset_get_index("obj_yheart_shot");
+    if (so < 0) return 0;
+    try
+    {
+        var n = 0;
+        with (so) if (!variable_instance_exists(id, "mp_remote")) n += 1;
+        return n;
+    }
+    catch (e) { mp_error("mp_yshot_own", e); return instance_number(so); }
 }

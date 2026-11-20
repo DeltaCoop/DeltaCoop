@@ -119,7 +119,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 49 | SYNC-REQ | player→host | `u8 op (1 spawn, 2 destroy), str key, str json` |
 | 50 | REPLAY | player→all | `str object, u16 room, f32 x, f32 y` — a short world interaction (dust pile) to run on the same object |
 | 51 | HEARTBEAT | any→all (unreliable, 2/s) | `u32 frames` — the game itself is running (any message counts) |
-| 52 | PROP-ACT | player→host, host→others | `u8 origin, str propKey ("obj#n"), str action ("event0", "push"), u8 direction, u16 room` |
+| 52 | PROP-ACT | player→host, host→others | `u8 origin, str propKey ("obj#n"), str action ("event0", "push", "feet" = a latch was stepped on, "kbd" = the host typed this keyboard tile's letter), u8 direction, u16 room` |
 | 53 | PROP-STATE | host→all | `u16 room, str json [[propKey, [values…]], …]` — on change and every 2 s |
 | 54 | SAVE-MENU | actor→all | `u8 open, u8 cursor (0 SAVE, 1 other, 2 saved), u16 room, str name, f64 level, f64 time, u16 shownRoom` |
 | 55 | SAVE-REQ | guest→host | `u16 seq, u16 room` |
@@ -127,6 +127,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 57 | BT-DMG | heart owner→host | `u16 battle, u16 seq, u8 char, f32 delta (< 0), f32 hpBefore` |
 | 58 | BT-HP | host→all | `u16 battle, u8 char, f32 hp` (authoritative) |
 | 59 | BT-BULLETS | host→all (unreliable, 10 Hz) | `u16 battle, u16 turn, u8 n, n × { u16 object, f32 x, f32 y (view-relative), f32 hspeed, f32 vspeed }` |
+| 60 | BT-YSHOT | shooter→all | `u16 battle, f32 x, f32 y (view-relative), u8 big, f32 hspeed, f32 friction, s16 sprite, f32 xscale, f32 yscale, f32 alpha, u8 trail, f32 damage` — a yellow SOUL shot to run in every game |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

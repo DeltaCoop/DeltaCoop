@@ -548,6 +548,52 @@ Investigated: chapters 3-5 were decompiled from the backups into `research_dump/
 | Chapter 3 quiz in its scene | — | **Not run** (needs the story position of the quiz; unit-tested only) |
 | Real two-PC | — | **Not tested** |
 
+Commit: `3ce38e9`.
+
+### Milestone 21 — chapter 2 battle with Noelle (item 3, first part)
+
+A guest playing Noelle had never been tested in a battle. `battle_noelle` (chapter 2, encounter 67): Kris
+(host) FIGHTs, Noelle (guest) opens MAGIC and casts IceShock (her third spell) on the enemy.
+First runs found two test-script issues, no game bug: TP is reset when a battle starts (the script set it
+before), and the spell's text ("* Noelle cast ICESHOCK!") waits for a Z — in a shared battle that is the
+dialogue lead's (Kris's) Z, as for every battle text.
+
+| Test | Category | Result |
+|---|---|---|
+| `battle_noelle` (same commands 1,2 / TP 250 → 210 → 217 / enemy HP 240 → 43 / party HP after the enemy turn in both games; the spell text waits for Kris's Z) | Verified locally | 10/10 |
+| Real two-PC | — | **Not tested** |
+
+No game-code change was needed: the owner-routed menu input already covers the spell list and targeting.
+Not covered: SnowGrave (another route), Noelle's other spells, Noelle with three or four players. Commit: `b4a889d`.
+
+### Milestone 22 — the yellow SOUL (item 3, second part)
+
+Investigated: in chapter 2 the SOUL turns yellow only in the Spamton NEO fight (`scr_heartcolor`); Z
+shoots `obj_yheart_shot` (charged: a big shot), which destroys destroyable bullets and hits the boss's
+parts (about 20 objects react to it). Before: every player shot only in their own game — the other games
+never saw the shots, so bullets and boss damage differed.
+
+- Each game sends the shots its own heart fires (game message 60, reliable; position relative to the
+  view, size, speed, damage, charged or not). The other games run the same shot from the same place,
+  marked as remote (never sent back). Every game then destroys the same bullets and hits the same boss
+  parts — as the attacks of shared battles already run in every game; the host's checkpoint keeps the
+  enemy HP the same.
+- The game's own limit of 3 shots on screen counts only our shots (chapter 2 hook on `obj_heart`'s Step),
+  so other players' shots do not stop anyone from shooting.
+
+| Test | Category | Result |
+|---|---|---|
+| `battle_yellow` (chapter 2, normal battle with the SOUL forced yellow in the enemy turn; both players shoot: each game sent 6 shots and ran the other's 6; turn 2 reached; no errors) | Verified locally | 8/8 |
+| GML unit: our shot sent once with its values, the other player's shot runs here at their place, not sent back, not counted against our limit, another battle's shot dropped | Game (unit) | ch2 617/617 |
+| The Spamton NEO fight itself | — | **Not run** (a secret boss: needs its story setup; its bullets, boss parts and the yellow mode together are untested) |
+| Real two-PC | — | **Not tested** (shot latency: a remote shot starts ~1 round trip late, at the right place) |
+
+Limits: a remote shot is created where the shooter's heart was when it fired, one round trip later, so
+it can hit a bullet that already moved on in that game. In Spamton NEO's fight a remote shot's Create
+event can mark the boss's "big shot used" in the receiving game (its own Create code); not observed,
+not tested.
+
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

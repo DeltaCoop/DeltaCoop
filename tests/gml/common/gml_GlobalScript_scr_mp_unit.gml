@@ -264,6 +264,7 @@ function mp_unit_run()
         ["props: keyboard puzzle typed by the host", mp_ut09_kbd],
         ["props: latch only where it latches", mp_ut09_latch_when],
         ["props: quiz tiles answered by Kris", mp_ut09_feet_kris],
+        ["battle: yellow SOUL shots", mp_ut09_yshot],
         ["save: guest requests, host saves", mp_ut09_save],
         ["save: the save menu, shared", mp_ut09_save_menu],
         ["props: actions, host order, state", mp_ut09_props],

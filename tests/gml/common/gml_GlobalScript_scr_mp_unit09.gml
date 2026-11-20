@@ -711,6 +711,56 @@ function mp_ut09_feet_kris()
     with (t) instance_destroy();
 }
 
+/// Milestone 22: the yellow SOUL's shots are run in every game (chapter 2 only).
+function mp_ut09_yshot()
+{
+    var so = asset_get_index("obj_yheart_shot");
+    if (so < 0) { mp_ut_ok(true, "no yellow SOUL in this chapter (skipped)"); exit; }
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.mp_bt.active = true; global.mp_bt.id = 9;
+    with (so) instance_destroy();
+    var cam = view_camera[0];
+    var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
+    // our heart shoots (a big, charged shot)
+    var mine = instance_create_depth(vx + 100, vy + 200, 0, so);
+    mine.big = 1; mine.hspeed = 9; mine.friction = -0.4; mine.image_xscale = 0.1; mine.image_yscale = 2; mine.image_alpha = 0.5; mine.damage = 4;
+    mp_yshot_step(); mp_yshot_step();
+    var a = mp_ut_msgs(60);
+    mp_ut_eq(array_length(a), 1, "our shot is sent once");
+    if (array_length(a) == 1)
+    {
+        mp_ut_eq(a[0].target, 0, "to everybody");
+        var r = mp_ut_rd(a[0].b, [buffer_u16, buffer_f32, buffer_f32, buffer_u8, buffer_f32, buffer_f32]);
+        mp_ut_eq(r, [9, 100, 200, 1, 9, -0.4], "battle, place in the view, big, speed, friction");
+    }
+    mp_ut_eq(mp_yshot_own(), 1, "one shot of ours on screen");
+    // another player's shot arrives: the same shot runs here, not sent back, not counted as ours
+    mp_ut_clear();
+    var b = mp_ut_in(1, 60);
+    buffer_write(b, buffer_u16, 9); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
+    buffer_write(b, buffer_f32, 16); buffer_write(b, buffer_f32, 0); buffer_write(b, buffer_s16, mine.sprite_index);
+    buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_f32, 1);
+    mp_ut_deliver(b);
+    mp_ut_eq(instance_number(so), 2, "the other player's shot runs here");
+    var theirs = noone;
+    with (so) if (variable_instance_exists(id, "mp_remote")) theirs = id;
+    mp_ut_ok(theirs != noone, "(marked as theirs)");
+    if (theirs != noone) mp_ut_eq([theirs.x - vx, theirs.y - vy, theirs.hspeed, theirs.big, theirs.mp_from], [50, 120, 16, 0, 1], "at their place, with their speed");
+    mp_yshot_step();
+    mp_ut_eq(array_length(mp_ut_msgs(60)), 0, "their shot is not sent back");
+    mp_ut_eq(mp_yshot_own(), 1, "and does not count against our 3 shots");
+    // a shot of another battle is dropped
+    b = mp_ut_in(1, 60);
+    buffer_write(b, buffer_u16, 8); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
+    buffer_write(b, buffer_f32, 16); buffer_write(b, buffer_f32, 0); buffer_write(b, buffer_s16, -1);
+    buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_f32, 1);
+    mp_ut_deliver(b);
+    mp_ut_eq(instance_number(so), 2, "another battle's shot: dropped");
+    with (so) instance_destroy();
+    global.mp_bt.active = false; global.mp_bt.id = 0;
+    mp_ut_clear();
+}
+
 // ---------------------------------------------------------------- battles (issues 6, 7)
 
 function mp_ut09_dmg()

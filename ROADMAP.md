@@ -24,7 +24,9 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Inventory and equipment** — compare-and-swap item changes, per-player equipment (own armour for Susie) (v0.7, 0.9).
 - **Save points** — host-only saving, guests request, shared save popup (0.8, 0.9).
 - **Puzzles (Chapter 1)** — shared box pushes, buttons, switches, tiles; host state reconciliation (0.9).
-- **Chapter 2 floor puzzles see every player's feet** — blue button, keyboard tiles, mouse/alley switches (0.9).
+- **Chapter 2 floor puzzles under host authority** — every player's feet, latching switches replayed through the host, the keyboard puzzle typed by the host (0.9+).
+- **Chapters 3-5 floor puzzles** — floor switches and spikes (everybody's feet, one-time switches through the host), chapter 3's quiz tiles answered by Kris (0.9+).
+- **Chapter 2 battles** — Noelle played by a guest (spells verified with IceShock); yellow SOUL shots run in every game (0.9+; Spamton NEO's fight itself not run).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
@@ -34,8 +36,8 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Two real machines over Steam** — v0.6 ~15 min stable; 0.8.0 dev package played 2026-11-18 and 2026-11-20
   (bugs found there are fixed and verified locally); **0.9 not yet run between machines**.
 - **Chapters 2–5** — every hook compiles, smoke and `deep` scenarios pass (shared battle with own commands,
-  bars, souls); special SOUL modes, Noelle's spells and those chapters' bosses are not shared yet. Chapter 2's floor
-  puzzles count every player's feet (each game evaluates them; not host-reconciled); chapters 3–5 puzzles open.
+  bars, souls); those chapters' bosses (Spamton NEO, Queen, chapters 3-5) are not tested; chapters 3-5 puzzles beyond
+  the floor switches (moving actors, conveyors, stealth rooms) stay local.
 - **Ready checks** — before battles started through `obj_encounterbasic`; no per-scene table of "major story scenes".
 - **Cutscenes** — text, choices and their start shared; NPC/actor movement only in each game's own copy.
 - **Scene copies** — each game runs its own copy; state updates are held during a copy (to avoid doing things
@@ -44,9 +46,9 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 
 ## Open (next, in order)
 1. Two-machine Steam run of 0.9 (3 players if possible) — needs other people's PCs.
-2. Chapter 2+ puzzles: host reconciliation for chapter 2's puzzle objects (the feet are shared since 0.9),
-   then chapters 3–5's puzzles (each needs its objects looked up and a scenario).
-3. Chapter 2 battles cooperatively (yellow SOUL, Noelle's spells, X-Slash / Susie's actions), then 3–5.
+2. Puzzles in their real rooms (the scenarios spawn puzzle objects in a test room; the chapter 3 quiz scene
+   is unit-tested only) and the remaining puzzle kinds of chapters 3-5 (moving actors, conveyors).
+3. Boss fights: Spamton NEO with the yellow SOUL, the Queen, then chapters 3-5's special battle modes.
 4. Aimed bullets: the host's aim is shared now; aiming at the nearest soul instead of the host's.
 5. Scene-copy branches: read the held values in the next two-PC logs (named since 0.9), then a rule for them.
 6. Cutscene actor mirroring (or a "watch the scene" camera for players whose game does not run it).

@@ -814,6 +814,7 @@ function mp_on_msg(from, type, buf, size)
         case 57: mp_dmg_on_report(from, buf); break;
         case 58: mp_dmg_on_hp(from, buf); break;
         case 59: mp_bul_on(from, buf); break;
+        case 60: mp_yshot_on(from, buf); break;
     }
 }
 

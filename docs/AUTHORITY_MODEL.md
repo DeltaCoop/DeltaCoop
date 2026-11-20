@@ -49,6 +49,10 @@ their character and slot (they come back without a rejoin).
 | **Damage to a character** | reported by the game whose **own soul** was hit (the heart owner) as a delta event; the host validates and applies it to the authoritative HP | never apply damage to another player's character from a bullet in their game; apply the host's HP | sequence numbers: duplicates dropped, reliable ordered channel |
 | **Bullets (projectiles)** | host: periodic snapshot (identity, position, velocity) | simulate locally from the shared seed (prediction), reconcile towards the host snapshot | entries that do not match by identity are left alone |
 | Remote souls | their owner | interpolated ~100 ms behind, short extrapolation, snap on large jumps | stale after 0.6 s |
+| Yellow SOUL shots | the shooter (their own heart) | run the same shot from the same place (not sent back; not counted against your own 3-shot limit) | enemy HP: host checkpoint |
+| Floor latches (chapter 2 button / mouse switches, chapters 4-5 one-time floor switches) | any game that saw the press reports it; host relays | replay as a forced feet contact (the object's own code runs) | host state replays a missed press, never releases one |
+| Keyboard puzzle (chapter 2) | host's game types (everybody's feet count there) | type the host's letters | host word while the controller's own sequence is idle |
+| Quiz tiles (chapter 3) | the Kris player's feet (host if nobody plays Kris) | the same rule in every game | — |
 
 ## Characters and in-game NPCs (issues 1, 10)
 
@@ -80,6 +84,7 @@ One table: character → owning player (`mp_owner_of`). In every game:
 | 57 | BT-DMG (damage to a character, delta, seq) | heart owner → host | yes |
 | 58 | BT-HP (authoritative HP after damage) | host → all | yes |
 | 59 | BT-BULLETS (bullet snapshot) | host → all | no |
+| 60 | BT-YSHOT (a yellow SOUL shot) | shooter → all | yes |
 | 24 | BT-SOUL (changed: + sequence number, sent every frame) | all → all | no |
 
 (The dialogue lead is computed in every game from the lobby and liveness rather than broadcast: a game

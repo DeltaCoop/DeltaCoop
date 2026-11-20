@@ -137,6 +137,7 @@ function mp_step_end()
     mp_ready_step();
     mp_bt_step();
     mp_dmg_step();
+    mp_yshot_step();
     mp_status_step();
     mp_sync_step();
     mp_say_step();

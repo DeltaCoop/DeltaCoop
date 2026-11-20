@@ -291,3 +291,13 @@ place_meeting\(x, y, (obj_mainchara|1200)\)
 mp_feet_meeting(x, y)
 [end]
 [chapters all]
+
+;; The yellow SOUL's limit of 3 shots on screen counts only our own shots (the other players' shots are
+;; shown here too since milestone 22).
+[chapters 2]
+[optional regex gml_Object_obj_heart_Step_0]
+instance_number\((596|obj_yheart_shot)\) < 3
+[with]
+mp_yshot_own() < 3
+[end]
+[chapters all]
