@@ -292,6 +292,7 @@ function mp_unit_run()
         ["battle: the touched enemy, the backdrop, the mode", mp_ut10b_battle_enemy],
         ["story: a battle intro is not a scene", mp_ut10b_touch_not_scene],
         ["party: a character joins once", mp_ut10b_getchar],
+        ["chars: a hidden player shows no SOUL in bullet areas", mp_ut10b_hidden_soul],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

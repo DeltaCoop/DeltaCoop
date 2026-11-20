@@ -194,3 +194,16 @@ function mp_ut10b_getchar()
     mp_ut10_party(keep);
 }
 
+// ---------------------------------------------------------------- milestone 38: a hidden player in a bullet area
+
+function mp_ut10b_hidden_soul()
+{
+    var p = obj_mainchara;
+    var keep_mode = p.battlemode, keep_a = p.battlealpha;
+    with (p) { battlemode = 1; battlealpha = 0; mp_alpha_hide(true); event_perform(ev_draw, 0); }
+    mp_ut_eq([p.battlealpha, p.battleheart.image_alpha], [0, 0], "a hidden (watching) player shows no red outline and no SOUL in a bullet area");
+    with (p) { mp_alpha_hide(false); battlealpha = 0; event_perform(ev_draw, 0); }
+    mp_ut_ok(p.battlealpha > 0, "a shown player's outline fades in as the game wrote it");
+    with (p) { battlemode = keep_mode; battlealpha = keep_a; battleheart.image_alpha = keep_a; }
+}
+
