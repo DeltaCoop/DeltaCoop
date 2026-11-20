@@ -725,6 +725,46 @@ at negative / too large GUI coordinates, i.e. on the bars (planted old behaviour
 | `names_bars` (normal windows; the host's window 1280×600): the name inside the picture; the guest moved 410 px away in the same room → no name | Verified locally | 6/6; **old behaviour planted: 5/6** (name at x = −90) |
 | Real fullscreen on a 16:9 monitor | — | **Not tested** (a test run must not take over the screen) |
 
+### Milestone 28 — the lobby is the single source of truth for the save (task 10)
+
+How saves worked (read from the code and the decompiled chapters): the lobby lists the **host's** files of
+the chosen chapter plus "New Game" (slot −1). At boot the host loads the lobby's file through the game's own
+`scr_load` (`mp_host_autoload`); a guest asks the host for its world (snapshot, message 2) — answered only once
+the host's game has a player — applies it and follows the host's room. `scr_load` starts with `scr_gamestart`
+and overwrites every global from the file.
+
+Root cause: with **New Game** nothing was loaded, so every game went on to the chapter's own file menu
+(`DEVICE_MENU`). There, the pre-game rule replays the host's keys into the guests' menus — which list the
+guests' **own** files. The host's "continue" became, in the guest's game, a load of the guest's own file in the
+same slot; its progression then flowed into the session as changes. Reproduced (old behaviour planted): the
+guest's plot/gold went 0 → 77/999 (its own file) at the moment the host pressed Z, before the host's values
+arrived.
+- Guests (multiplayer only): the file menu is frozen behind a panel ("The host is starting the game — Save:
+  New Game (chosen in the lobby) — Your own save files are not used"), also before the link reports the session
+  active; `scr_load`, `scr_load_chapter1..4` and `scr_load_prev_chapter_file` refuse and ask the host for its
+  world at once (a guest never reads its own file — also after a game over). The guest leaves the menu only by
+  following the host, with the host's world.
+- Host: a lobby file still loads at boot (the menu never shows). New Game: the host's menu refuses to continue
+  an existing file of this chapter (the game's own error sound + a note); starting a new file, or from the
+  previous chapter's completion save (chapters 2-5), works. A file other than the lobby's is refused.
+- Single player / no lobby session: the menu and `scr_load` are unchanged (unit-tested).
+- Test tooling: `coop_test.py` can give the guest its own save (`guest_save`) and records its SHA-256;
+  `{CH}` in scenario scripts; test driver `gwatch:NAME` (logs every change of a global) and `skipintro`
+  (chapter 5's logo intro waits for its music's position, which does not advance in the test copies).
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: no session → untouched; host New Game → existing refused, empty allowed; host file 2 → only file 2; guest → menu frozen (also while joining), every load refused, world asked again at once | Game (unit) | pass, all chapters: ch1 689, ch2 682, ch3 666, ch4 658, ch5 658; chapter select 28 |
+| `lobby_newgame` (full flow from the chapter select; host has file 1 = plot 42 / gold 321 but picks New Game; guest has its own file 1 = plot 77 / gold 999; both press Z in the file menu; the host's game then gets a player — **a warp with plot 5 / gold 7 stands in for naming a new file**) | Verified locally | **10/10 in chapters 1, 2, 3, 4 and 5**: host's continue refused, guest's 77/999 never appeared (watched every frame), guest stayed in the menu until the host had a player, then plot 5 / gold 7 in both games, same room, the guest's file byte-identical |
+| The same with the old behaviour planted | Verified locally | 7/10 — the guest loaded its own file (0 → 77/999) |
+| `lobby` (lobby file → the host's autoload, unchanged path) | Verified locally | 11/11 |
+| Real two-PC | — | **Not tested** |
+
+Not covered by a test: the host actually naming a new file (chapter 1's name entry) — the scenario replaces it
+with a warp; a guest's game over in a session (the refused load asks for the host's world; not run).
+Deviation from the brief: the host still sees its own file menu with New Game (to name / place the new file or
+import the previous chapter's completion save); it can no longer continue a different file there.
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

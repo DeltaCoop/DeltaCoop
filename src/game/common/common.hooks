@@ -344,3 +344,75 @@ obj_mainchara\.px\b
 mp_kris_px()
 [end]
 [chapters all]
+
+;; Save selection (brief task 10): the lobby's choice is the only save choice of a session (scr_mp_save).
+;; A guest's file menu is frozen (it never loads its own file); the host's menu refuses files other than
+;; the lobby's (New Game: no existing file of this chapter). Outside a lobby session: unchanged.
+[chapters all]
+[regex gml_Object_DEVICE_MENU_Step_0]
+\A(\s*)if \(
+[with]
+if (mp_devmenu_hold()) exit;
+${1}if (
+[end]
+
+[chapters 1]
+[regex gml_Object_DEVICE_MENU_Step_0]
+if \(FILE\[MENUCOORD\[0\]\] == 1\)
+[with]
+if (mp_devmenu_refused(MENUCOORD[0], FILE[MENUCOORD[0]] == 1, true)) { }
+                else if (FILE[MENUCOORD[0]] == 1)
+[end]
+
+[chapters 2 3 4 5]
+[regex gml_Object_DEVICE_MENU_Step_0]
+if \(MENU_NO == 1 && FILE\[MENUCOORD\[0\]\] == 1\)
+[with]
+if (MENU_NO == 1 && mp_devmenu_refused(FILESLOT, FILE[MENUCOORD[0]] == 1, false)) FILECHECK = -1;
+                else if (MENU_NO == 1 && FILE[MENUCOORD[0]] == 1)
+[end]
+
+;; A guest never loads a file of its own: it takes the host's world (snapshot) instead.
+[chapters all]
+[regex gml_GlobalScript_scr_load]
+(function scr_load\(\)\s*\{)
+[with]
+$1
+    if (mp_load_refused("scr_load")) return;
+[end]
+
+[optional regex gml_GlobalScript_scr_load_chapter1]
+(function scr_load_chapter1\(\)\s*\{)
+[with]
+$1
+    if (mp_load_refused("scr_load_chapter1")) return;
+[end]
+
+[optional regex gml_GlobalScript_scr_load_chapter2]
+(function scr_load_chapter2\(\)\s*\{)
+[with]
+$1
+    if (mp_load_refused("scr_load_chapter2")) return;
+[end]
+
+[optional regex gml_GlobalScript_scr_load_chapter3]
+(function scr_load_chapter3\(\)\s*\{)
+[with]
+$1
+    if (mp_load_refused("scr_load_chapter3")) return;
+[end]
+
+[optional regex gml_GlobalScript_scr_load_chapter4]
+(function scr_load_chapter4\(\)\s*\{)
+[with]
+$1
+    if (mp_load_refused("scr_load_chapter4")) return;
+[end]
+
+[optional regex gml_GlobalScript_scr_load_prev_chapter_file]
+(function scr_load_prev_chapter_file\(([^)]*)\)\s*\{)
+[with]
+$1
+    if (mp_load_refused("scr_load_prev_chapter_file")) return;
+[end]
+[chapters all]

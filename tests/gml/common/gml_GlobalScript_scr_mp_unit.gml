@@ -278,6 +278,7 @@ function mp_unit_run()
         ["battle: ready-up asks the fighters only", mp_ut10_ready_participants],
         ["stores: only Kris shops", mp_ut10_shop],
         ["ui: names stay inside the picture", mp_ut10_name_rect],
+        ["save: the lobby chooses the save", mp_ut10_save_select],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

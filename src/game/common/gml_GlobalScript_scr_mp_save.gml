@@ -26,6 +26,7 @@ function mp_save_init()
     global.mp_save_hosting = false;        // host: saving for somebody (scr_save must run)
     global.mp_save_sent = "";              // actor: last state reported
     global.mp_save_menus = ds_map_create();   // pid -> { open, coord, rm, t, name, level, time, roome }
+    global.mp_load_refused_t = -100000;    // guest: last refused load (log once per 2 s)
 }
 
 function mp_save_menu_obj() { return asset_get_index("obj_savemenu"); }
@@ -271,4 +272,94 @@ function mp_save_menu_created()
 {
     try { mp_save_menu_created_do(); }
     catch (e) { mp_error("mp_save_menu_created", e); }
+}
+
+// ================================================================ save SELECTION (brief task 10)
+//
+// The lobby's choice is the only save choice of a session. Before this the lobby chose one of the
+// host's files ("New Game" = slot -1) and the host loaded it at boot (mp_host_autoload) - but with New
+// Game nothing was loaded, the chapter went on to its own file menu (DEVICE_MENU) in every game, and
+// the guests' menus followed the host's keys (pre-game rule) on the guests' OWN files: a guest with a
+// file in that slot loaded it, and its own progression (scr_load overwrites every global) then flowed
+// into the session as "changes" (playtest report: host New Game, guest continued their own save).
+// Rules now, multiplayer only (no lobby session: the menu and scr_load are untouched):
+//   * GUEST: never loads a file of its own. Its file menu is frozen behind a panel ("the host is
+//     starting the game"); scr_load / scr_load_chapterN refuse and mark the world as not received, so
+//     the guest asks the host for the world (snapshot) - which the host answers once its game has a
+//     player - and follows the host into its room. The guest's own files are never read or written.
+//   * HOST: a lobby file (slot >= 0) is loaded at boot (mp_host_autoload), the menu never appears.
+//     New Game: the host's menu may start a new game (an empty file, or the previous chapter's
+//     completion save) but refuses to continue an existing file of this chapter; a file other than
+//     the lobby's is refused too.
+
+/// A lobby session (started from the chapter select's lobby), also before the link says "active".
+function mp_lobby_session() { return global.mp_lobby.role != 0 && global.mp_lobby.started; }
+
+/// The guest's file menu is frozen (DEVICE_MENU Step hook: exit at once).
+function mp_devmenu_hold_do()
+{
+    return mp_lobby_session() && global.mp_lobby.role == 2;
+}
+
+/// DEVICE_MENU, the player chose to LOAD file `slot` of this chapter (`exists`: the file is there).
+/// True = refused (the menu plays its error sound / stays where it is).
+function mp_devmenu_refused_do(slot, exists, sound)
+{
+    if (!exists || !mp_lobby_session()) return false;
+    var want = global.mp_lobby.slot;
+    if (global.mp_lobby.role == 1 && want == slot) return false;
+    var msg = (want < 0) ? "The lobby chose New Game - choose an empty file" : "The lobby chose File " + string(want + 1);
+    if (global.mp_lobby.role != 1) msg = "The host chooses the save in a multiplayer game";
+    mp_toast_show(msg);
+    mp_log("save selection: loading file " + string(slot) + " refused (lobby slot " + string(want) + ")");
+    if (sound) snd_play_safe("snd_error");
+    return true;
+}
+
+/// scr_load / scr_load_chapterN (hook): a guest never loads its own file - it takes the host's world.
+function mp_load_refused_do(what)
+{
+    if (!mp_lobby_session() || global.mp_lobby.role != 2) return false;
+    if (current_time - global.mp_load_refused_t > 2000)
+    {
+        global.mp_load_refused_t = current_time;
+        mp_log("save selection: " + what + " refused - a guest takes the host's world, never its own file");
+    }
+    global.mp_world_ready = false;              // ask the host for its world again (snapshot), then follow it
+    global.mp_snapreq_timer = 0;
+    return true;
+}
+
+/// GUI: the guest's frozen file menu is covered - the host is choosing.
+function mp_devmenu_draw_gui(gw, gh, s)
+{
+    if (!mp_devmenu_hold_do()) exit;
+    var dm = asset_get_index("DEVICE_MENU");
+    if (dm < 0 || !instance_exists(dm)) exit;
+    draw_set_color(c_black);
+    draw_rectangle(0, 0, gw, gh, false);
+    draw_set_halign(fa_center);
+    var l = global.mp_lobby;
+    mp_ui_text(gw * 0.5, gh * 0.42, "The host is starting the game", s * 0.75, c_white);
+    mp_ui_text(gw * 0.5, gh * 0.42 + (24 * s), "Save: " + ((l.slot < 0) ? "New Game" : (l.label != "" ? l.label : "File " + string(l.slot + 1))) + " (chosen in the lobby)", s * 0.5, c_ltgray);
+    mp_ui_text(gw * 0.5, gh * 0.42 + (40 * s), "Your own save files are not used.", s * 0.5, c_gray);
+    draw_set_halign(fa_left);
+}
+
+function mp_devmenu_hold()
+{
+    try { return mp_devmenu_hold_do(); }
+    catch (e) { mp_error("mp_devmenu_hold", e); return false; }
+}
+
+function mp_devmenu_refused(slot, exists, sound)
+{
+    try { return mp_devmenu_refused_do(slot, exists, sound); }
+    catch (e) { mp_error("mp_devmenu_refused", e); return false; }
+}
+
+function mp_load_refused(what)
+{
+    try { return mp_load_refused_do(what); }
+    catch (e) { mp_error("mp_load_refused", e); return false; }
 }

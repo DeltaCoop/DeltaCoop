@@ -2,6 +2,8 @@
 
 Imported by coop_scenarios.py. A = host, B = first guest, C = second guest. Nothing here is a two-PC test.
 """
+import hashlib
+import os
 import re
 
 from coop_scenarios import P_A, P_B, P_C
@@ -45,7 +47,41 @@ SCENARIOS = {
         A=_A_K + "winsize:1280:600;wait:90;dump:W1;shot:names_wide;wait:260;dump:W2;shot:names_away;wait:900",
         B=_B_S + "walk:l:6;wait:150;pos:40:310;wait:150;dump:W2;wait:900",      # far left of the host's view, no exit there
     ),
+    # Task 10: save selection. Full flow through the chapter select's lobby. The host has a file in slot 0
+    # (plot 42, gold 321) but chooses NEW GAME in the lobby; the guest has its OWN file in slot 0 (plot 77,
+    # gold 999). In the chapter both games come to the file menu: the host tries to continue its file
+    # (refused - the lobby chose New Game); the guest's menu is frozen behind a panel, its keys and the
+    # host's do nothing there, its file is never loaded. Then the host's game gets a player (stand-in for the
+    # naming of a new file: a warp with the host's new values, plot 5 / gold 7) and the guest takes the
+    # host's world and room.
+    "lobby_newgame": dict(
+        chapters=[1, 2, 3, 4, 5], seconds=110, launcher=True, guest_save=(77, 999),
+        LA="until:linked;wait:60;select;wait:30;open;create;until:phase:2;config:{CH}:-1;until:chapter:{CH};until:members:2;pick:1;until:allready;dump:LA;wait:30;start",
+        LB="until:linked;wait:90;select;wait:30;open;join:127.0.0.1:27050;until:members:2;pick:1;wait:30;pick:2;wait:20;ready;wait:20;dump:LB",
+        A="until:active;wait:150;skipintro;until:obj:DEVICE_MENU;wait:90;dump:C0;press:z;wait:20;press:z;wait:20;press:z;wait:90;dump:C1;"
+          "set:plot:5;set:gold:7;warp:room_krisroom;wait:300;dump:C2;wait:900",
+        B="gwatch:plot;gwatch:gold;until:obj:DEVICE_MENU;wait:60;dump:G0;press:z;wait:20;press:z;wait:20;press:z;wait:90;dump:G1;"
+          "until:world;until:room:room_krisroom;wait:120;dump:G2;wait:900",
+    ),
 }
+
+
+def _check_lobby_newgame(ck, A, B, C, ta, tb, tc):
+    la = os.path.join(os.environ["LOCALAPPDATA"], "DELTARUNE_coopA", "deltacoop_lobby_27160.log")
+    lt = open(la, encoding="utf-8", errors="ignore").read() if os.path.exists(la) else ""
+    ck("lobby: the host chose New Game (slot -1)", re.search(r"DUMP LA .*slot=-1 ", lt) is not None)
+    ck("both games reached the chapter's file menu (the host has files, the guest has its own)", A.get("C0") is not None and B.get("G0") is not None)
+    ck("the host's attempt to continue its existing file was refused (lobby: New Game)",
+       "save selection: loading file 0 refused" in ta and _f(A.get("C1"), "plot") != "42")
+    ck("the guest's own file was NEVER loaded (its plot 77 / gold 999 never appeared, watched every frame)",
+       "GWATCH" in tb and re.search(r"GWATCH (plot \S+ -> 77|gold \S+ -> 999) ", tb) is None)
+    ck("...and the guest did not leave the menu by itself (still no player before the host had one)", _f(B.get("G1"), "room") == _f(B.get("G0"), "room"))
+    ck("the guest took the host's world: plot 5, gold 7 (not its own 77 / 999, not the host's file 42 / 321)",
+       _f(B.get("G2"), "plot") == "5" and _f(B.get("G2"), "gold") == "7")
+    ck("host and guest agree (plot, gold, room)", all(_f(A.get("C2"), k) == _f(B.get("G2"), k) for k in ("plot", "gold", "room")))
+    gf = os.path.join(os.environ["LOCALAPPDATA"], "DELTARUNE_coopB", "filech" + os.environ.get("DELTACOOP_TEST_CHAPTER", "1") + "_0")
+    before = os.environ.get("DELTACOOP_GUEST_SAVE", "")
+    ck("the guest's own save file is untouched (same bytes)", before != "" and os.path.exists(gf) and hashlib.sha256(open(gf, "rb").read()).hexdigest() == before)
 
 
 def _check_ready_fighters(ck, A, B, C, ta, tb, tc):
@@ -85,4 +121,4 @@ def _check_names_bars(ck, A, B, C, ta, tb, tc):
     ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
 
 
-CHECKS = {"ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}
+CHECKS = {"lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

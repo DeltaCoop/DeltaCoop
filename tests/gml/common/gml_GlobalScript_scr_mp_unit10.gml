@@ -138,3 +138,41 @@ function mp_ut10_name_rect()
     mp_ut_eq(mp_world_to_gui(260, 300, r, 100, 50, 320, 240), undefined, "below: not drawn");
     mp_ut_eq(mp_world_to_gui(260, 170, r, 100, 50, 0, 240), undefined, "no camera: nothing");
 }
+
+// ---------------------------------------------------------------- milestone 28: save selection
+
+function mp_ut10_save_select()
+{
+    var keep_ready = global.mp_world_ready;
+    // no lobby session: the game's own menu and loading are untouched
+    global.mp_lobby.role = 0; global.mp_lobby.started = false;
+    mp_ut_eq(mp_devmenu_hold(), false, "single player: the file menu works");
+    mp_ut_eq(mp_devmenu_refused(0, true, false), false, "single player: any file loads");
+    mp_ut_eq(mp_load_refused("scr_load"), false, "single player: scr_load runs");
+    // host, lobby chose New Game (slot -1)
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    global.mp_lobby.slot = -1;
+    mp_ut_eq(mp_devmenu_hold(), false, "the host's menu is not frozen");
+    mp_ut_eq(mp_devmenu_refused(0, true, false), true, "New Game: continuing an existing file is refused");
+    mp_ut_eq(mp_devmenu_refused(1, false, false), false, "New Game: an empty file starts a new game");
+    mp_ut_eq(mp_load_refused("scr_load"), false, "the host loads (the lobby's file, at boot)");
+    // host, lobby chose file 2 (slot 1)
+    global.mp_lobby.slot = 1;
+    mp_ut_eq(mp_devmenu_refused(1, true, false), false, "the lobby's file loads");
+    mp_ut_eq(mp_devmenu_refused(0, true, false), true, "another existing file is refused");
+    // guest: the host's choice, never its own file - also before the link says the session is active
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.mp_lobby.slot = -1;
+    global.mp_lobby.phase = 3;                         // still joining: not active yet
+    mp_ut_eq(mp_devmenu_hold(), true, "a guest's file menu is frozen (even before the session is active)");
+    mp_ut_eq(mp_devmenu_refused(0, true, false), true, "a guest cannot load its existing file 1");
+    mp_ut_eq(mp_devmenu_refused(2, false, false), false, "(an empty file is not a load)");
+    global.mp_lobby.phase = 4;
+    global.mp_world_ready = true; global.mp_snapreq_timer = 45;
+    mp_ut_eq(mp_load_refused("scr_load"), true, "a guest's scr_load is refused");
+    mp_ut_eq([global.mp_world_ready, global.mp_snapreq_timer], [false, 0], "...and it asks the host for the world at once");
+    global.mp_lobby.slot = 0;
+    mp_ut_eq(mp_load_refused("scr_load_chapter1"), true, "the previous chapter's file too, whatever the lobby chose");
+    global.mp_world_ready = keep_ready;
+    global.mp_lobby.slot = -1;
+}

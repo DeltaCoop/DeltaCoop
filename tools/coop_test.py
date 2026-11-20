@@ -8,7 +8,7 @@ to deltacoop_<port>.log, which this runner checks.
 
     python tools/coop_test.py [scenario] [--keep] [--chapter N]
 """
-import os, re, shutil, subprocess, sys, time
+import hashlib, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = os.path.join(ROOT, "builds", "dev")
@@ -216,10 +216,10 @@ from coop_scenarios import NEW_SCENARIOS, SCENARIO_CHECKS
 SCENARIOS.update(NEW_SCENARIOS)
 
 
-def make_test_save(inst, chapter):
-    """A disposable save in the HOST's dev save area (never the real one)."""
+def make_test_save(inst, chapter, plot=42, gold=321):
+    """A disposable save in an instance's own dev save area (never the real one)."""
     env = dict(os.environ, DELTACOOP_PORT="27099", DELTACOOP_DEBUG="1",
-               DELTACOOP_TEST="wait:60;warp:room_krisroom;wait:30;set:plot:42;set:gold:321;save:0;wait:20;quit")
+               DELTACOOP_TEST=f"wait:60;warp:room_krisroom;wait:30;set:plot:{plot};set:gold:{gold};save:0;wait:20;quit")
     g = start_game(inst, chapter, False, env)
     try: g.wait(timeout=40)
     except subprocess.TimeoutExpired: g.kill()
@@ -281,6 +281,7 @@ def main():
         stop_test_processes()
         raise SystemExit(f"test sidecar(s) {dead} exited at start (see builds/dev/sidecar_<tag>.log) - no game was started")
     use_launcher = sc.get("launcher", False)
+    os.environ["DELTACOOP_TEST_CHAPTER"] = str(chapter)          # for scenario checks that look at files
     for i in inst[1:]:
         gdir = os.path.join(LOCAL, f"DELTARUNE_coop{i['tag']}")
         for f in os.listdir(gdir):
@@ -292,12 +293,18 @@ def main():
                 if f.startswith("filech") or f.startswith("deltacoop_lobby"): os.remove(os.path.join(save, f))
         make_test_save(inst[0], chapter)
         if os.path.exists(inst[0]["log"]): os.remove(inst[0]["log"])
+        if sc.get("guest_save"):
+            # the guest has its OWN progression in the same slot (save selection, brief task 10)
+            make_test_save(inst[1], chapter, *sc["guest_save"])
+            if os.path.exists(inst[1]["log"]): os.remove(inst[1]["log"])
+            gf = os.path.join(LOCAL, f"DELTARUNE_coop{inst[1]['tag']}", f"filech{chapter}_0")
+            os.environ["DELTACOOP_GUEST_SAVE"] = hashlib.sha256(open(gf, "rb").read()).hexdigest() if os.path.exists(gf) else ""
     keeper = None
     if os.environ.get("DELTACOOP_TEST_WINDOWS", "normal") == "minimized":
         keeper = WindowKeeper(); keeper.start()
     for i in inst:
-        env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]].replace("{ENC}", str(sc.get("enc", {}).get(chapter, 4))), DELTACOOP_DEBUG="1")
-        if use_launcher: env["DELTACOOP_LTEST"] = sc["L" + i["tag"]]
+        env = dict(os.environ, DELTACOOP_PORT=str(i["gport"]), DELTACOOP_TEST=sc[i["tag"]].replace("{ENC}", str(sc.get("enc", {}).get(chapter, 4))).replace("{CH}", str(chapter)), DELTACOOP_DEBUG="1")
+        if use_launcher: env["DELTACOOP_LTEST"] = sc["L" + i["tag"]].replace("{CH}", str(chapter))
         i["game"] = start_game(i, chapter, use_launcher, env)
         time.sleep(1.5)
     print(f"running scenario '{scen}' for {sc['seconds']}s ...")

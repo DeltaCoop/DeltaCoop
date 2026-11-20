@@ -84,6 +84,9 @@ others. Used by `hang_dialog` (playtest 2026-11-20, item 9).
 **Scenes.** `until:var:OBJ:VAR:VALUE` waits for a scene's own state (e.g. the lobby scene's `type`);
 `autoz:N` presses Z on every finished page for N frames, across several texts (`advance` stops when a text
 closes). `heartcolor:N` sets the battle SOUL's colour (1 = yellow).
+`gwatch:NAME` logs every change of `global.NAME` ("GWATCH name old -> new room=..."); `skipintro` presses Z
+while the chapter's logo intro is up. Scenario scripts may use `{CH}` (the chapter); `guest_save=(plot, gold)` gives
+the guest its own file in slot 0 before a launcher run.
 `winsize:W:H` gives the window another size / aspect ratio (black bars; run with normal windows: a minimized
 window has no size). Dump fields: `rdm` (players a ready check asks), `rdme`, `shop`/`shopper`/`smenu`,
 `gui`/`win`/`pic` (the picture on the GUI layer), `lblN` (where player N's name was drawn this frame).

@@ -42,6 +42,7 @@ function mp_test_init()
     global.mp_test_advance = 0;
     global.mp_test_autoz = 0;
     global.mp_test_watch = [];
+    global.mp_test_gwatch = [];        // gwatch:NAME - [name, last value]: every change of global.NAME is logged
     var t = environment_get_variable("DELTACOOP_TEST");
     if (!is_string(t) || string_length(t) == 0) exit;
     global.mp_dbg = true;
@@ -240,6 +241,12 @@ function mp_test_step()
     }
     global.mp_test_dump_timer += 1;
     if (global.mp_test_dump_timer >= 60) { global.mp_test_dump_timer = 0; mp_test_dump("tick"); }
+    for (var gi = 0; gi < array_length(global.mp_test_gwatch); gi++)
+    {
+        var gw = global.mp_test_gwatch[gi];
+        var gv = variable_global_exists(gw[0]) ? variable_global_get(gw[0]) : undefined;
+        if (mp_neq(gv, gw[1])) { mp_log("GWATCH " + gw[0] + " " + string(gw[1]) + " -> " + string(gv) + " room=" + room_get_name(room)); global.mp_test_gwatch[gi][1] = gv; }
+    }
     if (global.mp_test_wait > 0) { global.mp_test_wait -= 1; exit; }
     var guard = 0;
     while (global.mp_test_pc < n && guard < 20)
@@ -340,6 +347,13 @@ function mp_test_step()
             case "winsize": window_set_size(real(c[1]), real(c[2])); break;     // a window of another aspect ratio (black bars)
             case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
             case "watch": array_push(global.mp_test_watch, c[1]); break;
+            case "skipintro":
+                // the chapter's logo intro (obj_intro_chN) skips with Z; chapter 5's waits for its music's position,
+                // which does not advance in the test copies
+                var sio = asset_get_index("obj_intro_ch" + string(global.chapter));
+                if (sio >= 0 && instance_exists(sio)) global.mp_test_press = 4;
+                break;
+            case "gwatch": array_push(global.mp_test_gwatch, [c[1], variable_global_exists(c[1]) ? variable_global_get(c[1]) : undefined]); break;
             case "call":
                 var fnc = asset_get_index(c[1]);
                 if (fnc >= 0) script_execute(fnc); else mp_log("TEST call: no function " + c[1]);

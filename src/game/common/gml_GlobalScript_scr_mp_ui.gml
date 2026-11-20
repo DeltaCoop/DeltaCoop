@@ -146,6 +146,7 @@ function mp_draw_gui()
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
     var l = global.mp_lobby;
+    mp_devmenu_draw_gui(gw, gh, s);                     // a guest's file menu: covered (the host chooses)
 
     if (global.mp_toast_timer > 0)
     {
