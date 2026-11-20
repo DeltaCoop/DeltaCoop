@@ -91,6 +91,18 @@ SCENARIOS = {
           "wait:90;walk:r:45;wait:20;walk:l:45;wait:900",
         B=_B_S.replace("ready;until:world;", "ready;until:world;") + "until:spectating;wait:20;track:200;wait:900",
     ),
+    # Task 4: F3. The guest (Susie) turns the overlay on (the helper's report must arrive: backend, RTT),
+    # walks into a wall with and without noclip, warps to Kris (F3+P), wanders off and asks for an
+    # Omega-Warp (F3+O): the host decides and brings it back. During a battle the Omega-Warp is refused.
+    "f3_debug": dict(
+        seconds=95,
+        A=_A_K + "wait:780;battle:4;wait:60;dump:F9;wait:900",
+        B=_B_S + "f3;wait:70;dump:F0;shot:f3_overlay;f3:B;f3:H;wait:5;shot:f3_hitboxes;f3:B;f3:H;"
+                 "walk:u:40;wait:5;dump:F1;f3:N;walk:u:40;wait:5;dump:F2;f3:N;"
+                 "pos:120:310;wait:20;dump:F3;f3:P;wait:20;dump:F4;"
+                 "pos:120:310;wait:20;dump:F5;f3:O;wait:60;dump:F6;"
+                 "until:battle;wait:30;f3:O;wait:60;dump:F10;wait:900",
+    ),
 }
 # the watching camera with an irregular connection (simulated: 100 ms latency, 100 ms jitter, 20% loss)
 SCENARIOS["spec_camera_lag"] = dict(SCENARIOS["spec_camera"], lag="100,100", loss=20)
@@ -124,6 +136,29 @@ def _check_spec_camera(ck, A, B, C, ta, tb, tc):
     ck("the watching player's camera followed Kris (it moved)", moving > 20)
     ck("smooth: at most 3 single still frames between moving ones (stutter)", stutter <= 3)
     ck("no jumps: no step larger than 12 px (Kris walks 4-6 px a frame here)", big <= 12)
+
+
+def _xy10(d, name):
+    m = re.search(r"(?:^| )" + re.escape(name) + r"=\((-?\d+),(-?\d+)\)", d or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _check_f3_debug(ck, A, B, C, ta, tb, tc):
+    f0 = B.get("F0") or ""
+    ck("F3: the overlay is on and the helper's report arrived (backend udp, a measured RTT)",
+       (_f(f0, "f3") or "").startswith("1") and re.search(r"diag=udp/\d+ ms/1", f0) is not None)
+    me0, me1, me2 = _xy10(B.get("F0"), "me"), _xy10(B.get("F1"), "me"), _xy10(B.get("F2"), "me")
+    print(f"  f3_debug: walk up {me0} -> {me1}, with noclip -> {me2}; warp {_xy10(B.get('F3'), 'me')} -> {_xy10(B.get('F4'), 'me')} (Kris {_xy10(A.get('F9'), 'me')})")
+    ck("noclip: walking up goes further with noclip than without (walls ignored)",
+       me0 and me1 and me2 and (me1[1] - me2[1]) > (me0[1] - me1[1]) + 20)
+    k = _xy10(B.get("F4"), "remote[P1]"); m4 = _xy10(B.get("F4"), "me")
+    ck("F3+P: the guest stands at Kris after the warp", k is not None and m4 is not None and abs(k[0] - m4[0]) < 8 and abs(k[1] - m4[1]) < 8)
+    ck("F3+O: the host sent an Omega-Warp and the guest is back at Kris",
+       re.search(r"Omega-Warp #1 by P2: everybody to Kris", ta) is not None and "Omega-Warp #1 applied" in tb
+       and _xy10(B.get("F6"), "me") is not None and _xy10(B.get("F6"), "remote[P1]") is not None
+       and abs(_xy10(B.get("F6"), "me")[0] - _xy10(B.get("F6"), "remote[P1]")[0]) < 8)
+    ck("F3+O during a battle: refused by the host", "Omega-Warp by P2 refused: a battle is on" in ta and _f(B.get("F10"), "omega") == "1")
+    ck("hitboxes / labels / overlay screenshots taken", "shot saved: shot_f3_overlay" in tb.replace("TEST shot saved", "shot saved") or "shot_f3_overlay" in tb)
 
 
 def _check_bullets_dup(ck, A, B, C, ta, tb, tc):
@@ -197,4 +232,4 @@ def _check_names_bars(ck, A, B, C, ta, tb, tc):
     ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
 
 
-CHECKS = {"spec_camera": _check_spec_camera, "spec_camera_lag": _check_spec_camera, "battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}
+CHECKS = {"f3_debug": _check_f3_debug, "spec_camera": _check_spec_camera, "spec_camera_lag": _check_spec_camera, "battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

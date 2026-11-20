@@ -67,6 +67,33 @@
     "hex": "86012468656c6c6f2066726f6d2074686520686f737400",
     "expect": "hello from the host"
   },
+  "diag": {
+    "hex": "8957000000737465616d0037363536313139373936303238373933300002026163746976652c20537465616d2072656c61792c203020422071756575656400036f66666c696e6500",
+    "expect": {
+      "rtt": 87,
+      "backend": "steam",
+      "id": "76561197960287930",
+      "peers": [
+        [
+          2,
+          "active, Steam relay, 0 B queued"
+        ],
+        [
+          3,
+          "offline"
+        ]
+      ]
+    }
+  },
+  "diag_none": {
+    "hex": "89ffffffff756470004e2f412028554450206261636b656e642c206e6f20537465616d290000",
+    "expect": {
+      "rtt": -1,
+      "backend": "udp",
+      "id": "N/A (UDP backend, no Steam)",
+      "peers": []
+    }
+  },
   "config": {
     "hex": "0902ff1e060546696c65203100",
     "args": [

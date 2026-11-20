@@ -25,6 +25,10 @@ public interface ILobbyBackend : IDisposable
     IReadOnlyList<(string id, string name, byte status)> Friends();
     bool Invite(string friendId);
     string TakePendingInvite();               // "" or a lobby id the user accepted an invite for
+    /// <summary>For the in-game debug overlay (F3): our id on this backend, or an "N/A ..." text.</summary>
+    string LocalIdText { get; }
+    /// <summary>For the debug overlay: the link to one peer as the backend sees it (never an IP address).</summary>
+    string PeerLink(ulong key);
 }
 
 public sealed class SteamBackend : ILobbyBackend
@@ -48,6 +52,22 @@ public sealed class SteamBackend : ILobbyBackend
         => _mgr.GetFriends().Select(f => (f.id.m_SteamID.ToString(), f.name, f.status)).ToList();
     public bool Invite(string friendId) => ulong.TryParse(friendId.Trim(), out var id) && _mgr.InviteToLobby(new CSteamID(id));
     public string TakePendingInvite() { var l = _mgr.TakePendingJoin(); return l == CSteamID.Nil ? "" : l.m_SteamID.ToString(); }
+    public string LocalIdText => _mgr.Initialized ? _mgr.LocalSteamId.m_SteamID.ToString() : "N/A (Steam not initialized)";
+    /// <summary>Classic ISteamNetworking P2P session state: active / connecting, relayed or direct, bytes queued,
+    /// the session error if any. The relay's location is not available through this API.</summary>
+    public string PeerLink(ulong key)
+    {
+        if (!_mgr.Initialized) return "N/A";
+        try
+        {
+            if (!SteamNetworking.GetP2PSessionState(new CSteamID(key), out P2PSessionState_t st)) return "no P2P session";
+            string state = st.m_bConnectionActive != 0 ? "active" : st.m_bConnecting != 0 ? "connecting" : "idle";
+            string path = st.m_bUsingRelay != 0 ? "Steam relay" : "direct";
+            string err = st.m_eP2PSessionError != 0 ? $" error {st.m_eP2PSessionError}" : "";
+            return $"{state}, {path}, {st.m_nBytesQueuedForSend} B queued{err}";
+        }
+        catch (Exception) { return "N/A"; }
+    }
     public void Dispose() { Transport.Dispose(); _mgr.Dispose(); }
 }
 
@@ -77,5 +97,7 @@ public sealed class UdpBackend : ILobbyBackend
     public IReadOnlyList<(string id, string name, byte status)> Friends() => Array.Empty<(string, string, byte)>();
     public bool Invite(string friendId) => false;
     public string TakePendingInvite() => "";
+    public string LocalIdText => "N/A (UDP backend, no Steam)";
+    public string PeerLink(ulong key) => "UDP (no Steam relay)";
     public void Dispose() => _udp.Dispose();
 }

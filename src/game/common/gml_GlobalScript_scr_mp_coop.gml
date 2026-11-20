@@ -411,6 +411,7 @@ function mp_draw_coop_gui(s)
 /// (somebody else decides here) or inject the deciding player's presses.
 function mp_input_gate()
 {
+    mp_debug_input();                       // F3 and its combinations (scr_mp_debug)
     mp_note_activity();
     // this player's own Z, before any gate: character mechanics that belong to this
     // player (Rude Buster timing) read it even while text is on screen

@@ -84,6 +84,8 @@ others. Used by `hang_dialog` (playtest 2026-11-20, item 9).
 **Scenes.** `until:var:OBJ:VAR:VALUE` waits for a scene's own state (e.g. the lobby scene's `type`);
 `autoz:N` presses Z on every finished page for N frames, across several texts (`advance` stops when a text
 closes). `heartcolor:N` sets the battle SOUL's colour (1 = yellow).
+`f3` toggles the F3 overlay, `f3:X` runs the combination F3 + X (a script cannot hold the real key); dump fields
+`f3` (overlay / hitboxes / noclip / labels / help), `diag` (backend / RTT / links), `omega`.
 `track:N` logs our player's x every frame for N frames (TRACK line); `killbullet` destroys one bullet in this game
 only (as a hit on its own SOUL does).
 `gwatch:NAME` logs every change of `global.NAME` ("GWATCH name old -> new room=..."); `skipintro` presses Z

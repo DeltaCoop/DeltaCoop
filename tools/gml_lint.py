@@ -114,6 +114,10 @@ def check_unit(name, files, extra_defined=(), extra_calls=()):
             for p in m.group(1).split(","):
                 v = p.split("=")[0].strip()
                 if v in BUILTIN_PARAMS: found.append(("local-name", f, line_of(code, m.start()), f"parameter named '{v}' (a built-in)"))
+        # a call's result indexed directly - f(x)[0] - is not accepted by the patcher's compiler ("Invalid
+        # expression on accessor"); assign it to a variable first
+        for m in re.finditer(r"\b\w+\([^()\n]*\)\[", code):
+            found.append(("accessor", f, line_of(code, m.start()), "indexing a call's result: " + m.group(0)[:60] + " (assign it to a variable first)"))
         for m in re.finditer(r"\[\s*[?@|#$]", code):
             found.append(("accessor", f, line_of(code, m.start()), "accessor syntax " + m.group(0).replace(" ", "") + " is not accepted by the patcher's compiler"))
     for fn in extra_calls:

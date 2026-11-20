@@ -69,6 +69,7 @@ Sidecar → game
 | 0x86 | MSG | `u8 fromPid, payload` |
 | 0x87 | PEER | `u8 pid, u8 joined` |
 | 0x88 | PREFS | `str json` — the stored personal settings, sent whenever a game context says HELLO |
+| 0x89 | DIAG | `s32 rtt_ms (-1 = not measured), str backend, str local_id, u8 n, n × { u8 pid, str link }` — once a second, for the F3 overlay (0.10) |
 
 ## 3. Game messages (payload of MSG; `scr_mp_world`, `scr_mp_api`)
 
@@ -129,6 +130,8 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 59 | BT-BULLETS | host→all (unreliable, 10 Hz) | `u16 battle, u16 turn, u16 seq, u8 k, k × { u16 object, u16 newest }, u8 complete, u8 n, n × { u16 id, u16 object, f32 x, f32 y (view-relative), f32 hspeed, f32 vspeed }` — 0.10: bullets matched by identity (object + creation number of that object this turn); older / repeated snapshots dropped (`seq`) |
 | 60 | BT-YSHOT | shooter→all | `u16 battle, u16 seq (0.10: a repeated shot is dropped), f32 x, f32 y (view-relative), u8 big, f32 hspeed, f32 friction, s16 sprite, f32 xscale, f32 yscale, f32 alpha, u8 trail, f32 damage` — a yellow SOUL shot to run in every game |
 | 61 | BT-BEGIN | host→all (reliable, logged) | `u16 battle` — 0.10: the arenas open (every present fighter's game joined, or 4 s) |
+| 62 | OMEGA-REQ | player→host | (empty) — F3 + O: ask the host for an Omega-Warp |
+| 63 | OMEGA | host→all (after a world snapshot) | `u16 seq, u16 room, f32 x, f32 y, u8 dark, u8 facing, u8 kris_pid` — everybody to Kris (applied once per seq, when free) |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

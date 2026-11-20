@@ -195,6 +195,8 @@ public static class Contracts
         g.Bridge.SendFriends(FixtureFriends); o["friends"] = g.Receive();
         var payload = new ByteWriter(); payload.U8(36); payload.CStr("hello from the host");
         g.Bridge.SendGameMsg(1, payload.ToArray()); o["gamemsg_in"] = g.Receive();
+        g.Bridge.SendDiag(87, "steam", "76561197960287930", new (byte, string)[] { (2, "active, Steam relay, 0 B queued"), (3, "offline") }); o["diag"] = g.Receive();
+        g.Bridge.SendDiag(-1, "udp", "N/A (UDP backend, no Steam)", Array.Empty<(byte, string)>()); o["diag_none"] = g.Receive();
         return o;
     }
 
@@ -231,6 +233,9 @@ public static class Contracts
                 ["expect"] = new JsonArray(FixtureFriends.Select(f => (JsonNode)new JsonArray(f.id, f.name, (int)f.status)).ToArray()),
             },
             ["gamemsg_in"] = new JsonObject { ["hex"] = Hex(s["gamemsg_in"]), ["expect"] = "hello from the host" },
+            ["diag"] = new JsonObject { ["hex"] = Hex(s["diag"]), ["expect"] = new JsonObject { ["rtt"] = 87, ["backend"] = "steam", ["id"] = "76561197960287930",
+                ["peers"] = new JsonArray(new JsonArray(2, "active, Steam relay, 0 B queued"), new JsonArray(3, "offline")) } },
+            ["diag_none"] = new JsonObject { ["hex"] = Hex(s["diag_none"]), ["expect"] = new JsonObject { ["rtt"] = -1, ["backend"] = "udp", ["id"] = "N/A (UDP backend, no Steam)", ["peers"] = new JsonArray() } },
             ["config"] = new JsonObject { ["hex"] = Hex(g["config"]), ["args"] = new JsonArray(2, -1, 30, 6, 5, "File 1") },
             ["gamemsg_out"] = new JsonObject { ["hex"] = Hex(g["gamemsg_out"]), ["type"] = 36, ["text"] = "hi", ["reliable"] = 1, ["target"] = 255 },
             ["pick"] = new JsonObject { ["hex"] = Hex(g["pick"]), ["char"] = 3 },
@@ -246,7 +251,7 @@ public static class Contracts
     public static void SidecarStillWritesTheFixtureBytes()
     {
         var f = Fixture(); var s = SidecarOut();
-        foreach (var k in new[] { "lobby", "friends", "gamemsg_in" })
+        foreach (var k in new[] { "lobby", "friends", "gamemsg_in", "diag", "diag_none" })
             Assert.Eq(Hex(s[k]), (string)f[k]!["hex"]!, k + ": GameBridge output equals the bytes the game is tested against");
     }
 

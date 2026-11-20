@@ -197,6 +197,9 @@ function mp_test_dump(tag)
         with (bpo) if (string_pos(object_get_name(object_index), bkinds) == 0) bkinds += object_get_name(object_index) + ",";
         s += " bkinds=" + bkinds;
     }
+    var dg = mp_diag_fresh();
+    s += " f3=" + string(global.mp_f3.overlay) + string(global.mp_f3.hit) + string(global.mp_f3.noclip) + string(global.mp_f3.tags) + string(global.mp_f3.help)
+       + " diag=" + (is_undefined(dg) ? "none" : dg.backend + "/" + mp_diag_rtt_text() + "/" + string(array_length(dg.peers))) + " omega=" + string(global.mp_omega_seen);
     if (variable_global_exists("mp_bul_gone")) s += " bgone=" + string(global.mp_bul_gone) + " bstale=" + string(global.mp_bul_stale) + " bfar=" + string(global.mp_bul_far);
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
@@ -383,6 +386,10 @@ function mp_test_step()
                 if (sio >= 0 && instance_exists(sio)) global.mp_test_press = 4;
                 break;
             case "gwatch": array_push(global.mp_test_gwatch, [c[1], variable_global_exists(c[1]) ? variable_global_get(c[1]) : undefined]); break;
+            case "f3":
+                // f3 = the F3 key alone (the overlay); f3:Q / B / N / H / P / O = F3 + that key (the real key cannot be held by a script)
+                if (array_length(c) > 1) mp_debug_combo(c[1]); else global.mp_f3.overlay = !global.mp_f3.overlay;
+                break;
             case "call":
                 var fnc = asset_get_index(c[1]);
                 if (fnc >= 0) script_execute(fnc); else mp_log("TEST call: no function " + c[1]);

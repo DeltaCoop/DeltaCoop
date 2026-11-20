@@ -79,6 +79,12 @@ public sealed class CoopSession
     public int PacketsReceived { get; private set; }
     public int PacketsRejected { get; private set; }
     public int Retransmits { get { int n = 0; foreach (var p in _peers.Values) n += p.Rel.Retransmits; return n; } }
+    /// <summary>The transport key of the DIRECT link to player `pid` (the host's clients; a client's host), if any.</summary>
+    public bool TryGetDirectKey(byte pid, out ulong key)
+    {
+        foreach (var p in _peers.Values) if (p.Pid == pid && p.Online) { key = p.Key; return true; }
+        key = 0; return false;
+    }
 
     public Action<string>? OnLog;
     public Action<byte>? OnPeerJoined;                    // a player became online (also on reconnect)

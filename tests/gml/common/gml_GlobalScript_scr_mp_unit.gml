@@ -282,6 +282,9 @@ function mp_unit_run()
         ["battle: bullets have identities", mp_ut10_bullets],
         ["battle: the host starts every fight", mp_ut10_battle_start],
         ["story: the watching camera", mp_ut10_spec_camera],
+        ["f3: helper data, N/A when missing", mp_ut10_f3_diag],
+        ["f3: warp to Kris, Omega-Warp", mp_ut10_f3_warps],
+        ["f3: noclip and combinations", mp_ut10_f3_noclip],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

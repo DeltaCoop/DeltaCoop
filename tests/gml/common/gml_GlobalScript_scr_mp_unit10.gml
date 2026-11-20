@@ -386,3 +386,141 @@ function mp_ut10_spec_camera()
     mp_pst_position(1, 250, 180, room + 1);
     mp_ut_eq(mp_spec_target(1), undefined, "Kris is in another room: no target here");
 }
+
+// ---------------------------------------------------------------- milestone 32: F3 debug
+
+function mp_ut10_f3_diag()
+{
+    var f = global.mp_ut_fix;
+    if (is_undefined(f) || !variable_struct_exists(f, "diag")) { mp_ut_ok(false, "the DIAG fixture was passed in"); exit; }
+    global.mp_diag = undefined;
+    mp_ut_eq(mp_diag_rtt_text(), "N/A", "nothing from the helper: RTT N/A");
+    var b = mp_ut_buf_of_hex(f.diag.hex);
+    mp_link_on_data(b, buffer_get_size(b));
+    buffer_delete(b);
+    var d = global.mp_diag, x_ = f.diag.expect;
+    mp_ut_eq([d.rtt, d.backend, d.id], [x_.rtt, x_.backend, x_.id], "DIAG fixture (the sidecar's bytes): RTT, backend, Steam id");
+    mp_ut_eq(d.peers, x_.peers, "DIAG fixture: the links per player");
+    mp_ut_eq(mp_diag_rtt_text(), "87 ms", "a measured RTT is shown");
+    b = mp_ut_buf_of_hex(f.diag_none.hex);
+    mp_link_on_data(b, buffer_get_size(b));
+    buffer_delete(b);
+    mp_ut_eq([global.mp_diag.rtt, mp_diag_rtt_text(), global.mp_diag.id], [-1, "N/A", f.diag_none.expect.id], "no RTT measured / no Steam: N/A, not a number");
+    global.mp_diag.t = current_time - 5000;
+    mp_ut_eq(mp_diag_fresh(), undefined, "a report older than 3 s is not shown");
+    var lines = mp_debug_lines();
+    var txt = "";
+    for (var i = 0; i < array_length(lines); i++) txt += lines[i] + "|";
+    mp_ut_ok(string_pos("Relay location: N/A", txt) > 0, "the relay's location reads N/A (the API in use does not expose it)");
+    mp_ut_ok(string_pos("Local Steam ID: N/A", txt) > 0, "a stale report: the Steam id reads N/A");
+    mp_ut_ok(string_pos("TPS ", txt) > 0 && string_pos("FPS ", txt) > 0, "FPS and TPS lines");
+    global.mp_diag = undefined;
+}
+
+function mp_ut10_f3_warps()
+{
+    var m = obj_mainchara;
+    var ox = m.x, oy = m.y;
+    var keep_int = global.interact;
+    global.interact = 0;
+    // no session
+    global.mp_lobby.role = 0; global.mp_lobby.started = false;
+    mp_ut_eq(mp_warp_blocked(), "not in a multiplayer game", "no session: no warps");
+    // a guest (Susie); Kris = P1, here, reported 1 s ago
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    mp_ut_eq(mp_warp_blocked(), "", "free to warp");
+    mp_pst_position(1, ox + 100, oy + 20, room);
+    var w = mp_kris_where();
+    mp_ut_eq([w.pid, w.rm, w.x, w.y], [1, room, ox + 100, oy + 20], "Kris is where his player reported");
+    global.mp_warp_t = -100000;
+    mp_ut_eq(mp_warp_to_kris(), true, "F3+P: warped");
+    mp_ut_eq([m.x, m.y], [ox + 100, oy + 20], "...to Kris in this room");
+    mp_ut_eq(mp_warp_to_kris(), false, "pressed again at once: refused (no repeats)");
+    global.mp_warp_t = -100000;
+    global.interact = 1;
+    mp_ut_eq(mp_warp_to_kris(), false, "busy (text / event / menu): refused");
+    global.interact = 0;
+    var s = mp_pst_get(1); s.t = current_time - 3000;
+    mp_ut_eq(mp_warp_to_kris(), false, "no recent position of Kris: refused");
+    mp_ut_session(2, 2, [[1, 1, false], [2, 2, true]]);
+    mp_ut_eq(is_string(mp_kris_where()), true, "Kris's player offline: no Kris to warp to");
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    global.mp_warp_t = -100000;
+    mp_ut_eq(mp_warp_to_kris(), false, "we are Kris: nothing to do");
+    // Kris in another room: through the room follow
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    var orm = room_next(room); if (!room_exists(orm)) orm = room_previous(room);
+    mp_pst_position(1, 40, 50, orm);
+    global.mp_warp_t = -100000; global.mp_follow = undefined;
+    mp_ut_eq(mp_warp_to_kris(), true, "Kris in another room: warped...");
+    mp_ut_ok(!is_undefined(global.mp_follow) && global.mp_follow.rm == orm && global.mp_follow.x == 40, "...through the room follow");
+    global.mp_follow = undefined;
+    m.x = ox; m.y = oy;
+    // Omega-Warp: the host decides
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);              // host Susie, guest Kris
+    mp_pst_position(2, ox + 60, oy, room);
+    global.mp_omega_ht = -100000; global.mp_omega_seen = 0; global.mp_omega_pending = undefined;
+    global.mp_bt_hcur = 3;
+    mp_ut_eq(mp_omega_host(2), false, "a battle is on: refused");
+    global.mp_bt_hcur = 0;
+    mp_ut_clear();
+    mp_ut_eq(mp_omega_host(2), true, "the host sends the Omega-Warp");
+    var om = mp_ut_msgs(63);
+    mp_ut_eq(array_length(om), 1, "one OMEGA to everybody");
+    if (array_length(om) == 1) { var r = mp_ut_rd(om[0].b, [buffer_u16, buffer_u16, buffer_f32, buffer_f32]); mp_ut_eq([om[0].target, r[1], r[2], r[3]], [0, room, ox + 60, oy], "Kris's room and position"); }
+    mp_ut_ok(array_length(mp_ut_msgs(2)) >= 1, "the world state goes first (snapshot)");
+    mp_ut_eq(mp_omega_host(2), false, "again within 5 s: refused");
+    mp_omega_step();
+    mp_ut_eq([m.x, m.y], [ox + 60, oy], "the host's own player is brought to Kris");
+    // a guest: the same number twice is applied once; a busy game waits
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    m.x = ox; m.y = oy;
+    global.mp_omega_seen = 0; global.mp_omega_pending = undefined;
+    global.interact = 0;
+    var ob = mp_ut_pb();
+    buffer_write(ob, buffer_u16, 7); buffer_write(ob, buffer_u16, room); buffer_write(ob, buffer_f32, ox + 30); buffer_write(ob, buffer_f32, oy + 10);
+    buffer_write(ob, buffer_u8, global.darkzone); buffer_write(ob, buffer_u8, 0); buffer_write(ob, buffer_u8, 1);
+    mp_omega_on(2, mp_ut_go(ob));
+    mp_ut_eq(global.mp_omega_pending, undefined, "an OMEGA from a guest is not the host's");
+    mp_omega_on(1, mp_ut_go(ob));
+    mp_ut_ok(!is_undefined(global.mp_omega_pending), "the host's OMEGA is taken");
+    mp_omega_step();
+    mp_ut_eq([m.x, m.y], [ox + 30, oy + 10], "applied: we stand at Kris");
+    m.x = ox; m.y = oy;
+    mp_omega_on(1, mp_ut_go(ob));
+    mp_omega_step();
+    mp_ut_eq([m.x, m.y], [ox, oy], "the same Omega-Warp again: nothing");
+    buffer_delete(ob);
+    mp_omega_take({ seq: 8, rm: room, x: ox + 5, y: oy, dark: 0, facing: 0, kris: 1, t: current_time - 11000 });
+    mp_omega_step();
+    mp_ut_eq([m.x, global.mp_omega_pending], [ox, undefined], "too old (10 s busy): dropped");
+    m.x = ox; m.y = oy;
+    global.interact = keep_int;
+}
+
+function mp_ut10_f3_noclip()
+{
+    var m = obj_mainchara;
+    var ox = m.x, oy = m.y, keep_int = global.interact, keep_dz = global.darkzone;
+    global.interact = 0; global.darkzone = 0;
+    for (var i = 0; i < 10; i++) { global.input_held[i] = 0; global.input_pressed[i] = 0; }
+    global.input_held[1] = 1;                        // right
+    mp_noclip_step();
+    mp_ut_eq([m.x, m.y], [ox + 3, oy], "noclip: our player moves through anything");
+    mp_ut_eq(global.input_held[1], 0, "...and the game gets no direction key (its own walls do not apply)");
+    global.input_held[0] = 1; global.input_held[5] = 1;     // down, running
+    mp_noclip_step();
+    mp_ut_eq([m.x, m.y], [ox + 3, oy + 6], "running: twice as fast");
+    global.input_held[5] = 0;
+    global.interact = 1; global.input_held[1] = 1;
+    mp_noclip_step();
+    mp_ut_eq([m.x, global.input_held[1]], [ox + 3, 1], "busy (text, menu): noclip does nothing");
+    global.input_held[1] = 0;
+    var f = global.mp_f3;
+    var h0 = f.hit, n0 = f.noclip, t0 = f.tags, q0 = f.help;
+    mp_debug_combo("B"); mp_debug_combo("N"); mp_debug_combo("H"); mp_debug_combo("Q");
+    mp_ut_eq([f.hit, f.noclip, f.tags, f.help], [!h0, !n0, !t0, !q0], "F3+B / N / H / Q toggle");
+    mp_debug_combo("B"); mp_debug_combo("N"); mp_debug_combo("H"); mp_debug_combo("Q");
+    mp_ut_eq(array_length(mp_debug_help()), 8, "F3+Q lists every combination");
+    m.x = ox; m.y = oy; global.interact = keep_int; global.darkzone = keep_dz;
+}

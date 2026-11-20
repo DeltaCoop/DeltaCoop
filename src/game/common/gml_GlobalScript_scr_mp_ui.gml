@@ -186,6 +186,7 @@ function mp_draw_gui()
         mp_ui_text(8 * s, y0 + (36 * s), "phase " + string(l.phase) + " " + l.backend + "  " + l.status, k, c_ltgray);
     }
 
+    mp_debug_draw_gui(s);                               // F3 (scr_mp_debug)
     if (!global.mp_menu_open) { draw_set_color(c_white); exit; }
 
     var pw = 400 * s;

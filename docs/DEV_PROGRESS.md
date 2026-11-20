@@ -852,6 +852,38 @@ room is already interpolated (the sidecar's feed + the puppet's ease) but was no
 | `spec_camera_lag` (the same, 100 ms latency + 100 ms jitter, 20% loss) | Simulated | 5/5; **old behaviour planted: 4/5 — steps up to 18.7 px a frame (jumps); new: at most 9 px** |
 | Real two-PC | — | **Not tested** |
 
+### Milestone 32 — F3 debug overlay and key combinations (task 4)
+
+New `scr_mp_debug.gml`. F3 alone toggles the information (on release, Minecraft-style); while F3 is held:
+Q the list of combinations, B hitboxes (our player, the other players' puppets with the shared Kris box, followers,
+NPC-like objects), N noclip, H labels (players with status and position, puzzle props by key, NPCs), P warp to Kris,
+O Omega-Warp. Works in single player too (warps say "not in a multiplayer game").
+- **Information shown is measured, never made up.** FPS (real / drawn), TPS (steps counted per second / the game
+  speed), chapter, room, position, facing, plot, interact, party, session (role, world, watching), battle and scene
+  state, each other player (present / not responding / offline, room, link). From the helper (new sidecar → game
+  message **0x89 DIAG**, once a second): RTT (`CoopSession`'s measured round trip; −1 → "N/A"), backend, the local
+  Steam ID, and per player the link as Steam reports it (`ISteamNetworking.GetP2PSessionState`: active / connecting,
+  **Steam relay or direct**, bytes queued, session error; other clients: "through the host"; the UDP backend: "N/A
+  (UDP backend, no Steam)"). **Relay location: N/A** — the classic P2P API in use does not expose it. A report older
+  than 3 s shows N/A. IP addresses are never shown.
+- **Noclip** moves only this game's own player (the game gets no direction keys, so its wall checks do nothing; the
+  position is sent to the others as always); only while free to walk.
+- **F3 + P:** to Kris (same room: placed; another room: the room follow). **F3 + O (Omega-Warp, host-authoritative):**
+  any player asks (message 62); the host refuses during a battle or a scene, without a Kris present with a position
+  reported in a valid room within 2 s, or within 5 s of the last one; else it sends its world (snapshot) to everyone,
+  then OMEGA (message 63, numbered: Kris's room and position). Each game applies a number once, when it is free (not in
+  a battle, scene or text; at most 10 s later); Kris's own game stays. Neither warp can run during scenes, text,
+  battles, menus or the pre-game; P is refused within 2 s of the last one.
+- Lint: a call's result indexed directly (`f(x)[0]`) is now reported (it does not compile with the patcher).
+
+| Test | Category | Result |
+|---|---|---|
+| C#: `SendDiag` bytes (fixture `diag`, `diag_none`) | Unit (C#) | 45/45 |
+| GML unit: the DIAG fixture read by the game; RTT / Steam id N/A when missing or stale; relay N/A; warp refusals (no session, busy, stale Kris, Kris offline, we are Kris, repeat) and the same-room / other-room warp; Omega: refused in a battle, sent once (snapshot first), the host's own player moved, repeated / from a guest / too old → nothing, Kris stays; noclip moves through, takes the game's direction keys, does nothing while busy; combinations toggle; the list has every combination | Game (unit) | ch1 774 |
+| `f3_debug` (guest: overlay with the helper's report "udp / 31 ms"; walking up stops at y 190, with noclip reaches y −54; F3+P to Kris; F3+O → the host's Omega-Warp #1 applied; F3+O during a battle → refused) + screenshots of the overlay, hitboxes and labels | Verified locally | 8/8 |
+| Steam fields with the Steam backend (Steam ID, relay / direct) | — | **Not tested** (needs Steam; the UDP backend shows N/A) |
+| Real two-PC | — | **Not tested** |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

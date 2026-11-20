@@ -22,7 +22,7 @@ public sealed class GameBridge : IDisposable
     public const byte GHello = 0x01, GState = 0x02, GCreate = 0x03, GJoin = 0x04, GReady = 0x05, GInvite = 0x06,
                       GPickChar = 0x08, GConfig = 0x09, GStart = 0x0A, GLeave = 0x0B, GMsg = 0x0C, GUnstart = 0x0D, GPrefs = 0x0E, GLog = 0x0F;
     // sidecar -> game
-    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85, SMsg = 0x86, SPeer = 0x87, SPrefs = 0x88;
+    public const byte SWelcome = 0x81, SUpsert = 0x82, SRemove = 0x83, SLobby = 0x84, SFriends = 0x85, SMsg = 0x86, SPeer = 0x87, SPrefs = 0x88, SDiag = 0x89;
     public const byte LocalProtoVersion = 2;
 
     /// <summary>A decoded command from the game.</summary>
@@ -116,6 +116,16 @@ public sealed class GameBridge : IDisposable
     });
 
     public void SendPrefs(string json) => SendToGame(w => { w.U8(SPrefs); w.CStr(json); });
+
+    /// <summary>0x89 (once a second, for the debug overlay): s32 RTT in ms (-1 = not measured), backend, our id
+    /// text, then per peer: pid, link text.</summary>
+    public void SendDiag(int rttMs, string backend, string localId, IReadOnlyList<(byte pid, string link)> peers) => SendToGame(w =>
+    {
+        int n = Math.Min(peers.Count, 8);
+        w.U8(SDiag); w.U32(unchecked((uint)rttMs)); w.CStr(backend); w.CStr(localId);
+        w.U8((byte)n);
+        for (int i = 0; i < n; i++) { w.U8(peers[i].pid); w.CStr(peers[i].link); }
+    });
 
     public void SendRemove(byte pid) => SendToGame(w => { w.U8(SRemove); w.U8(pid); });
     public void SendPeerEvent(byte pid, bool joined) => SendToGame(w => { w.U8(SPeer); w.U8(pid); w.U8(joined ? (byte)1 : (byte)0); });

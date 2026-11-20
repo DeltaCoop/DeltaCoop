@@ -26,7 +26,7 @@ public sealed class CoopRuntime
     private string _status = "";
     private byte _welcomedPid;
     private int _seenHello;
-    private double _lastUpsert, _lastLobbyPush, _lastFriendsPush;
+    private double _lastUpsert, _lastLobbyPush, _lastFriendsPush, _lastDiagPush;
     private bool _lobbyPushDue = true, _gameSeen;
     private int _stateLogged;
     private byte _lastPhase = 255;
@@ -120,6 +120,19 @@ public sealed class CoopRuntime
 
         if (_role == Role.Host && _bridge.GameConnected && _bridge.GameContext == 0 && t - _lastFriendsPush >= 2.0)
         { _lastFriendsPush = t; _bridge.SendFriends(_backend.Friends()); }
+
+        // the in-game debug overlay (F3): measured values only
+        if (_bridge.GameConnected && t - _lastDiagPush >= 1.0)
+        {
+            _lastDiagPush = t;
+            var peers = new List<(byte, string)>();
+            if (_session != null)
+                foreach (var kv in _session.Remotes)
+                    peers.Add((kv.Key, !kv.Value.Online ? "offline"
+                        : _session.TryGetDirectKey(kv.Key, out var key) ? _backend.PeerLink(key) : "through the host"));
+            int rtt = _session is null || _session.RttMs < 0 ? -1 : (int)Math.Round(_session.RttMs);
+            _bridge.SendDiag(rtt, _backend.Kind, _backend.LocalIdText, peers);
+        }
     }
 
     // 0 idle, 1 creating, 2 hosting, 3 joining, 4 connected (client), 5 host lost

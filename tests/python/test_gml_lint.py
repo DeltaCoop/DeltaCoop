@@ -81,6 +81,13 @@ class RuleTests(unittest.TestCase):
         self.assertIn("accessor", self.lint("function mp_b(m) { var v = m[? \"k\"]; }").kinds())
         self.assertIn("accessor", self.lint("function mp_b(a) { a[@ 0] = 1; }").kinds())
 
+    def test_indexing_a_calls_result(self):
+        """0.10: f(x)[0] does not compile with the patcher ("Invalid expression on accessor")."""
+        m = self.lint("function mp_b(a) { var v = mp_c(a)[0]; }\nfunction mp_c(a) { return [a]; }")
+        self.assertIn("accessor", m.kinds())
+        m = self.lint("function mp_b(a) { var r = mp_c(a); var v = r[0]; }\nfunction mp_c(a) { return [a]; }")
+        self.assertEqual(m.kinds(), [])
+
     def test_message_without_dispatch_case(self):
         m = self.lint("function mp_b() { var b = mp_msg_begin(99); }\nfunction mp_msg_begin(t) { return 0; }")
         self.assertIn("msg-dispatch", m.kinds())

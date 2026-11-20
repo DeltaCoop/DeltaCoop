@@ -46,6 +46,7 @@ function mp_init()
     mp_sdk_init();
     mp_replay_init();
     mp_shop_init();
+    mp_debug_init();
     mp_live_init();
     mp_save_init();
     mp_prop_init();
@@ -128,6 +129,7 @@ function mp_step_end()
     mp_overworld_gameover();
     mp_ev_step();
     mp_ev_release_held();
+    mp_omega_step();
     mp_spec_follow();
     mp_chars_step_end();
     mp_world_step_end();
@@ -389,6 +391,7 @@ function mp_link_on_data(buf, size)
             break;
 
         case 0x88: mp_prefs_receive(buffer_read(buf, buffer_string)); break;
+        case 0x89: mp_diag_on(buf); break;
     }
 }
 
