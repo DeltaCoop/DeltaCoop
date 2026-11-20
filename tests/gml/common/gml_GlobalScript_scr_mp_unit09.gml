@@ -201,6 +201,27 @@ function mp_ut09_diverged()
     e.wait = 50;
     ds_map_replace(global.mp_dlg_at, 1, { key: "theirs", page: 0, t: current_time - 1000 });
     mp_ut_ok(!mp_dlg_diverged(e), "not before 5 s");
+
+    // ...and it is really moved on: the catch-up presses Z for it (full run 2026-11-20, story_disconnect:
+    // the gate gave the guest's stranded copy back to its player and skipped the catch-up, so it stayed)
+    var w = instance_create_depth(-500, -500, 0, obj_mp_remote);
+    w.halt = 1; w.msgno = 1; w.siner = 5; w.mp_mirror = false;
+    var oldtr = global.mp_dlg_tracked;
+    e = { inst: w, key: "ours", page: 1, halt: 1, begun: true, wait: 50, at_sent: 1, at_t: 0, open_t: current_time - 9000 };
+    global.mp_dlg_tracked = [e];
+    ds_map_replace(global.mp_dlg_at, 1, { key: "ours", page: 1, t: current_time - 100 });
+    global.mp_dlg_catch_t = global.mp_frames - 20; global.input_pressed[4] = 0;
+    mp_dlg_catch_up();
+    mp_ut_eq(global.input_pressed[4], 0, "the lead shows our page: no press");
+    e.wait = 160;
+    ds_map_replace(global.mp_dlg_at, 1, { key: "theirs", page: 0, t: current_time - 100 });
+    global.mp_dlg_catch_t = global.mp_frames - 20; global.input_pressed[4] = 0;
+    mp_dlg_catch_up();
+    mp_ut_eq(global.input_pressed[4], 1, "the lead shows another text: our copy is moved on (Z)");
+    mp_ut_ok(variable_struct_exists(e, "dlog"), "logged once");
+    global.input_pressed[4] = 0;
+    global.mp_dlg_tracked = oldtr;
+    instance_destroy(w);
 }
 
 // ---------------------------------------------------------------- saves (issue 2)

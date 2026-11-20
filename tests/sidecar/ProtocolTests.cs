@@ -58,7 +58,7 @@ public static class ProtocolTests
     {
         var p = Packet.Write(MsgType.Ping, 3, 0x0102, w => w.U32(77), flags: 5);
         Assert.Eq(p.Length, Wire.HeaderSize + 4, "size");
-        Assert.Eq(Convert.ToHexString(p.AsSpan(0, Wire.HeaderSize)).ToLowerInvariant(), "4443" + "0800" + "05" + "05" + "03" + "0201", "magic DC, version 8, type, flags, sender, seq");
+        Assert.Eq(Convert.ToHexString(p.AsSpan(0, Wire.HeaderSize)).ToLowerInvariant(), "4443" + "0900" + "05" + "05" + "03" + "0201", "magic DC, version 9, type, flags, sender, seq");
         Assert.True(Packet.TryReadHeader(p, out var h, out var ver, out var off), "parses");
         Assert.Eq(h, new Header(MsgType.Ping, 5, 3, 0x0102), "header");
         Assert.Eq(ver, Wire.ProtocolVersion, "version");

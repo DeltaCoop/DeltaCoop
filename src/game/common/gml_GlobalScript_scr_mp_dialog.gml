@@ -228,11 +228,9 @@ function mp_dlg_input()
             if (tr[i].wait == 601) mp_log("dialogue: no answer from the Kris player for 20 s - you may continue this text yourself");
             exit;
         }
-        if (instance_exists(tr[i].inst) && !tr[i].inst.mp_mirror && mp_dlg_diverged(tr[i]))
-        {
-            if (tr[i].wait == 151) mp_log("dialogue: the Kris player is showing another text - you may continue this one yourself");
-            exit;
-        }
+        // (a copy whose text the lead is not showing - mp_dlg_diverged - is moved on by
+        // mp_dlg_catch_up below; an early exit here skipped that and left a guest that missed
+        // the host's page turns during a disconnect on its page: story_disconnect, 0.9 run)
     }
     // not the authority: no own Z / X / C while text is up, arrows only outside choices
     global.input_pressed[4] = 0; global.input_pressed[5] = 0; global.input_pressed[6] = 0;
