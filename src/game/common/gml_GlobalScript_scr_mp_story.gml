@@ -240,7 +240,11 @@ function mp_ev_step()
     // 1) a scripted event took control in our game. A short loss of control is not a
     //    scene (an overworld bullet hit stuns the player for 7 frames with interact = 1),
     //    so a candidate is confirmed after 15 frames, or as soon as a text box opens.
-    if (!global.mp_ev_local && global.mp_ev_cand < 0 && prev == 0 && it == 1 && instance_exists(obj_mainchara)
+    //    From free (0) - or straight from a door (3): a scene whose Create takes control as the room starts
+    //    (a door leaves interact = 3; the new room's player resets it to 0 unless the scene took it first).
+    //    Those room-entry scenes were never shared (playtest 2026-11-20 evening: the castle-front Lancer scene
+    //    ran in each game on its own - tools/scan_scene_triggers.py lists them, docs/SCENE_TRIGGERS.md).
+    if (!global.mp_ev_local && global.mp_ev_cand < 0 && (prev == 0 || prev == 3) && it == 1 && instance_exists(obj_mainchara)
         && !global.mp_dlg_froze && !mp_dlg_mirror_active() && !mp_pre_active())
     {
         global.mp_ev_cand = 0;

@@ -137,3 +137,54 @@ def _check_getchar_twice(ck, A, B, C, ta, tb, tc):
 CHECKS.update({"getchar_twice": _check_getchar_twice})
 
 
+# ---------------------------------------------------------------- milestone 39: real rooms (roadmap 2 and 4)
+
+SCENARIOS.update({
+    # Roadmap 2 (puzzles in their real rooms): chapter 1's eye-lever puzzle in its own room (the screenshot at
+    # 19:11 showed the levers). Kris (host) pulls the middle lever, Susie's player (guest) the right one; the
+    # three eyes must read the same in both games after each pull, and the solved puzzle (glass block gone)
+    # must be the same in both.
+    "eyepuzzle_real": dict(
+        seconds=95,
+        A=_A_K + "warp:room_dark_eyepuzzle;wait:120;dump:E0;logvar:obj_darkeyepuzzle_switch:x;until:flag:638:1;faceobjn:obj_darkeyepuzzle_switch:700:u;wait:5;press:z;wait:45;dump:E1;flag:634:1;"
+                 "until:flag:635:1;wait:60;dump:E2;wait:150;dump:E3;wait:900",
+        B=_B_S + "warp:room_dark_eyepuzzle;wait:120;dump:E0;flag:638:1;until:flag:634:1;wait:30;dump:E1;faceobjn:obj_darkeyepuzzle_switch:810:u;wait:5;press:z;"
+                 "wait:10;flag:635:1;wait:60;dump:E2;wait:150;dump:E3;wait:900",
+    ),
+    # Milestones 39 + 37, the playtest's own scene: chapter 1's castle front. Kris (host) and the watching Susie
+    # player (guest; Susie joins the party in this scene) come through the door; the scene takes control in its
+    # Create, adds Susie (scr_getchar(2)) and starts the Lancer fight. Both games must share the scene and fight
+    # with Kris and ONE Susie (playtest 19:15: Kris, Susie, Susie in both games).
+    "lancer_scene_real": dict(
+        seconds=260,
+        A=_A_K.replace("party:1:2:3;", "party:1:0:0;") + "doorwarp:room_castle_front:1;wait:30;dump:L0;autoz:5000;"
+                 "until:choice;wait:40;press:r;wait:5;press:z;until:nochoice;wait:30;until:choice;wait:40;press:r;wait:5;press:z;until:battle;wait:90;dump:L1;wait:600",
+        B=_B_S + "doorwarp:room_castle_front:1;wait:30;dump:L0;autoz:5000;"
+                 "until:choice;wait:40;press:r;wait:5;press:z;until:nochoice;wait:30;until:choice;wait:40;press:r;wait:5;press:z;until:battle;wait:90;dump:L1;wait:600",
+    ),
+})
+SCENARIOS["eyepuzzle_real_lag"] = dict(SCENARIOS["eyepuzzle_real"], lag="100,100", loss=20)
+SCENARIOS["lancer_scene_real_lag"] = dict(SCENARIOS["lancer_scene_real"], lag="150,100", loss=10, seconds=300)
+
+
+def _check_eyepuzzle(ck, A, B, C, ta, tb, tc):
+    e = {k: (_f(A.get(k), "eyes"), _f(B.get(k), "eyes")) for k in ("E0", "E1", "E2", "E3")}
+    print(f"  eyepuzzle_real: eyes host/guest {e}; block host {_f(A.get('E3'), 'eblock')} guest {_f(B.get('E3'), 'eblock')}")
+    ck("both games are in the puzzle's room with the eyes closed", e["E0"] == ("000", "000"))
+    ck("Kris's pull (middle lever) shows the same in both games", e["E1"][0] == e["E1"][1] and e["E1"][0] != "000")
+    ck("the guest's pull (right lever) shows the same in both games", e["E2"][0] == e["E2"][1] and e["E2"] != e["E1"])
+    ck("the puzzle is solved in both games (all eyes open, the glass block gone)",
+       e["E3"] == ("111", "111") and _f(A.get("E3"), "eblock") == "0" and _f(B.get("E3"), "eblock") == "0")
+
+
+def _check_lancer_scene(ck, A, B, C, ta, tb, tc):
+    print(f"  lancer_scene_real: party host {_f(A.get('L1'), 'party')} guest {_f(B.get('L1'), 'party')}; heroes host {_f(A.get('L1'), 'heroes')} guest {_f(B.get('L1'), 'heroes')}")
+    ck("the castle-front scene is shared (a party story event in room_castle_front)",
+       re.search(r"story event (starts here in room_castle_front|\d+ by P\d)", ta + tb) is not None and "host: story event" in ta)
+    ck("the Lancer fight began in both games", A.get("L1") is not None and B.get("L1") is not None)
+    ck("party Kris, Susie in both games (no second Susie)", _f(A.get("L1"), "party") == "1,2,0" and _f(B.get("L1"), "party") == "1,2,0")
+    ck("two heroes in the battle in both games", _f(A.get("L1"), "heroes") == "2" and _f(B.get("L1"), "heroes") == "2")
+
+
+CHECKS.update({"eyepuzzle_real": _check_eyepuzzle, "eyepuzzle_real_lag": _check_eyepuzzle,
+               "lancer_scene_real": _check_lancer_scene, "lancer_scene_real_lag": _check_lancer_scene})

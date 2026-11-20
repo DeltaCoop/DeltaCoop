@@ -293,6 +293,7 @@ function mp_unit_run()
         ["story: a battle intro is not a scene", mp_ut10b_touch_not_scene],
         ["party: a character joins once", mp_ut10b_getchar],
         ["chars: a hidden player shows no SOUL in bullet areas", mp_ut10b_hidden_soul],
+        ["story: room-entry scenes are scenes", mp_ut10b_room_entry_scene],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

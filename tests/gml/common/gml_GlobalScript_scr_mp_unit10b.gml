@@ -207,3 +207,23 @@ function mp_ut10b_hidden_soul()
     with (p) { battlemode = keep_mode; battlealpha = keep_a; battleheart.image_alpha = keep_a; }
 }
 
+// ---------------------------------------------------------------- milestone 39: room-entry scenes are scenes
+
+function mp_ut10b_room_entry_scene()
+{
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    // through a door (interact 3) into a room whose scene takes control in its Create (interact 1)
+    global.mp_ev_cand = -1; global.mp_ev_local = false;
+    global.mp_ev_prev_interact = 3; global.interact = 1;
+    mp_ev_step();
+    mp_ut_eq(global.mp_ev_cand >= 0, true, "door (3) -> scene (1) as the room starts: a scene candidate (was: never noticed)");
+    // an ordinary door: 3 -> 0, nothing
+    global.mp_ev_cand = -1; global.mp_ev_prev_interact = 3; global.interact = 0;
+    mp_ev_step();
+    mp_ut_eq(global.mp_ev_cand, -1, "an ordinary door is not a scene");
+    // a menu (5) giving way to text is not a party scene
+    global.mp_ev_cand = -1; global.mp_ev_prev_interact = 5; global.interact = 1;
+    mp_ev_step();
+    mp_ut_eq(global.mp_ev_cand, -1, "the menu's own text (5 -> 1) is not a party scene");
+    global.mp_ev_cand = -1; global.interact = 0; global.mp_ev_prev_interact = 0;
+}
