@@ -398,6 +398,10 @@ function mp_test_step()
                 // f3 = the F3 key alone (the overlay); f3:Q / B / N / H / P / O = F3 + that key (the real key cannot be held by a script)
                 if (array_length(c) > 1) mp_debug_combo(c[1]); else global.mp_f3.overlay = !global.mp_f3.overlay;
                 break;
+            case "getchar":
+                // getchar:N - the game's own scr_getchar(N), as a scene adding a party member runs it
+                scr_getchar(real(c[1]));
+                break;
             case "call":
                 var fnc = asset_get_index(c[1]);
                 if (fnc >= 0) script_execute(fnc); else mp_log("TEST call: no function " + c[1]);

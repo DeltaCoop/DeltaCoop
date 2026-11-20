@@ -942,3 +942,45 @@ function mp_equip_denied()
     try { mp_equip_denied_do(); }
     catch (e) { mp_error("mp_equip_denied", e);  }
 }
+
+
+// ---------------------------------------------------------------- a character joins the party once
+
+/// scr_getchar (common.hooks): is character `c` (a number, or chapter 3+'s names "susie", "su", ...) already in
+/// the party? In a session the second add is skipped - it can only come from a scene copy that ran after the
+/// shared world already had the character (playtest 2026-11-20 evening: party Kris, Susie, Susie in the Lancer
+/// fight, in both games). Outside a session: false (the game's own behaviour).
+function mp_getchar_dup(c)
+{
+    try
+    {
+        if (!mp_active() || !variable_global_exists("char")) return false;
+        var ch = mp_char_index_of(c);
+        if (ch <= 0) return false;
+        for (var i = 0; i < 3; i++)
+            if (global.char[i] == ch)
+            {
+                mp_log("party: " + mp_char_name(ch) + " is already in the party (slot " + string(i) + ") - not added twice");
+                return true;
+            }
+    }
+    catch (e) { mp_error("mp_getchar_dup", e); }
+    return false;
+}
+
+/// A character as scr_getchar takes it: 1-4, or chapter 3+'s names. 0 = not a character.
+function mp_char_index_of(c)
+{
+    if (is_string(c))
+    {
+        switch (string_lower(c))
+        {
+            case "kr": case "kris": return 1;
+            case "su": case "susie": return 2;
+            case "ra": case "ralsei": return 3;
+            case "no": case "noelle": return 4;
+        }
+        return 0;
+    }
+    return is_real(c) || is_int32(c) || is_int64(c) ? floor(c) : 0;
+}

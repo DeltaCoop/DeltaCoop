@@ -114,3 +114,26 @@ def _check_battle_touch_host(ck, A, B, C, ta, tb, tc):
 CHECKS.update({"battle_touch_host": _check_battle_touch_host})
 
 
+# ---------------------------------------------------------------- milestone 37: a character joins once
+
+SCENARIOS.update({
+    # The shared world already has Susie when the guest's copy of a scene adds her (the Lancer fight: party
+    # Kris, Susie, Susie in both games).
+    "getchar_twice": dict(
+        seconds=70,
+        A=_A_K + "party:1:0:0;wait:90;getchar:2;wait:10;flag:632:1;until:flag:633:1;wait:60;dump:P1;wait:900",
+        B=_B_S + "until:flag:632:1;wait:45;dump:P0;getchar:2;wait:10;flag:633:1;wait:60;dump:P1;wait:900",
+    ),
+})
+
+
+def _check_getchar_twice(ck, A, B, C, ta, tb, tc):
+    print(f"  getchar_twice: guest before {_f(B.get('P0'), 'party')}, after: host {_f(A.get('P1'), 'party')} guest {_f(B.get('P1'), 'party')}")
+    ck("the guest had Susie from the shared world before its own scr_getchar(2)", _f(B.get("P0"), "party") == "1,2,0")
+    ck("the guest's party stays Kris, Susie (no second Susie)", _f(B.get("P1"), "party") == "1,2,0")
+    ck("the host's party stays Kris, Susie", _f(A.get("P1"), "party") == "1,2,0")
+
+
+CHECKS.update({"getchar_twice": _check_getchar_twice})
+
+

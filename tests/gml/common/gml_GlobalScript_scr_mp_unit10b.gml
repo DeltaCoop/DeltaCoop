@@ -171,3 +171,26 @@ function mp_ut10b_touch_not_scene()
     global.mp_ev_cand = -1; global.interact = 0; global.mp_ev_prev_interact = 0; global.mp_bt_touch_frame = -1000;
 }
 
+// ---------------------------------------------------------------- milestone 37: a character joins once
+
+function mp_ut10b_getchar()
+{
+    var keep = [global.char[0], global.char[1], global.char[2]];
+    // the playtest: the shared world already has Susie when our copy of the Lancer scene adds her
+    mp_ut_session(2, 2, [[1, 2, true], [2, 1, true]]);
+    mp_ut10_party([1, 2, 0]);
+    scr_getchar(2);
+    mp_ut_eq([global.char[0], global.char[1], global.char[2]], [1, 2, 0], "Susie already in the party: not added a second time (was: Kris, Susie, Susie)");
+    scr_getchar(3);
+    mp_ut_eq([global.char[0], global.char[1], global.char[2]], [1, 2, 3], "a new character still joins");
+    mp_ut_eq([mp_char_index_of("susie"), mp_char_index_of("RA"), mp_char_index_of(4), mp_char_index_of("x")], [2, 3, 4, 0], "chapter 3+ names are understood");
+    mp_ut10_party([1, 3, 0]);
+    mp_ut_eq(mp_getchar_dup("ralsei"), true, "by name too");
+    // no session: the game's own behaviour, unchanged
+    mp_ut_fresh();
+    mp_ut10_party([1, 2, 0]);
+    scr_getchar(2);
+    mp_ut_eq([global.char[0], global.char[1], global.char[2]], [1, 2, 2], "single player: scr_getchar exactly as the game wrote it");
+    mp_ut10_party(keep);
+}
+

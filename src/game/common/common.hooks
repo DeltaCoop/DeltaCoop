@@ -418,3 +418,14 @@ $1
     if (mp_load_refused("scr_load_prev_chapter_file")) return;
 [end]
 [chapters all]
+
+;; A character joins the party once (playtest 2026-11-20 evening, the Lancer fight: Kris, Susie, Susie).
+;; Each game runs the scene that adds Susie (scr_getchar(2)); when the shared world's char[1] = 2 reached a
+;; game before its own copy of the scene got there, the copy put Susie into the next free slot as well.
+;; In a session scr_getchar does nothing for a character already in the party (single player: unchanged).
+[regex gml_GlobalScript_scr_getchar]
+(function scr_getchar\(arg0\)\s*\{)
+[with]
+$1
+    if (mp_getchar_dup(arg0)) return;
+[end]
