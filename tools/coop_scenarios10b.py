@@ -54,3 +54,33 @@ CHECKS.update({"follow_gap": _check_follow_gap, "follow_gap_spec": _check_follow
                "follow_gap_lag": lambda *a: _check_follow_gap(*a, same=16)})
 
 
+# ---------------------------------------------------------------- milestone 35: ready while watching a scene
+
+SCENARIOS.update({
+    # The playtest's softlock. Kris's player (guest) opens a party scene; the host's game cannot run it and
+    # watches. The scene's battle (no enemy touched) opens the ready check; the host's Susie is a fighter and
+    # must be able to press Z while its game watches the scene.
+    "ready_watching": dict(
+        seconds=90,
+        A=_A_S + "setopt:5;until:rdactive;wait:40;dump:W0;press:z;wait:20;dump:W1;until:battle;wait:30;dump:W2;wait:900",
+        B=_B_K + "wait:60;talk:* A scene starts./;until:dlg;wait:150;press:z;wait:3;battle:4;until:rdactive;wait:30;press:z;"
+                 "until:battle;wait:30;dump:W2;wait:900",
+    ),
+})
+
+
+def _check_ready_watching(ck, A, B, C, ta, tb, tc):
+    w0 = A.get("W0") or ""
+    ck("the host's game watches the guest's scene when the ready check opens", (_f(w0, "ev") or "").startswith("1") and (_f(w0, "ev") or "").endswith("1"))
+    # W0: the check is open and the host has not confirmed (rd=10); the host presses Z; the check passes only
+    # once every fighter confirmed, so "passed" after W0 is the host's own Z getting through
+    i0, ip = ta.find("DUMP W0"), ta.find("ready check passed")
+    ck("the check was open and waiting for the host at W0", (_f(w0, "rd") or "") == "10")
+    ck("the host (Susie, a fighter) confirmed with Z while watching: the check passed after W0", i0 >= 0 and ip > i0)
+    ck("the battle started in both games", "battle started" in ta + tb or ("W2" in A and "W2" in B))
+    ck("both games reached the battle", A.get("W2") is not None and B.get("W2") is not None)
+
+
+CHECKS.update({"ready_watching": _check_ready_watching})
+
+

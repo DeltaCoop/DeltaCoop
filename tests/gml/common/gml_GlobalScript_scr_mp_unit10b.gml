@@ -65,3 +65,43 @@ function mp_ut10b_team_kris()
     ds_map_clear(global.mp_team_buf); global.mp_team_room = -1; global.mp_team_last = -1;
 }
 
+// ---------------------------------------------------------------- milestone 35: ready while watching a scene
+
+function mp_ut10b_ready_watching()
+{
+    // the playtest: the host plays Susie and watches Kris's scene (its copy did not start); the scene's
+    // battle opens the ready check; Susie is in the party, so the host is asked
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);
+    global.mp_ev = { id: 38, phase: 1, owner: 2, rm: room, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+    global.mp_ev_local = false; global.mp_ev_watch = true;
+    global.mp_rd = { active: 1, key: "battle:13:66", label: "A big battle is starting", members: [{ pid: 1, ready: 0 }, { pid: 2, ready: 1 }], done: 0, nonce: 1 };
+    global.mp_rd_mine = false;
+    global.input_pressed[4] = 1; global.input_held[4] = 1;
+    mp_input_gate();
+    mp_ut_eq(global.mp_rd_mine, true, "Z confirms the ready check while our game watches the scene (was: taken by the scene gate - softlock)");
+    mp_ut_eq(global.input_pressed[4], 0, "...and the Z goes no further");
+    global.input_pressed[5] = 1;
+    mp_input_gate();
+    mp_ut_eq(global.mp_rd_mine, false, "X takes it back");
+    // not asked (not in this fight): Z is not ours to take
+    global.mp_rd.members = [{ pid: 2, ready: 1 }];
+    global.input_pressed[4] = 1;
+    mp_ready_input();
+    mp_ut_eq([global.mp_rd_mine, global.input_pressed[4]], [false, 1], "a player the check does not ask keeps their keys");
+    global.mp_rd = { active: 0, key: "", label: "", members: [], done: 0, nonce: 0 };
+    // the scene's battle: arrows and Z are the battle's, not taken by the scene gate
+    var keep = variable_global_exists("fighting") ? global.fighting : 0;
+    global.fighting = 1;
+    for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
+    global.input_held[0] = 1; global.input_pressed[4] = 1;
+    mp_ev_input();
+    mp_ut_eq([global.input_held[0], global.input_pressed[4]], [1, 1], "in the scene's battle the scene gate leaves the keys alone");
+    global.fighting = 0;
+    mp_ev_input();
+    mp_ut_eq([global.input_held[0], global.input_pressed[4]], [0, 0], "outside the battle a watching player still cannot walk off");
+    global.fighting = keep;
+    global.mp_ev = { id: 0, phase: 0, owner: 0, rm: -1, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+    global.mp_ev_watch = false;
+    for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
+}
+

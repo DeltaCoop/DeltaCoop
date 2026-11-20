@@ -149,6 +149,13 @@ function mp_test_dump(tag)
     with (obj_mp_remote)
         s += " remote[P" + string(pid) + "]=(" + string(round(net_x)) + "," + string(round(net_y)) + ") spr=" + ((net_sprite >= 0 && sprite_exists(net_sprite)) ? sprite_get_name(net_sprite) : "none")
            + " scale=" + string(net_xscale) + " depth=" + string(round(depth));
+    // scenes and the ready check (milestone 35), battles started from the world (milestone 36)
+    var ceo = asset_get_index("obj_chaseenemy");
+    var bbo = asset_get_index("obj_battleback");
+    s += " chase=" + string((ceo >= 0) ? instance_number(ceo) : -1) + " bb=" + string((bbo >= 0 && instance_exists(bbo)) ? 1 : 0)
+       + " ev=" + string(global.mp_ev.phase) + string(global.mp_ev_local ? 1 : 0) + string(global.mp_ev_watch ? 1 : 0)
+       + " rd=" + string(global.mp_rd.active) + string(global.mp_rd_mine ? 1 : 0)
+       + " it=" + (variable_global_exists("interact") ? string(global.interact) : "-");
     var hid = 0; var vis = 0;
     with (obj_caterpillarchara) { if (visible && image_alpha > 0) vis++; else hid++; }
     s += " followers=" + string(vis) + "v/" + string(hid) + "h";

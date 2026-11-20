@@ -321,6 +321,9 @@ function mp_ev_input()
 {
     var e = global.mp_ev;
     if (e.phase != 1 || e.rm != room || global.mp_ev_local) exit;
+    // A battle the scene started is played, not watched: the battle's own input rules decide (playtest
+    // 2026-11-20 evening: Kris's player watched the host's scene and fought its battle under "Watching the scene...").
+    if (mp_in_battle()) exit;
     // While text or a choice is up, the text rules decide (a watching Kris turns the
     // mirrored pages and picks; everybody votes with the arrows). Otherwise: no walking
     // away and no checking things until every game has finished the scene.

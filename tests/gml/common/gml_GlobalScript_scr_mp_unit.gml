@@ -288,6 +288,7 @@ function mp_unit_run()
         ["team: the host's followers", mp_ut10_team],
         ["chars: the followers' trail (Kris's network position)", mp_ut10b_trail],
         ["team: the Kris player's game keeps its followers", mp_ut10b_team_kris],
+        ["ready: confirm while watching a scene", mp_ut10b_ready_watching],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

@@ -391,7 +391,7 @@ function mp_draw_coop_gui(s)
             draw_set_alpha(1);
         }
     }
-    if (global.mp_ev.phase == 1 && global.mp_ev.rm == room && !global.mp_ev_local)
+    if (global.mp_ev.phase == 1 && global.mp_ev.rm == room && !global.mp_ev_local && !mp_in_battle())
     {
         draw_set_halign(fa_center);
         mp_ui_text(gw * 0.5, display_get_gui_height() - (30 * s), global.mp_ev_watch ? "Watching the scene..." : "Waiting for the others to finish the scene...", k, c_ltgray);
@@ -427,13 +427,16 @@ function mp_input_gate()
     if (mp_shop_gate()) exit;
     // before there is a player (Legend, intros): the host plays, everyone follows
     if (mp_pre_active()) { mp_pre_input(); exit; }
+    // the ready check first: a fighter who is watching the party's scene must still be able to confirm
+    // (playtest 2026-11-20 evening: the scene gate below took Z every frame - "can't press Z for ready",
+    // softlock). It takes only Z / X, only while a check that asks us is on screen.
+    mp_ready_input();
     mp_spec_input();
     mp_menu_gate();
     mp_ev_input();
     mp_bt_input();
     mp_dlg_input();
     mp_equip_input();
-    mp_ready_input();
     mp_exit_input();
 }
 
