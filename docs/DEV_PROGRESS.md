@@ -486,6 +486,14 @@ Packaging: `tools/build_package.py` now writes test builds to `builds/package_de
 only writes the release folder `builds/package` with `--release`, so the 0.7.1 release cannot be
 overwritten by accident. No development package has been built yet.
 
+## Development package 0.9.0-dev (2026-11-20)
+
+`python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;
+the packager's scan found no game files; no unit tests, scenarios, fixtures or examples inside (checked);
+the scripted test driver is inside but inert without `DELTACOOP_TEST`, as in 0.7.1/0.8. The 0.7.1 release
+folder, `package_dev_0.8.0` (your installed sidecar runs from it) and the backups were not touched. Both
+players need this package: protocol v9 does not talk to 0.8.
+
 ## Tasks that need you
 
 1. ~~Finish the regression~~ — done 2026-11-20: every scenario ran on 0.9 (see "Full suite after the
