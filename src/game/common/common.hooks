@@ -179,16 +179,18 @@ $1
     }
 [end]
 
-;; The enemy somebody touched starts the same battle in every game.
+;; The enemy somebody touched starts the same battle in every game. A guest's touch only asks the host
+;; (0.10): the fight starts in every game - the toucher's too - when the host's GO arrives.
 [optional prepend gml_Object_obj_chaseenemy_Other_10]
-mp_bt_touch(id);
+if (mp_bt_touch(id)) exit;
 [end]
 
 [optional prepend gml_Object_obj_overworldenemy_parent_Other_10]
-mp_bt_touch(id);
+if (mp_bt_touch(id)) exit;
 [end]
 
-;; Scripted (boss) battles can wait for a party ready check (host option).
+;; Every game's arena waits for the host's battle (GO) and its BEGIN (0.10); scripted (boss) battles can
+;; also wait for a party ready check (host option).
 [prepend gml_Object_obj_encounterbasic_Step_0]
 if (fightcon == 1 && counttimer >= 9 && mp_bt_hold())
 {

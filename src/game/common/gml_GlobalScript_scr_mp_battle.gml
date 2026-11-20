@@ -46,6 +46,15 @@ function mp_bt_init()
     global.mp_bt_hroom = -1;
     global.mp_bt_log = [];                  // host: [{ from, type, data }] for catch-up
     global.mp_bt_souls = ds_map_create();   // pid -> { x, y, t, ch, vis }
+    // 0.10 (tasks 7, 9): a guest never starts a fight by itself; every game starts on the host's GO and
+    // waits before the arena for the host's BEGIN
+    global.mp_bt_req_inst = noone;          // guest: the enemy we asked the host about
+    global.mp_bt_req_t = -100000;
+    global.mp_bt_begun = 0;                 // the battle id the host said BEGIN for
+    global.mp_bt_hbegun = 0;                // host: BEGIN sent for this battle id
+    global.mp_bt_hstart_t = 0;              // host: when the current battle was defined
+    global.mp_bt_hold_t = -1;               // when our game reached the arena's hold point (ms)
+    global.mp_bt_go_follow = 0;             // guest: battle id we went to the battle's room for
 }
 
 function mp_bt_fresh()
@@ -148,11 +157,38 @@ function mp_bt_auto(s)
 
 // ---------------------------------------------------------------- start / end
 
-/// obj_chaseenemy User Event 0 (hook): this enemy was touched in our game.
+/// obj_chaseenemy / obj_overworldenemy_parent User Event 0 (hook): this enemy was touched in our game.
+/// Returns true when the game's own event must NOT run now: a guest never starts a fight by itself - it asks
+/// the host (BT-START) and its battle starts like everybody else's when the host's GO arrives (the join path
+/// runs this enemy's own event then). Before 0.10 the guest started at once with no battle id and no seed;
+/// if the host was already in another fight, the guest adopted that fight's id for a different encounter.
+/// The host starts at once (it is the authority). Outside a session: the game's own event.
 function mp_bt_touch_do(inst)
 {
     global.mp_bt_touch_inst = inst;
     global.mp_bt_touch_frame = global.mp_frames;
+    if (!mp_active() || mp_is_host() || global.mp_bt_remote_start || global.mp_bt.active) return false;
+    if (!global.mp_world_ready) return false;
+    // the host does not answer (lost / frozen): after 5 s the game's own event runs (never a softlock)
+    if (global.mp_bt_req_inst == inst && current_time - global.mp_bt_req_t > 5000 && (mp_host_lost() || !mp_present(1)))
+    {
+        mp_log("battle: the host did not answer - starting encounter here");
+        return false;
+    }
+    if (global.mp_bt_req_inst != inst || current_time - global.mp_bt_req_t > 2000)
+    {
+        global.mp_bt_req_inst = inst;
+        global.mp_bt_req_t = current_time;
+        var enc = variable_instance_exists(inst, "myencounter") ? inst.myencounter : -1;
+        mp_log("battle: asking the host to start encounter " + string(enc) + " (touched " + object_get_name(inst.object_index) + ")");
+        var m = mp_msg_begin(31);
+        buffer_write(m, buffer_s16, enc);
+        buffer_write(m, buffer_u16, room);
+        buffer_write(m, buffer_s32, inst);
+        buffer_write(m, buffer_s16, inst.object_index);
+        mp_msg_send(1, 255);
+    }
+    return true;
 }
 
 function mp_bt_step_begin()
@@ -241,6 +277,8 @@ function mp_bt_step()
     }
     else if (!inb && b.active)
     {
+        global.mp_bt_hold_t = -1;
+        global.mp_bt_req_inst = noone;
         mp_log("battle over (enemy hp " + string(b.last_mhp) + ", tp " + string(global.tension) + ")");
         if (mp_is_host()) { global.mp_bt_hcur = 0; global.mp_bt_log = []; }
         mp_bt_reset();
@@ -251,7 +289,18 @@ function mp_bt_step()
     var g = global.mp_bt_go;
     if (!is_undefined(g) && !b.active)
     {
-        if (current_time - g.t > 15000 || g.rm != room) { mp_log("could not join battle " + string(g.id)); global.mp_bt_go = undefined; }
+        if (g.rm != room && mp_bt_participant(global.mp_local_id) && current_time - g.t <= 15000 && room_exists(g.rm))
+        {
+            // the fight is in another room: a fighter goes there (task 9) - the host's room, where the host stands
+            if (global.mp_bt_go_follow != g.id && is_undefined(global.mp_follow) && !mp_follow_blocked())
+            {
+                global.mp_bt_go_follow = g.id;
+                var hs = mp_pst_get(1);
+                mp_log("battle " + string(g.id) + " is in room " + room_get_name(g.rm) + " - going there");
+                global.mp_follow = { rm: g.rm, entrance: 0, dark: global.darkzone, x: hs.x, y: hs.y, facing: 0, from: 1 };
+            }
+        }
+        else if (current_time - g.t > 15000 || g.rm != room) { mp_log("could not join battle " + string(g.id)); global.mp_bt_go = undefined; }
         else if (instance_exists(obj_mainchara) && global.interact == 0 && !mp_dlg_mirror_active())
         {
             mp_log("joining the party's battle (encounter " + string(g.enc) + ")");
@@ -277,6 +326,7 @@ function mp_bt_step()
         mp_msg_send(1, 0);
         mp_bt_log_own(35);
     }
+    mp_bt_begin_step();
     mp_bt_apply_bolts();
     mp_bt_souls_send();
     if (instance_exists(obj_battlecontroller)) b.last_mhp = string(global.monsterhp[0]) + "," + string(global.monsterhp[1]) + "," + string(global.monsterhp[2]);
@@ -288,6 +338,60 @@ function mp_bt_step()
         if (!alive) b.deadframes += 1; else b.deadframes = 0;
         if (b.deadframes > 3) { b.gameover = true; mp_log("party defeated - game over"); scr_gameover(); }
     }
+}
+
+/// Host, every frame of a battle: open the arena (BEGIN) once every present fighter's game has joined this
+/// battle - or after 4 s (a game that cannot join must not hold the others). Sent once per battle, logged
+/// for players who catch up.
+function mp_bt_begin_step()
+{
+    if (!mp_is_host() || global.mp_bt_hcur == 0 || global.mp_bt_hbegun == global.mp_bt_hcur) exit;
+    var b = global.mp_bt;
+    if (!b.active || b.id != global.mp_bt_hcur) exit;
+    var all_in = true;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+    {
+        var pid = m[i].pid;
+        if (pid == global.mp_local_id || !mp_present(pid) || !mp_bt_participant(pid)) continue;
+        if (!ds_map_exists(b.parts, pid)) all_in = false;
+    }
+    var waited = current_time - global.mp_bt_hstart_t;
+    if (!all_in && waited < 4000) exit;
+    global.mp_bt_hbegun = global.mp_bt_hcur;
+    global.mp_bt_begun = global.mp_bt_hcur;
+    mp_log("host: battle " + string(global.mp_bt_hcur) + " BEGIN" + (all_in ? " (every fighter is in)" : " (not everybody joined in 4 s)"));
+    var mb = mp_msg_begin(61);
+    buffer_write(mb, buffer_u16, global.mp_bt_hcur);
+    mp_msg_send(1, 0);
+    mp_bt_log_own(61);
+}
+
+function mp_bt_on_begin(from, buf)
+{
+    if (from != 1) exit;
+    var bid = buffer_read(buf, buffer_u16);
+    if (global.mp_bt_begun == bid) exit;                      // repeated: nothing new
+    global.mp_bt_begun = bid;
+    mp_log("battle " + string(bid) + ": the host opened the arena");
+}
+
+/// Must our arena wait (obj_encounterbasic, just before the battle box)? Until we have the host's battle
+/// (GO: id + seed) and the host's BEGIN for it. A guest that gets neither in 8 s goes on (logged).
+function mp_bt_wait_begin()
+{
+    if (!mp_active()) return false;
+    var b = global.mp_bt;
+    if (!b.active) return false;
+    if (global.mp_bt_hold_t < 0) global.mp_bt_hold_t = current_time;
+    if (b.id != 0 && global.mp_bt_begun == b.id) return false;
+    if (!mp_is_host() && current_time - global.mp_bt_hold_t > 8000)
+    {
+        if (global.mp_bt_begun != -1) mp_log("battle: no BEGIN from the host in 8 s - starting here");
+        global.mp_bt_begun = -1;
+        return false;
+    }
+    return true;
 }
 
 function mp_bt_adopt(g)
@@ -311,6 +415,7 @@ function mp_bt_host_start(from, enc, rm, inst, obj)
         global.mp_bt_hinst = inst;
         global.mp_bt_hobj = obj;
         global.mp_bt_hroom = rm;
+        global.mp_bt_hstart_t = current_time;
         global.mp_bt_log = [];
         mp_log("host: battle " + string(global.mp_bt_hcur) + " (encounter " + string(enc) + ", started by P" + string(from) + ")");
         mp_bt_send_go(0);
@@ -758,7 +863,7 @@ function mp_bt_on_sync(from, buf)
 function mp_bt_log_msg(from, type, buf, size)
 {
     if (!mp_is_host() || global.mp_bt_hcur == 0) exit;
-    if (type != 21 && type != 22 && type != 23 && type != 26 && type != 35) exit;
+    if (type != 21 && type != 22 && type != 23 && type != 26 && type != 35 && type != 61) exit;
     var len = size - 3;
     if (len <= 0) exit;
     array_push(global.mp_bt_log, { from: from, type: type, data: buffer_base64_encode(buf, 3, len) });
@@ -810,6 +915,7 @@ function mp_bt_on_replay(from, buf, size)
 /// place) until every online player confirmed they are ready.
 function mp_bt_hold_do()
 {
+    if (mp_bt_wait_begin()) return true;                       // the host's battle state first (0.10)
     if (!mp_active() || (global.mp_lobby.options & 2) == 0 || !mp_exit_gated()) return false;
     var g = global.mp_bt_go;
     var touched = (global.mp_frames - global.mp_bt_touch_frame < 120);
@@ -902,8 +1008,8 @@ function mp_bt_retarget()
 /// original behaviour is used instead, so the game never stops on our account.
 function mp_bt_touch(inst)
 {
-    try { mp_bt_touch_do(inst); }
-    catch (e) { mp_error("mp_bt_touch", e);  }
+    try { return mp_bt_touch_do(inst); }
+    catch (e) { mp_error("mp_bt_touch", e); return false; }
 }
 
 /// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the

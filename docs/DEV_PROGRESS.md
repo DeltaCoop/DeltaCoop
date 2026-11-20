@@ -801,6 +801,39 @@ message would have run the shot twice.
 Messages 59 and 60 changed layout: 0.9 and 0.10 games cannot share a battle (the protocol version is raised
 with the package build).
 
+### Milestone 30 — the host starts every fight; arenas open together; the fight's room (tasks 7, 9)
+
+How battles started (0.9): whoever's game began a battle told the host (BT-START, 31); the host gave it an id and
+a seed (BT-GO, 32); the other games joined through the touched enemy's own event or `obj_encounterbasic`.
+Root causes:
+- A guest that touched an enemy started the fight **in its own game at once** — no battle id, no seed — and only
+  then asked the host; when the host was already in another fight, the guest adopted that fight's id and seed for
+  a *different* encounter (incompatible battle state).
+- Nothing synchronised the start: each game went into its arena as soon as its own transition ended, the
+  touching game first (the "client enters the arena before the host" report).
+- A GO for a fight in another room was dropped after 15 s ("could not join"): that player's character just
+  defended.
+Changes (scr_mp_battle):
+- A guest's touch only asks the host (`mp_bt_touch` returns true, the enemy's event is skipped; asked again at
+  most every 2 s while touching). The fight starts in every game — the toucher's too — from the host's GO, through
+  the same enemy's own event (`remote start`). If the host does not answer (lost or not responding for 5 s) the
+  game's own event runs (never a softlock).
+- **BEGIN (new message 61, host → all, reliable, logged for catch-up):** every game's arena waits at the existing
+  hold point of `obj_encounterbasic` (just before the battle box) until it has the host's battle (GO) **and** the
+  host's BEGIN for it. The host sends BEGIN once every present *fighter's* game has joined (`mp_bt_participant`:
+  players whose character is not in the fight are not waited for) or after 4 s. A guest without BEGIN goes on after
+  8 s (logged). A BEGIN for another battle, from a guest, or repeated is ignored.
+- A fighter whose game is in another room when the GO arrives goes to the fight's room (room follow, at the host's
+  position) and joins there.
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: touch (single player / host start at once; guest asks once per 2 s and does not start; the GO's remote start runs the event), the arena's wait (no id; id without BEGIN; BEGIN for another battle; from a guest; twice; 8 s fallback), the host's BEGIN (not before Susie's game joined, Ralsei not a fighter not waited for, once, 4 s fallback), a fight in another room → follow | Game (unit) | pass (ch1 735, ch2 730) |
+| `battle_guest_touch` (the guest walks into a chase enemy): the guest asks, never starts by itself; the host defines the battle "started by P2"; both join; BEGIN once both are in; same id and seed; both in the battle | Verified locally | 9/9; **old behaviour planted: 6/9** |
+| Regression: `battle` 15/15, `buster`, `ready`, `ready_fighters`, `deep@ch2`, `battle_yellow@ch2` pass; `battle_noelle@ch2` 10/10 on the second run (first run: TP check — each game sets TP 250 from its own script at a different moment, test setup); `battle_lossy` 15/15 on the second run (first run: the TP check that already failed once in 0.9, a graze report arriving after the snapshot) | Verified locally / Simulated | as stated |
+| A fight in another room (real instances) | — | **Not run** (the party moves together, so a guest is only in another room while a scene or a menu holds it; unit-tested only) |
+| Real two-PC | — | **Not tested** |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

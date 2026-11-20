@@ -74,11 +74,30 @@ SCENARIOS = {
         B=Q_B + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
                 "until:mnfight:2;wait:40;dump:K0;killbullet;wait:20;dump:K1;killbullet;wait:20;dump:K2;wait:20;dump:K3;wait:20;dump:K4;wait:900",
     ),
+    # Tasks 7 and 9: the guest (Susie) touches a chase enemy. Its game must not start the fight by itself:
+    # it asks the host; the fight starts in both games from the host's GO, and both arenas open on the host's
+    # BEGIN once both games have joined.
+    "battle_guest_touch": dict(
+        seconds=80,
+        A=_A_K + "wait:60;until:battle;wait:60;dump:T1;wait:900",
+        B=_B_S + "wait:30;dump:T0;spawnobj:obj_chaseenemy:520:330;wait:5;pos:520:330;until:battle;wait:60;dump:T1;wait:900",
+    ),
 }
 # the same in chapter 2's castle town with a chapter 2 encounter (denser bullet patterns)
 _BD = SCENARIOS["bullets_dup"]
 SCENARIOS["bullets_dup_ch2"] = dict(seconds=120, chapters=[2], enc={2: 67},
                                     A=_C2_A + _BD["A"][len(Q_A):], B=_C2_B + _BD["B"][len(Q_B):])
+
+
+def _check_battle_guest_touch(ck, A, B, C, ta, tb, tc):
+    ck("the guest asked the host instead of starting the fight", "battle: asking the host to start encounter 4" in tb)
+    ck("the guest's game never started a fight by itself", "battle started here" not in tb)
+    ck("the host defined the battle (started by P2)", re.search(r"host: battle \d+ \(encounter 4, started by P2\)", ta) is not None)
+    ck("both games joined the host's battle", "joining the party's battle (encounter 4)" in tb and ("battle started here (encounter 4)" in ta or "joining the party's battle (encounter 4)" in ta))
+    ck("the host opened the arena once both were in (BEGIN), the guest got it", "BEGIN (every fighter is in)" in ta and "the host opened the arena" in tb)
+    ida = re.search(r"battle (\d+) seed (\d+)", ta); idb = re.search(r"battle (\d+) seed (\d+)", tb)
+    ck("same battle id and seed in both games", ida is not None and idb is not None and ida.groups() == idb.groups())
+    ck("both games are in the battle", all("myfight=" in (x.get("T1") or "") for x in (A, B)))
 
 
 def _check_bullets_dup(ck, A, B, C, ta, tb, tc):
@@ -152,4 +171,4 @@ def _check_names_bars(ck, A, B, C, ta, tb, tc):
     ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
 
 
-CHECKS = {"bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}
+CHECKS = {"battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

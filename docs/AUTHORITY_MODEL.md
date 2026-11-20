@@ -96,3 +96,6 @@ is needed.)
 Everything here is tested with real game instances on one PC over loopback UDP (plus the simulated
 latency / loss sidecar). Real latency between two machines over Steam, real freezes on another
 machine and real Wi-Fi drops still need the two-PC test (`docs/DEV_PROGRESS.md`, "Tasks that need you").
+
+0.10: **battle start** — the host only. A guest's touch on an enemy is a request (BT-START); every game starts the
+fight on the host's GO and opens its arena on the host's BEGIN (message 61).

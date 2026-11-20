@@ -280,6 +280,7 @@ function mp_unit_run()
         ["ui: names stay inside the picture", mp_ut10_name_rect],
         ["save: the lobby chooses the save", mp_ut10_save_select],
         ["battle: bullets have identities", mp_ut10_bullets],
+        ["battle: the host starts every fight", mp_ut10_battle_start],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

@@ -280,3 +280,84 @@ function mp_ut10_bullets()
     global.mp_bt.active = false; global.mp_bt.id = 0; global.mp_bt.turn = 0;
     mp_ut_clear();
 }
+
+// ---------------------------------------------------------------- milestone 30: the host starts every fight
+
+function mp_ut10_battle_start()
+{
+    var en = instance_create_depth(10, 10, 0, obj_mp_remote);
+    en.pid = 96; en.first = false; en.last_update = current_time + 100000; en.myencounter = 33;
+    // no session: the game's own event
+    global.mp_lobby.role = 0; global.mp_lobby.started = false;
+    mp_ut_eq(mp_bt_touch_do(en), false, "single player: the touched enemy starts the fight");
+    // the host starts at once
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    mp_ut_eq(mp_bt_touch_do(en), false, "the host starts at once (it is the authority)");
+    // a guest asks the host and does NOT start
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.mp_bt_req_inst = noone; global.mp_bt_remote_start = false;
+    mp_ut_clear();
+    mp_ut_eq(mp_bt_touch_do(en), true, "a guest's touch does not start a fight by itself");
+    var m = mp_ut_msgs(31);
+    mp_ut_eq(array_length(m), 1, "it asks the host (BT-START)");
+    if (array_length(m) == 1) { var r = mp_ut_rd(m[0].b, [buffer_s16, buffer_u16]); mp_ut_eq([m[0].target, r[0], r[1]], [255, 33, room], "to the host: the enemy's encounter, our room"); }
+    mp_ut_clear();
+    mp_ut_eq(mp_bt_touch_do(en), true, "touching again (every frame)...");
+    mp_ut_eq(array_length(mp_ut_msgs(31)), 0, "...is not asked again within 2 s");
+    global.mp_bt_remote_start = true;
+    mp_ut_eq(mp_bt_touch_do(en), false, "the host's GO runs the enemy's own event here too");
+    global.mp_bt_remote_start = false;
+    // the arena waits for the host's battle and its BEGIN
+    var b = global.mp_bt;
+    b.active = true; b.id = 0;
+    global.mp_bt_hold_t = -1; global.mp_bt_begun = 0;
+    mp_ut_eq(mp_bt_wait_begin(), true, "no battle id yet: the arena waits");
+    b.id = 5;
+    mp_ut_eq(mp_bt_wait_begin(), true, "the host's GO (id 5) but no BEGIN: still waits");
+    var bb = mp_ut_pb(); buffer_write(bb, buffer_u16, 4); mp_bt_on_begin(1, mp_ut_go(bb)); buffer_delete(bb);
+    mp_ut_eq(mp_bt_wait_begin(), true, "a BEGIN for another battle does not open ours");
+    bb = mp_ut_pb(); buffer_write(bb, buffer_u16, 5); mp_bt_on_begin(2, mp_ut_go(bb)); buffer_delete(bb);
+    mp_ut_eq(mp_bt_wait_begin(), true, "a BEGIN from a guest is not the host's");
+    bb = mp_ut_pb(); buffer_write(bb, buffer_u16, 5); mp_bt_on_begin(1, mp_ut_go(bb)); mp_bt_on_begin(1, mp_ut_go(bb)); buffer_delete(bb);
+    mp_ut_eq(mp_bt_wait_begin(), false, "the host's BEGIN (twice: the same) opens the arena");
+    // no answer at all: a guest goes on after 8 s
+    global.mp_bt_begun = 0; global.mp_bt_hold_t = current_time - 9000;
+    mp_ut_eq(mp_bt_wait_begin(), false, "no BEGIN in 8 s: the guest goes on (never stuck)");
+    // the host: BEGIN once every present fighter joined
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    var keep = [global.char[0], global.char[1], global.char[2]];
+    global.char[0] = 1; global.char[1] = 2; global.char[2] = 0;           // Ralsei is not in the fight
+    global.mp_bt_hcur = 5; global.mp_bt_hbegun = 0; global.mp_bt_hstart_t = current_time; global.mp_bt_begun = 0;
+    b.id = 5; b.active = true; ds_map_clear(b.parts);
+    mp_ut_clear();
+    mp_bt_begin_step();
+    mp_ut_eq(array_length(mp_ut_msgs(61)), 0, "Susie's game has not joined: no BEGIN yet");
+    ds_map_replace(b.parts, 2, true);
+    mp_bt_begin_step(); mp_bt_begin_step();
+    m = mp_ut_msgs(61);
+    mp_ut_eq(array_length(m), 1, "Susie's game joined (Ralsei's player is not a fighter): BEGIN, once");
+    if (array_length(m) == 1) { var rb = mp_ut_rd(m[0].b, [buffer_u16]); mp_ut_eq([m[0].target, rb[0]], [0, 5], "to everybody, battle 5"); }
+    mp_ut_eq(mp_bt_wait_begin(), false, "the host's own arena opens with it");
+    global.mp_bt_hcur = 6; global.mp_bt_hbegun = 5; global.mp_bt_hstart_t = current_time - 5000;
+    b.id = 6; ds_map_clear(b.parts);
+    mp_ut_clear();
+    mp_bt_begin_step();
+    mp_ut_eq(array_length(mp_ut_msgs(61)), 1, "a fighter who never joins does not hold the others longer than 4 s");
+    // a fight in another room: a fighter goes there
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.char[0] = 1; global.char[1] = 2;
+    b.active = false; b.id = 0;
+    var orm = room_next(room); if (!room_exists(orm)) orm = room_previous(room);
+    global.mp_follow = undefined; global.mp_bt_go_follow = 0;
+    global.mp_bt_go = { id: 9, enc: 33, seed: 1, rm: orm, inst: noone, obj: -1, t: current_time };
+    mp_bt_step();
+    mp_ut_ok(!is_undefined(global.mp_follow) && global.mp_follow.rm == orm, "the party's fight is in another room: Susie's player goes there");
+    mp_ut_ok(!is_undefined(global.mp_bt_go), "...and still joins it there (the GO is kept)");
+    global.mp_follow = undefined; global.mp_bt_go = undefined; global.mp_bt_go_follow = 0;
+    global.char[0] = keep[0]; global.char[1] = keep[1]; global.char[2] = keep[2];
+    global.mp_bt_hcur = 0; global.mp_bt_hbegun = 0; global.mp_bt_begun = 0; global.mp_bt_hold_t = -1;
+    mp_bt_reset();
+    with (en) instance_destroy();
+    ds_map_clear(global.mp_remotes);
+    mp_ut_clear();
+}
