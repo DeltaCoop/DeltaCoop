@@ -380,7 +380,69 @@ counters, whose side effects run inline). Bullet reconciliation covers bullets t
 `obj_bulletparent`. Chapter 2–5 puzzles are not yet registered (only chapter 1's objects).
 
 Milestones 13–16 were developed together and share files (message dispatch, the unit-test file), so
-they are one commit.
+they are one commit: `4d60be2`. Test runner (chapter scenarios in their chapters): `156cf70`. Protocol v9 and
+docs: `2d36eb5`.
+
+### Full suite after the 0.9 commits (2026-11-20)
+
+`run_tests.py --suite full` (run `20261120_043514`) was stopped by Claude Code during `vote_timeout`
+because the PC ran low on memory (not a test failure); the scenarios it had not reached were run
+afterwards one at a time (`20261120_071634`). Together every scenario ran once on 0.9.
+
+| Part | Result |
+|---|---|
+| headless (C# 45, self-tests 11, Python 35, lint, scenario table) + build of all chapters | OK (C# after the header test was moved to v9, see below) |
+| GML unit, chapters 1–5 + chapter select | 578 / 554 / 555 / 554 / 554 / 28 — all pass |
+| game + simulated scenarios that ran in the stopped run | 61 OK, 3 failed (below) |
+| lobby, vote_timeout, vote_watcher, smoke ch2–5, deep ch2–5 (second part) | 11/11 OK |
+
+The three failures:
+1. **`story_disconnect` — a real regression from 0.9 (fixed, `c6e150d`).** The new "diverged copy" exit
+   in the dialogue gate's safety valve returned before `mp_dlg_catch_up`, so a guest that missed the
+   host's page turns while disconnected waited for its own player's Z instead of being moved on. The
+   exit is removed (the catch-up already handles a diverged copy and logs "continuing this one here").
+   New GML unit test of the catch-up. Re-run: 6/6, twice.
+2. **`dialog_lossy` — a snapshot taken before one retransmit (test timing, `863306b`).** At 10% loss a
+   lost choice-cursor message is resent after up to 1 s (Rto = 2.5 RTT); the observers' snapshots were
+   taken ~0.7 s after Kris's arrow (run 1: C missed it, a re-run: B). The final choice was applied in
+   every game. The `_lossy` variant now looks ~2 s later (still before Kris's Z); the assertion is
+   unchanged. 10/10 twice; plain `dialog` 10/10.
+3. **`battle_harsh` 14/15 — known snapshot timing at 20% loss (not changed).** Game C took its first
+   battle snapshot ~2 s after joining, before the host's participant update naming B arrived
+   (`parts=2`); every outcome check (commands, enemy HP, drop-out, catch-up, HP, TP) agreed. Earlier
+   runs of this variant were 13/15 for the same reason (milestone 10).
+
+The C# header test still expected version 8 in the packet header; it now expects 9 (the documented v9
+bump, `c6e150d`).
+
+### Milestone 17 — chapter 2 floor puzzles see the other players (roadmap 2)
+
+Chapter 2's floor puzzles test the player in their own Step with `place_meeting(x, y, obj_mainchara)`
+(84 there): the blue button, the keyboard-puzzle tiles, the city's mouse switches, the alley switch.
+Optional chapter-2 regex hooks replace exactly that call with `mp_feet_meeting(x, y)` (scr_mp_prop): the
+local player, or a visible remote puppet whose Kris collision box overlaps the instance. Outside a
+session only the local player counts (vanilla). The follower loops and other `place_meeting` calls in
+those objects (markers, actors, Noelle) are untouched. Test driver: `standon:OBJ`.
+
+| Test | Category | Result |
+|---|---|---|
+| `puzzle_ch2` (chapter 2: the guest stands on a blue button, the host 210 px away; host's button 0 → 1) | Verified locally | 6/6; **with the remote check planted out: 5/6** (the host's button stays up) |
+| `deep@ch2`, `puzzle_props` (regression) | Verified locally | 12/12, 8/8 |
+| GML unit: nobody / another player / hidden puppet / before the first position / elsewhere / no session | Game (unit) | ch1 589/589 (glow tile), ch2 565/565 (blue button) |
+| Real two-PC | — | **Not tested** |
+
+Limits: each game evaluates the feet itself (positions arrive ~100 ms late), so these puzzles are
+consistent but not host-authoritative; a puzzle whose result depends on the exact order of quick steps
+(the keyboard puzzle's typed word) could differ between games on a bad connection. The host-state
+reconciliation of milestone 15 covers chapter 1's objects only. Commit: `626b4d3`.
+
+### Milestone 18 — scene-copy diagnostics (roadmap 5)
+
+When a scene copy ends, the log now names the shared values that were held while it ran:
+`scene over here: applying 2 held state updates from the host (snapshot, char[1]=2)`. A copy that takes
+another branch than the owner's usually read one of these before it arrived (playtest 2026-11-20,
+story event 10). Next two-PC playtest logs will show which values decide it. GML unit test (named values,
+snapshots, item changes, truncated data); story_disconnect 6/6, story_susie 17/17. Commit: `a99368f`.
 
 ### Test-runner safety fix (found while testing, 2026-11-20)
 
@@ -426,9 +488,9 @@ overwritten by accident. No development package has been built yet.
 
 ## Tasks that need you
 
-1. **Finish the regression** when the PC has memory to spare (close other heavy programs):
-   `python tools/run_one.py <name> --out builds/regression_dev.txt` for story_disconnect,
-   control_lancer_solo, visual, repro_lancer, and `smoke --chapter 2..5`.
+1. ~~Finish the regression~~ — done 2026-11-20: every scenario ran on 0.9 (see "Full suite after the
+   0.9 commits"). A full run takes ~2.5 h; with other heavy programs open Claude Code may stop it for
+   low memory, so run it in parts (`--only a,b,c`) if that happens.
 2. **Two PCs over Steam** — nothing in this file has been tested between real computers. With a test
    package of this branch (`python tools/build_package.py`, installed by the testers on their own
    copies), check in this order:

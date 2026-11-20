@@ -7,9 +7,9 @@ Measured on the development PC (Windows 11 IoT Enterprise LTSC, build 26100, 2 v
 
 | Category | What it is | Window? | Command |
 |---|---|---|---|
-| **headless** | sidecar unit tests (C#, 45) and self-tests (11); Python unit tests (32, incl. every scenario command); GML static checks; scenario-table check | none | `python tools/run_tests.py` |
+| **headless** | sidecar unit tests (C#, 45) and self-tests (11); Python unit tests (35, incl. every scenario command); GML static checks; scenario-table check | none | `python tools/run_tests.py` |
 | **build** | the patcher compiles DeltaCoop for the launcher and chapters 1–5 from the backups (read-only) | none | `python tools/run_tests.py` (or `tools/validate_all.py`) |
-| **gml-unit** | DeltaCoop's GML functions called directly in the real GameMaker runtime: 427 assertions per chapter (1–5), 28 in the chapter select | one game window at a time, minimized | `python tools/run_tests.py --suite unit` (or `tools/run_gml_unit.py`) |
+| **gml-unit** | DeltaCoop's GML functions called directly in the real GameMaker runtime: 593 assertions in chapter 1, ~570 in chapters 2–5 (chapter-specific objects), 28 in the chapter select | one game window at a time, minimized | `python tools/run_tests.py --suite unit` (or `tools/run_gml_unit.py`) |
 | **game** | 2–3 real game instances on this PC over loopback UDP, driven by in-game test scripts | yes | `python tools/run_tests.py --suite fixes|full` |
 | **simulated** | game + the test sidecar's latency / loss / outage simulation (`_lossy`, `_harsh`, blackout scenarios) | yes | same |
 | **two-pc** | two computers over Steam | — | manual, `docs/DEV_PROGRESS.md` checklist |
@@ -78,7 +78,11 @@ stops (no input, no drawing, no messages) while its sidecar stays connected, as 
 others. Used by `hang_dialog` (playtest 2026-11-20, item 9).
 
 **Chapter-specific scenarios.** A scenario with `chapters=[...]` runs only there; `--suite full` runs
-`smoke` and `deep` as `@ch2..5` and never in chapter 1.
+`smoke` and `deep` as `@ch2..5` and never in chapter 1; `puzzle_ch2` runs in chapter 2
+(`--only puzzle_ch2@ch2`).
+
+**Floor puzzles.** `standon:OBJ` puts the player's collision box on the centre of the first OBJ (with
+`spawnobj` a puzzle object can be placed in any room); `logvar:OBJ:VAR` logs its state for the checks.
 
 ## Virtual Desktop 2 — feasibility (measured)
 
@@ -115,7 +119,7 @@ memory (~100 MB working set while minimized), each sidecar ~11 MB — about 0.75
 `run_one.py` refuses to start a game test below 1500 MB free and stops the test copies if free memory falls
 below 800 MB during a run. Concurrency recommendation: **one scenario at a time** (the default). Two scenarios in parallel would
 fit in memory on a 16 GB PC with nothing else open, but they would share the fixed loopback ports
-(27050–27062) and the dev save folders, so the runner does not do it; with a large game open (6–7 GB was
+(27050–27052 and 27160–27162) and the dev save folders, so the runner does not do it; with a large game open (6–7 GB was
 seen during development) even one test can be refused by the 1500 MB guard.
 
 ## Starting, watching, stopping
