@@ -650,6 +650,67 @@ function mp_ut09_kbd()
     mp_ut_clear();
 }
 
+/// Milestone 20: a latch only for instances that latch (latch_when: chapters 4-5's one-time floor switches).
+function mp_ut09_latch_when()
+{
+    mp_prop_define("obj_mp_remote", { vars: ["pressed"], latch: "pressed", latch_when: "pushonce" });
+    var k = ds_map_find_value(global.mp_props, "obj_mp_remote");
+    var t = instance_create_depth(-900, -900, 0, obj_mp_remote);
+    t.pressed = 0; t.pushonce = false; t.first = true; t.net_visible = 0;
+    var key = mp_prop_key(t);
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    mp_prop_latch_step(); t.pressed = 1; mp_prop_latch_step();
+    mp_ut_eq(array_length(mp_ut_msgs(52)), 0, "a momentary switch: a press is not reported (the feet decide)");
+    mp_prop_force_feet(t, k);
+    mp_ut_ok(!variable_instance_exists(t, "mp_feet_force"), "and never forced");
+    t.pressed = 0;
+    ds_map_clear(global.mp_prop_pred);
+    var b = mp_ut_in(1, 53);
+    buffer_write(b, buffer_u16, room); buffer_write(b, buffer_string, json_stringify([[key, [1]]]));
+    mp_ut_deliver(b);
+    mp_ut_ok(!variable_instance_exists(t, "mp_feet_force") && t.pressed == 0, "nor replayed from the host's state");
+    t.pushonce = true; t.pressed = 0; t.mp_latch_prev = false;
+    mp_prop_latch_step(); t.pressed = 1; mp_prop_latch_step();
+    mp_ut_eq(array_length(mp_ut_msgs(52)), 1, "a one-time switch: reported");
+    with (t) instance_destroy();
+    ds_map_delete(global.mp_props, "obj_mp_remote");
+    ds_map_clear(global.mp_prop_pred);
+    mp_ut_clear();
+}
+
+/// Milestone 20: chapter 3's quiz tiles answer the question - only the Kris player's feet, in every game.
+function mp_ut09_feet_kris()
+{
+    var t = instance_create_depth(obj_mainchara.x + 300, obj_mainchara.y + 200, 0, obj_mp_remote);
+    t.first = true; t.net_visible = 0;
+    t.sprite_index = obj_mainchara.sprite_index; t.mask_index = obj_mainchara.sprite_index;   // a tile-sized box
+    mp_ut_ok(t.bbox_right > t.bbox_left, "(the stand-in tile has a collision box)");
+    var m = obj_mainchara;
+    var cx = (t.bbox_left + t.bbox_right) / 2, cy = (t.bbox_top + t.bbox_bottom) / 2;
+    var ox = (m.bbox_left + m.bbox_right) / 2 - m.x, oy = (m.bbox_top + m.bbox_bottom) / 2 - m.y;
+    // we are Susie (P2), P1 plays Kris, P3 plays Ralsei
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    var kp = mp_ut09_puppet(1, cx - ox + 500, cy - oy);
+    var rp = mp_ut09_puppet(3, cx - ox, cy - oy);
+    with (t) mp_ut_ok(!mp_feet_kris(x, y), "Ralsei's player stands on it: no answer");
+    kp.x -= 500;
+    with (t) mp_ut_ok(mp_feet_kris(x, y), "Kris's player stands on it: answered here too");
+    kp.net_visible = 0;
+    with (t) mp_ut_ok(!mp_feet_kris(x, y), "Kris not in this room: not here");
+    kp.net_visible = 1;
+    // nobody plays Kris: the host's feet
+    mp_ut_session(2, 2, [[1, 3, true], [2, 2, true], [3, 4, true]]);
+    with (t) mp_ut_ok(mp_feet_kris(x, y), "no Kris player: the host's feet answer");
+    // we are the Kris player: our own feet, not the others'
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    with (t) mp_ut_ok(!mp_feet_kris(x, y), "Kris's own game: the others' feet do not answer");
+    global.mp_lobby.started = false;
+    with (t) mp_ut_ok(!mp_feet_kris(x, y), "alone: the local player only (vanilla)");
+    global.mp_lobby.started = true;
+    with (kp) instance_destroy(); with (rp) instance_destroy(); ds_map_clear(global.mp_remotes);
+    with (t) instance_destroy();
+}
+
 // ---------------------------------------------------------------- battles (issues 6, 7)
 
 function mp_ut09_dmg()

@@ -164,6 +164,18 @@ SCENARIOS.update({
         B=_C2_B + "spawnobj:obj_ch2_blue_button:300:240;until:flag:632:1;wait:10;setvar:obj_ch2_blue_button:pressed:1;wait:30;"
                   "logvar:obj_ch2_blue_button:pressed;dump:Q1;flag:633:1;wait:600",
     ),
+    # Milestone 20: chapters 4-5's floor switch. The guest stands on a momentary one (pressed in the host's
+    # game too, up again when it leaves), then a one-time switch is pressed in the guest's game only.
+    "puzzle_floorswitch": dict(
+        chapters=[4, 5], seconds=110,
+        # (chapters 4-5's own world state sets some of these flags: cleared first, in order before 640)
+        A=_C2_A + "flag:641:0;flag:642:0;flag:643:0;flag:644:0;flag:645:0;spawnobj:obj_floorswitch:300:240;wait:30;logvar:obj_floorswitch:pressed;flag:640:1;until:flag:641:1;wait:20;"
+                  "logvar:obj_floorswitch:pressed;dump:Q0;flag:642:1;until:flag:643:1;wait:30;logvar:obj_floorswitch:pressed;"
+                  "setvar:obj_floorswitch:pushonce:1;flag:644:1;until:flag:645:1;wait:45;logvar:obj_floorswitch:pressed;dump:Q1;wait:600",
+        B=_C2_B + "spawnobj:obj_floorswitch:300:240;until:flag:640:1;wait:10;standon:obj_floorswitch;wait:30;logvar:obj_floorswitch:pressed;dump:Q0;flag:641:1;until:flag:642:1;"
+                  "pos:500:60;wait:30;flag:643:1;until:flag:644:1;setvar:obj_floorswitch:pushonce:1;wait:5;setvar:obj_floorswitch:pressed:1;wait:30;"
+                  "logvar:obj_floorswitch:pressed;dump:Q1;flag:645:1;wait:600",
+    ),
     # Milestone 19: the keyboard puzzle in its own room. The GUEST walks A-P-P-L-E; only the host's game
     # types (the guest's feet count there) and sends each letter: both games type APPLE and win.
     "puzzle_ch2_keyboard": dict(
@@ -278,7 +290,19 @@ def _check_puzzle_ch2_keyboard(ck, A, B, C, ta, tb, tc):
     ck("both games solved it", _logvars(ta, "won")[-1:] == ["1"] and _logvars(tb, "won")[-1:] == ["1"])
 
 
+
+
+def _check_puzzle_floorswitch(ck, A, B, C, ta, tb, tc):
+    pa = _logvars(ta, "pressed")
+    ck("host: up at first", pa[:1] == ["0"])
+    ck("host: down while the guest stands on it", pa[1:2] == ["1"])
+    ck("host: a momentary switch comes up when the guest leaves", pa[2:3] == ["0"])
+    ck("host: a one-time press only the guest's game saw is replayed (its own Step)", pa[3:4] == ["1"] and "pressed by another player" in ta)
+    ck("the guest reported only the one-time press", len(re.findall(r"stepped on \(pressed\)", tb)) == 1)
+
+
 CHECKS_EQUIP["puzzle_ch2_latch"] = _check_puzzle_ch2_latch
+CHECKS_EQUIP["puzzle_floorswitch"] = _check_puzzle_floorswitch
 CHECKS_EQUIP["puzzle_ch2_keyboard"] = _check_puzzle_ch2_keyboard
 
 

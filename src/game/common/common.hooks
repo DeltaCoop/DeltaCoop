@@ -260,3 +260,34 @@ with \((1128|obj_ch2_keyboardpuzzle_controller)\)\s*\{\s*event_user\(0\);\s*\}
 mp_kbd_letter();
 [end]
 [chapters all]
+
+;; Chapters 3-5 floor puzzles (milestone 20). Chapter 3's quiz tiles ANSWER the question: only the Kris
+;; player's feet count there, in every game (mp_feet_kris). Chapters 4-5's floor switches (and chapter
+;; 5's spikes, which must not close under anybody): everybody's feet (mp_feet_meeting).
+[chapters 3]
+[optional regex gml_Object_obj_dw_ch3_teevie_keyboard_tile_Step_0]
+place_meeting\(x, y, (obj_mainchara|1186)\)
+[with]
+mp_feet_kris(x, y)
+[end]
+
+[chapters 4]
+[optional regex gml_Object_obj_floorswitch_Step_0]
+place_meeting\(x, y, (obj_mainchara|1050)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[chapters 5]
+[optional regex gml_Object_obj_floorswitch_Step_0]
+place_meeting\(x, y, (obj_mainchara|1200)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[optional regex gml_Object_obj_floorspike_Step_0]
+place_meeting\(x, y, (obj_mainchara|1200)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+[chapters all]

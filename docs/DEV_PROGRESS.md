@@ -486,6 +486,68 @@ Packaging: `tools/build_package.py` now writes test builds to `builds/package_de
 only writes the release folder `builds/package` with `--release`, so the 0.7.1 release cannot be
 overwritten by accident. No development package has been built yet.
 
+## Continued development after 0.9.0-dev (brief of 2026-11-20, afternoon)
+
+Priorities given: host correction for chapter 2 floor puzzles, the same for chapters 3-5 (investigate
+first), chapter 2 battles (yellow SOUL, Noelle), aimed bullets at the nearest heart, scene-copy branches,
+cutscene actors. Not before the rest is reliable: local co-op, host migration. The 0.9.0-dev package in
+`builds/package_dev_0.9.0` stays as built (nothing below is in it).
+
+### Milestone 19 — host authority for chapter 2's floor puzzles
+
+Investigated (decompiled chapter 2, read-only): the blue button and the city's mouse switches **latch**
+(stay pressed; the button's alarm then moves a force field, the third mouse switch counts a score); the
+alley switch is momentary (two must be held at once; its result is the shared `flag[383]`); the keyboard
+puzzle's tiles call the controller's letter event, which builds the word and runs a fail (freeze, Kris
+thrown back to the start) or win sequence.
+
+- `mp_prop_define` gains `latch` and `idle` (missing options get defaults). A latch that turns on in any
+  game is reported through the host (action `feet`, game message 52); every other game replays it as a
+  **forced feet contact** (`mp_feet_force`, 1 s), so the object's own Step presses it and runs its own
+  effects — the value is never simply copied (that would skip the force field / the score). The host's
+  state (53) never releases a latch and replays a press a game missed. A replay is not reported again.
+- Keyboard puzzle: in a session only the **host's game types** (everybody's feet count there, milestone
+  17) and it sends each letter (`kbd`) in order; the guests' controllers type the host's letters with
+  their own letter event. A guest cannot type through the host (refused). Alone: the game's own call.
+  `idle: "con"`: the host's word is only taken while the controller's own fail/win sequence is not running.
+
+| Test | Category | Result |
+|---|---|---|
+| `puzzle_ch2_latch` (a press only the guest's game saw: reported; the host's own button presses itself; nobody stands on it) | Verified locally | 7/7 |
+| `puzzle_ch2_keyboard` (room_dw_cyber_keyboard_puzzle_1: the guest walks A-P-P-L-E; host sends 5 letters, the guest takes those 5; both games show APPLE and won=1) | Verified locally | 7/7, twice; **with guest-side typing planted back in: 3/7** |
+| `puzzle_ch2`, `puzzle_props`, `deep@ch2` (regression) | Verified locally | 6/6, 8/8, 12/12 |
+| GML unit: defaults, latch report / replay / no release / not re-reported / host relay, idle, keyboard (guest types nothing and sends nothing, takes the host's letter, host types + sends, guest letter refused, vanilla alone) | Game (unit) | all pass, chapters 1-5 + chapter select |
+| Real two-PC | — | **Not tested** |
+
+Limits: a letter typed by the guest's own feet appears in the guest's word one round trip later (the
+tile's sound and press are immediate). A quick tap the host's game never saw (the guest's puppet arrives
+~100 ms late) is not typed anywhere — consistent, but the guest must step again. Commit: `3d4de79`.
+
+### Milestone 20 — chapters 3-5 floor puzzles
+
+Investigated: chapters 3-5 were decompiled from the backups into `research_dump/ch3_orig`..`ch5_orig`
+(git-ignored, read-only use). Objects that test the player in their own Step, sorted out:
+- **Chapter 4-5 `obj_floorswitch`** (the common floor switch): pressed by the player (and actors,
+  followers, in chapter 5 held items/enemies); `pushonce` switches latch and set `global.flag[globalflag]`
+  (shared world state), the others are momentary. → feet hook (everybody's feet) + `latch` with the new
+  `latch_when: "pushonce"` (a momentary switch is never forced or replayed).
+- **Chapter 5 `obj_floorspike`**: rises again when its switch is up and nobody stands on it → feet hook (it
+  does not close under another player).
+- **Chapter 3 `obj_dw_ch3_teevie_keyboard_tile`**: the tiles of a quiz *scene*; the first tile stepped on
+  answers. In a guest's game the guest's own player would answer (another answer than Kris's game). →
+  `mp_feet_kris`: only the Kris player's feet count, in every game (nobody plays Kris: the host's).
+- Left local on purpose: chapter 4's `obj_floorSwitcher` (which floor layer a player walks on: personal),
+  conveyor belts (move the local player), camera / stealth / chase objects (scene and enemy logic, not
+  puzzles), room controllers (`obj_ch4_DCA*`, `obj_ch5_LW*`…: story triggers, already handled by the
+  story-event system).
+
+| Test | Category | Result |
+|---|---|---|
+| `puzzle_floorswitch` ch4 and ch5 (momentary: down in the host's game while the guest stands on it, up when it leaves; a one-time press only the guest's game saw is replayed by the host's own Step; only that one is reported) | Verified locally | 7/7, 7/7 (first runs 6/7: the test's own sync flags were already set by chapter 4-5's world state — the script now clears them first) |
+| GML unit: latch_when (momentary not reported / forced / replayed; one-time reported), mp_feet_kris (Ralsei's player no answer, Kris's player answers, Kris absent, no Kris player = host, Kris's own game ignores the others, alone vanilla) | Game (unit) | ch1 623, ch2 607, ch3 600, ch4 592, ch5 592, chapter select 28 — all pass |
+| Chapter 3 quiz in its scene | — | **Not run** (needs the story position of the quiz; unit-tested only) |
+| Real two-PC | — | **Not tested** |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

@@ -46,14 +46,18 @@ function mp_prop_init()
     // each letter in order, so every game types the same word and wins / fails the same way.
     mp_prop_define("obj_ch2_keyboardpuzzle_tile",       { act: "", vars: [] });
     mp_prop_define("obj_ch2_keyboardpuzzle_controller", { act: "", vars: ["currentString", "letterCount"], idle: "con" });
+    // Chapters 4-5 (milestone 20): floor switches; one-time switches (pushonce) latch, the others are
+    // momentary (everybody's feet count; their flags are shared world state).
+    mp_prop_define("obj_floorswitch",          { act: "", vars: ["pressed"], latch: "pressed", latch_when: "pushonce" });
 }
 
 /// Register a puzzle object. opts: { act: "" | "event0" | "push", vars: [names], feet: bool,
 ///   latch: "" | a variable that turns 1 when stepped on and stays (the host's 1 is replayed as a step),
-///   idle: "" | a variable that must be 0 here before the host's values are taken (a running sequence) }.
+///   idle: "" | a variable that must be 0 here before the host's values are taken (a running sequence),
+///   latch_when: "" | the latch only applies to instances whose variable of this name is true }.
 function mp_prop_define(object_name, opts)
 {
-    var o = { act: "", vars: [], feet: false, latch: "", idle: "" };
+    var o = { act: "", vars: [], feet: false, latch: "", idle: "", latch_when: "" };
     var names = variable_struct_get_names(opts);
     for (var i = 0; i < array_length(names); i++) variable_struct_set(o, names[i], variable_struct_get(opts, names[i]));
     ds_map_replace(global.mp_props, object_name, o);
@@ -186,8 +190,10 @@ function mp_prop_latch_step()
         var o = asset_get_index(kinds[i]);
         if (o < 0 || !instance_exists(o)) continue;
         var lv = k.latch;
+        var lw = k.latch_when;
         with (o)
         {
+            if (!mp_prop_latches(id, lw)) continue;
             var on = variable_instance_exists(id, lv) && variable_instance_get(id, lv) != 0;
             if (!variable_instance_exists(id, "mp_latch_prev")) { mp_latch_prev = on; continue; }
             if (on && !mp_latch_prev)
@@ -208,9 +214,16 @@ function mp_prop_latch_step()
 
 /// Somebody else's press of a latch: a forced feet contact (1 s: the object may be waiting for the
 /// game's interact state), so its own Step runs its own effects. Already on: nothing to do.
+/// Does this instance latch (opts.latch_when: only those whose variable of that name is true)?
+function mp_prop_latches(inst, latch_when)
+{
+    if (latch_when == "") return true;
+    return variable_instance_exists(inst, latch_when) && variable_instance_get(inst, latch_when);
+}
+
 function mp_prop_force_feet(inst, k)
 {
-    if (!instance_exists(inst)) exit;
+    if (!instance_exists(inst) || !mp_prop_latches(inst, k.latch_when)) exit;
     if (variable_instance_exists(inst, k.latch) && variable_instance_get(inst, k.latch) != 0) exit;
     inst.mp_feet_force = global.mp_frames + 30;
     inst.mp_latch_quiet = true;
@@ -345,6 +358,7 @@ function mp_prop_on_state(from, buf)
             if (is_undefined(vals[v])) continue;
             if (k.vars[v] == k.latch)
             {
+                if (!mp_prop_latches(inst, k.latch_when)) continue;     // a momentary switch: the feet decide
                 // a latch is never released by the host's state; pressed there = replayed here
                 var lon = variable_instance_exists(inst, k.latch) && variable_instance_get(inst, k.latch) != 0;
                 var forcing = variable_instance_exists(inst, "mp_feet_force") && inst.mp_feet_force >= global.mp_frames;
@@ -385,6 +399,34 @@ function mp_feet_meeting(px, py)
     if (variable_instance_exists(id, "mp_feet_force") && mp_feet_force >= global.mp_frames) return true;   // another player's press
     try { return mp_feet_remote_on(id); }
     catch (e) { mp_error("mp_feet_meeting", e); return false; }
+}
+
+/// Instance scope, from a tile whose step ANSWERS something (chapter 3's quiz tiles, common.hooks): only
+/// the Kris player's feet count, in every game - so every game takes the same answer. Nobody plays Kris:
+/// the host's feet. Alone: the local player (vanilla).
+function mp_feet_kris(px, py)
+{
+    try
+    {
+        if (!mp_active() || !instance_exists(obj_mainchara)) return place_meeting(px, py, obj_mainchara);
+        var k = mp_owner_of(1);
+        if (k == 0) k = 1;
+        if (k == global.mp_local_id) return place_meeting(px, py, obj_mainchara);
+        return mp_feet_of(id, k);
+    }
+    catch (e) { mp_error("mp_feet_kris", e); return place_meeting(px, py, obj_mainchara); }
+}
+
+/// Is player pid's puppet (Kris's collision box at its position) over `inst`?
+function mp_feet_of(inst, pid)
+{
+    var p = ds_map_find_value(global.mp_remotes, pid);
+    if (is_undefined(p) || !instance_exists(p) || p.first || p.net_visible == 0) return false;
+    var m = obj_mainchara;
+    var bl = m.bbox_left - m.x, bt = m.bbox_top - m.y, br = m.bbox_right - m.x, bb = m.bbox_bottom - m.y;
+    var hit = false;
+    with (p) hit = collision_rectangle(x + bl, y + bt, x + br, y + bb, inst, false, false) != noone;
+    return hit;
 }
 
 /// Is a visible remote player's collision box (Kris's box at their position) over `inst`?
