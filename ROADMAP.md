@@ -45,7 +45,7 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 
 ## Partial
 - **Two real machines over Steam** — v0.6 ~15 min stable; 0.8.0 dev package played 2026-11-18 and 2026-11-20
-  (bugs found there are fixed and verified locally); **0.9 not yet run between machines**.
+  (bugs found there are fixed and verified locally); **0.9 and 0.10 not yet run between machines**.
 - **Chapters 2–5** — every hook compiles, smoke and `deep` scenarios pass (shared battle with own commands,
   bars, souls); those chapters' bosses (Spamton NEO, Queen, chapters 3-5) are not tested; chapters 3-5 puzzles beyond
   the floor switches (moving actors, conveyors, stealth rooms) stay local.
@@ -56,7 +56,9 @@ limited; **open** = not implemented. Nothing below is verified between two real 
   for such a copy, and the log names the held values (0.9); the branch difference itself is open.
 
 ## Open (next, in order)
-1. Two-machine Steam run of 0.9 (3 players if possible) — needs other people's PCs.
+1. Two-machine Steam run of 0.10 (3 players if possible) — needs other people's PCs; a package must be built for it
+   (0.10 does not talk to 0.9: protocol v10). The F3 overlay's Steam fields (Steam ID, relay / direct) are only
+   filled with the Steam backend.
 2. Puzzles in their real rooms (the scenarios spawn puzzle objects in a test room; the chapter 3 quiz scene
    is unit-tested only) and the remaining puzzle kinds of chapters 3-5 (moving actors, conveyors).
 3. Boss fights: Spamton NEO with the yellow SOUL, the Queen, then chapters 3-5's special battle modes.

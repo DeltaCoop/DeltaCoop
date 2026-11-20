@@ -23,7 +23,7 @@ public static class Wire
     ///     (Rel/Ack, fragmentation); host-authoritative lobby with character slots;
     ///     opaque game messages (reliable + unreliable); PlayerState carries the pid.
     ///     Full description: docs/PROTOCOL.md
-    public const ushort ProtocolVersion = 9;      // v9 (0.9.0-dev): game heartbeats (51) and the 0.9 message types 52-59 - a 0.8 game has no heartbeat and would look frozen to a 0.9 host; v8 (0.8.0-dev): exit messages name doors by object+position, interaction replay (50); v7 (DeltaCoop 0.7.1): story events, pre-game input, dialogue page reports; v6 = 0.7: game messages changed (SET flags, co-op types)
+    public const ushort ProtocolVersion = 10;     // v10 (0.10.0-dev): bullets with identities (59), numbered yellow shots (60), BEGIN (61), Omega-Warp (62/63), team followers (64) - a 0.9 game would misread 59/60; v9 (0.9.0-dev): game heartbeats (51) and the 0.9 message types 52-59 - a 0.8 game has no heartbeat and would look frozen to a 0.9 host; v8 (0.8.0-dev): exit messages name doors by object+position, interaction replay (50); v7 (DeltaCoop 0.7.1): story events, pre-game input, dialogue page reports; v6 = 0.7: game messages changed (SET flags, co-op types)
 
     public const int HeaderSize = 2 /*magic*/ + 2 /*version*/ + 1 /*type*/ + 1 /*flags*/ + 1 /*sender*/ + 2 /*seq*/;
 }

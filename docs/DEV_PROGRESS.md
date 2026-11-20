@@ -910,6 +910,21 @@ the guest's Ralsei 58 px and 73 px away from the host's after two walks).
 
 Not covered: actors moved by a scene (cutscene actor mirroring, roadmap) — scenes still run in each game's copy.
 
+### Version 0.10.0-dev, protocol v10 — and the whole branch re-checked
+
+Messages 59 and 60 changed layout and 61-64 / 0x89 are new: the game reports `0.10.0-dev` and the sidecars speak
+protocol **v10** (a 0.9 game would misread bullet snapshots and yellow shots; the sidecars refuse each other and
+log it, as for earlier versions). No package was built (none was asked for); `package_dev_0.9.0`, the 0.7.1 release
+folder, `package_dev_0.8.0` and the backups are untouched.
+
+| Check (final code) | Category | Result |
+|---|---|---|
+| Headless suite (C# unit + self-tests, Python, lint with the test GML, build checks) | Unit | 6/6 (C# 45/45, Python 38) |
+| GML unit, all chapters | Game (unit) | ch1 791, ch2 786, ch3 768, ch4 760, ch5 760, chapter select 28 — all pass |
+| `core`, `lobby` after the version bump | Verified locally | pass |
+| Scenarios of this brief | Verified locally / Simulated | as listed in milestones 25-33 |
+| **Anything between two real PCs over Steam** | — | **Not tested** |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;
