@@ -40,6 +40,7 @@ function mp_test_init()
     global.mp_test_mash = [-1, 0];
     global.mp_test_hold = [-1, 0];
     global.mp_test_advance = 0;
+    global.mp_test_autoz = 0;
     global.mp_test_watch = [];
     var t = environment_get_variable("DELTACOOP_TEST");
     if (!is_string(t) || string_length(t) == 0) exit;
@@ -91,6 +92,14 @@ function mp_after_input()
     {
         global.mp_test_mash[1] -= 1;
         if ((global.mp_test_mash[1] mod 3) == 0) { global.input_pressed[global.mp_test_mash[0]] = 1; global.input_held[global.mp_test_mash[0]] = 1; }
+    }
+    if (global.mp_test_autoz > 0)
+    {
+        // autoz:N - for N frames, press Z whenever a page is fully shown (across several texts; not blocking)
+        global.mp_test_autoz -= 1;
+        var awt = false;
+        with (obj_writer) if (halt != 0 && halt != 5 && siner > 2) awt = true;
+        if (awt && (global.mp_test_autoz mod 8) == 0) { global.input_pressed[4] = 1; global.input_held[4] = 1; }
     }
     if (global.mp_test_advance > 0)
     {
@@ -255,6 +264,11 @@ function mp_test_step()
                 case "hasmirror": ok = mp_dlg_mirror_active(); break;
                 case "proposal": ok = global.mp_ex.phase > 0; break;
                 case "obj":      ok = asset_get_index(c[2]) >= 0 && instance_exists(asset_get_index(c[2])); break;
+                case "var":
+                    // until:var:OBJ:VAR:VALUE - the first OBJ's VAR reads VALUE (a scene's own state)
+                    var uvo = asset_get_index(c[2]);
+                    ok = uvo >= 0 && instance_exists(uvo) && variable_instance_exists(instance_find(uvo, 0), c[3]) && string(variable_instance_get(instance_find(uvo, 0), c[3])) == c[4];
+                    break;
                 case "noobj":    ok = asset_get_index(c[2]) < 0 || !instance_exists(asset_get_index(c[2])); break;
                 case "spectating": ok = mp_spectating(); break;
                 case "inactive": ok = !mp_active(); break;
@@ -346,6 +360,7 @@ function mp_test_step()
             case "pref":  variable_struct_set(global.mp_prefs, c[1], real(c[2])); mp_prefs_changed(); break;
             case "press": global.mp_test_press = mp_test_dir(c[1]); break;
             case "advance": global.mp_test_advance = real(c[1]); global.mp_test_wait = real(c[1]); exit;
+            case "autoz": global.mp_test_autoz = real(c[1]); break;
             case "hold":
                 global.mp_test_hold = [mp_test_dir(c[1]), real(c[2])];
                 break;

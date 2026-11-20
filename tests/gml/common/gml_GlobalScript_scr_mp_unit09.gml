@@ -785,6 +785,36 @@ function mp_ut09_aim()
     mp_ut_eq(mp_aim_choose(1300, 100, 1100, 500, vx, vy, now), [1100, 500], "no other SOULs: our own (vanilla)");
 }
 
+/// Milestone 24: scenes that react to Kris's movement read the Kris player's puppet in a guest's game.
+function mp_ut09_kris_reads()
+{
+    var m = obj_mainchara;
+    var keep_px = variable_instance_exists(m, "px") ? m.px : 0;
+    m.px = 0;
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    var k = mp_ut09_puppet(1, m.x + 40, m.y - 20);
+    mp_ut_eq(mp_kris_inst(), k, "a guest's game: Kris is the Kris player's puppet");
+    mp_ut_eq([mp_kris_x(), mp_kris_y()], [k.x, k.y], "Kris's position");
+    // the puppet runs: one step of its own movement (easing towards the network position)
+    k.last_update = current_time; k.net_sprite = -1; k.net_yscale = 1;
+    k.net_x = k.x + 12; k.net_y = k.y;
+    with (k) mp_remote_step();
+    mp_ut_eq(mp_kris_px(), 6, "Kris's speed this frame (half the way to the network position)");
+    mp_ut_eq(mp_kris_py(), 0, "(not moving up or down)");
+    mp_ut_eq(m.px, 0, "not our own (standing) character's");
+    k.net_visible = 0;
+    mp_ut_eq(mp_kris_x(), m.x, "Kris not in this room: our own player");
+    k.net_visible = 1;
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    mp_ut_eq(mp_kris_inst(), noone, "we play Kris: our own player");
+    mp_ut_eq(mp_kris_px(), m.px, "(our own speed)");
+    global.mp_lobby.started = false;
+    mp_ut_eq(mp_kris_inst(), noone, "alone: vanilla");
+    global.mp_lobby.started = true;
+    with (k) instance_destroy(); ds_map_clear(global.mp_remotes);
+    m.px = keep_px;
+}
+
 // ---------------------------------------------------------------- battles (issues 6, 7)
 
 function mp_ut09_dmg()

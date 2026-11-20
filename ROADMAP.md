@@ -26,6 +26,8 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Puzzles (Chapter 1)** — shared box pushes, buttons, switches, tiles; host state reconciliation (0.9).
 - **Chapter 2 floor puzzles under host authority** — every player's feet, latching switches replayed through the host, the keyboard puzzle typed by the host (0.9+).
 - **Chapters 3-5 floor puzzles** — floor switches and spikes (everybody's feet, one-time switches through the host), chapter 3's quiz tiles answered by Kris (0.9+).
+- **Aimed bullets aim at the nearest player's SOUL** (generated hooks for every chapter, 0.9+).
+- **Story event 10 (playtest 2026-11-20) found and fixed** — scenes that react to Kris's running read Kris's puppet (0.9+).
 - **Chapter 2 battles** — Noelle played by a guest (spells verified with IceShock); yellow SOUL shots run in every game (0.9+; Spamton NEO's fight itself not run).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
@@ -49,11 +51,11 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 2. Puzzles in their real rooms (the scenarios spawn puzzle objects in a test room; the chapter 3 quiz scene
    is unit-tested only) and the remaining puzzle kinds of chapters 3-5 (moving actors, conveyors).
 3. Boss fights: Spamton NEO with the yellow SOUL, the Queen, then chapters 3-5's special battle modes.
-4. Aimed bullets: the host's aim is shared now; aiming at the nearest soul instead of the host's.
-5. Scene-copy branches: read the held values in the next two-PC logs (named since 0.9), then a rule for them.
-6. Cutscene actor mirroring (or a "watch the scene" camera for players whose game does not run it).
-7. Local co-op driver (several input devices on one PC), using the same ownership table.
-8. Host migration.
+4. Scene copies: scenes whose logic reads the local player (position triggers, speed) - a systematic pass;
+   chapter 1's lobby chase (the playtest's event 10), closet and Thrash scenes read Kris since 0.9+.
+5. Cutscene actor mirroring (or a "watch the scene" camera for players whose game does not run it).
+6. Local co-op driver (several input devices on one PC), using the same ownership table - after the online game is reliable in every chapter.
+7. Host migration (after the online game is reliable in every chapter).
 
 ## Non-goals (v1)
 - Compatibility with other single-player DELTARUNE mods.

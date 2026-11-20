@@ -81,7 +81,11 @@ others. Used by `hang_dialog` (playtest 2026-11-20, item 9).
 `smoke` and `deep` as `@ch2..5` and never in chapter 1; `puzzle_ch2` runs in chapter 2
 (`--only puzzle_ch2@ch2`).
 
-**Floor puzzles.** `standon:OBJ` puts the player's collision box on the centre of the first OBJ (with
+**Scenes.** `until:var:OBJ:VAR:VALUE` waits for a scene's own state (e.g. the lobby scene's `type`);
+`autoz:N` presses Z on every finished page for N frames, across several texts (`advance` stops when a text
+closes). `heartcolor:N` sets the battle SOUL's colour (1 = yellow).
+
+**Floor puzzles.** `standon:OBJ[:VAR:VALUE]` puts the player's collision box on the centre of the first OBJ (with
 `spawnobj` a puzzle object can be placed in any room); `logvar:OBJ:VAR` logs its state for the checks.
 
 ## Virtual Desktop 2 — feasibility (measured)

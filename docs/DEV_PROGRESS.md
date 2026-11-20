@@ -594,6 +594,69 @@ event can mark the boss's "big shot used" in the receiving game (its own Create 
 not tested.
 
 
+### Milestone 23 — aimed bullets aim at the nearest player's SOUL (item 4)
+
+Investigated: bullets aim with `point_direction(..., obj_heart.x [+c], obj_heart.y [+c])` or
+`move_towards_point(obj_heart.x [+c], obj_heart.y [+c], speed)` — `obj_heart` is the SOUL of the game
+running the bullet. The host's bullets are the shared ones (snapshots, message 59), so before this every
+aimed bullet chased the **host's** SOUL in every game; the guests were never aimed at.
+
+- `tools/gen_aim_hooks.py` generates `src/game/common/aim.hooks` from the decompiled chapters: 136
+  optional regex hooks (ch1 15, ch2 44, ch3 27, ch4 28, ch5 22 code entries) that rewrite exactly those two
+  forms to `mp_aim_x()` / `mp_aim_y()`; every other use of the SOUL's position (graze, collisions, limits)
+  is untouched. A Python test checks the file is generated, all hooks optional, and current.
+- `mp_aim_choose` picks the nearest SOUL to the bullet among ours and the other players' (interpolated
+  remote souls; only players present, online and seen within 0.6 s; ties: the lower player id, so every
+  game picks the same). Cached per bullet per frame, so x and y name the same SOUL. Outside a shared
+  enemy turn: the game's own `obj_heart` (vanilla).
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: next to ours / P2's / P3's SOUL, a stale SOUL, an offline player, a tie, no other SOULs | Game (unit) | pass (ch1 631, ch2 624) |
+| `battle` (3 players, chapter 1): all 15 checks; the host's bullets aimed at another player's SOUL 11 times | Verified locally | 15/15 |
+| `battle_lossy`, `buster`, `deep@ch2`, `battle_yellow` | Verified locally / Simulated | 15/15 (one run 14/15: a TP snapshot taken before a delayed graze report, the values agreed afterwards; re-run 15/15), 4/4, 12/12, 8/8 |
+| Real two-PC | — | **Not tested** (a remote SOUL is aimed at where it was ~100 ms ago) |
+
+Limits: when a bullet maker aims a bullet it creates (`bul.direction = point_direction(bul.x, ...)`), the
+nearest SOUL is chosen from the maker's position. Bullets that home every frame re-choose every frame.
+Commit: `076e7a8`.
+
+### Milestone 24 — the cause of story event 10 found and fixed (item 5)
+
+Investigated with the playtest's guest log (read-only copy) and the game's English text file (read-only):
+the two games were not in "different branches of the same text" — they were in **different scenes**.
+The host's screenshot line ("Fine! If you're gonna be a WIMP...") belongs to `obj_darkdoor` (the closet,
+room 32); the guest's ("Nah, I get it.") to `obj_schoollobbycutscene` (the school lobby, room 29). The lobby
+scene has Susie chase Kris and **counts how much the player runs** (`obj_mainchara.px > 3`, `py < -3`)
+to pick its text ("Hey, you walk pretty fast." or "God, can you walk any slower..."), and waits for the
+player to reach two positions. In the guest's game `obj_mainchara` is the guest's own character, standing
+still: the guest's copy took the slow branch and then waited for its own player to walk there — the host
+moved on through two rooms. The held state updates were not the cause.
+
+- `mp_kris_inst` / `mp_kris_x/y/px/py` (scr_mp_chars): the Kris player's puppet — also during a scene,
+  unlike the followers' leader — with its per-frame movement (`mp_dx/mp_dy`, recorded by the puppet's own
+  step). Chapter 1 hooks: the lobby chase's speed reads and its two trigger positions, the closet scene's
+  and the Thrash follower's speed reads. The lobby's room-edge checks (they stop each player at the edge)
+  stay local.
+- Test driver: `until:var:OBJ:VAR:VALUE` (a scene's own state), `autoz:N` (press Z on every finished page
+  for N frames, across texts).
+
+| Test | Category | Result |
+|---|---|---|
+| `story_lobby_chase` (the real scene: plot 3, the lobby; the host's Kris runs through the chase, the guest stands still; both games show "Hey, you walk pretty fast.") | Verified locally | 7/7; **with the hooks removed: 5/7** — the guest's copy never gets past the chase and logs "the Kris player is showing another text", the playtest's symptom |
+| GML unit: Kris's puppet in a guest's game, its position and speed, not the guest's own; not here / we are Kris / alone: vanilla | Game (unit) | ch1 640/640 |
+| Real two-PC | — | **Not tested** |
+
+| Regression after the change (the puppet now records its movement) | Game (unit) / Verified locally | GML unit ch2 633, ch3 617, ch4/5 609, chapter select 28 — all pass; `follow_kris` 13/13. **Not run:** `follow_kris_guest`, `story_susie`, `story_disconnect`, `dialog`, `collision` — Claude Code stopped the run for low memory (~3.5 GB free); not restarted |
+
+The scene's pages each wait up to ~2 s for the other game's copy to show them (the page barrier); the
+whole lobby scene takes ~90 s with two games on one PC.
+
+Remaining for item 5: other scenes that read the local player's position or speed for their own logic
+(not only for followers). Chapter 1 has three that read the speed (all three hooked now); scenes that
+wait for the player to reach a place are many more (`obj_mainchara.x >= ...` in scene objects) — a
+systematic pass over them is the next step. The held-value log line stays for diagnostics.
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

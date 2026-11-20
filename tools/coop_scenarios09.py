@@ -194,6 +194,16 @@ SCENARIOS.update({
         B=_C2_B + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;dump:B1;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
                   "until:mnfight:2;until:obj:obj_grazebox;wait:5;heartcolor:1;wait:25;mash:z:40;wait:20;dump:Y1;until:turn:2;wait:60;dump:Y2;wait:2000",
     ),
+    # Milestone 24 (playtest 2026-11-20, story event 10): the school lobby chase counts how much KRIS runs
+    # and branches on it. The host (Kris) runs; the guest stands still. Both games must show the same text.
+    "story_lobby_chase": dict(
+        seconds=300,
+        A="until:linked;dark:0;set:plot:3;party:1:0:0;warp:room_torielclass;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;"
+          "warp:room_schoollobby;wait:20;dump:L0;autoz:7000;until:var:obj_schoollobbycutscene:type:3;autoz:0;wait:5;dump:L1;"
+          "hold:x:400;walk:r:80;walk:u:90;until:dlg;wait:40;dump:L3;advance:400;wait:600",
+        B="until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_torielclass;wait:120;"
+          "until:room:room_schoollobby;wait:20;dump:L0;until:var:obj_schoollobbycutscene:type:3;wait:5;dump:L1;until:var:obj_schoollobbycutscene:scon:4;until:dlg;wait:40;dump:L3;wait:600",
+    ),
     # Milestone 19: the keyboard puzzle in its own room. The GUEST walks A-P-P-L-E; only the host's game
     # types (the guest's feet count there) and sends each letter: both games type APPLE and win.
     "puzzle_ch2_keyboard": dict(
@@ -339,6 +349,18 @@ def _check_battle_noelle(ck, A, B, C, ta, tb, tc):
 
 
 CHECKS_EQUIP["battle_noelle"] = _check_battle_noelle
+
+
+def _check_story_lobby_chase(ck, A, B, C, ta, tb, tc):
+    wa, wb = _f(A.get("L3"), "wtext"), _f(B.get("L3"), "wtext")
+    ck("both games in the school lobby", _f(A.get("L0"), "room") == "room_schoollobby" and _f(B.get("L0"), "room") == "room_schoollobby")
+    ck("the chase began in both games", _f(A.get("L1"), "room") is not None and B.get("L1") is not None)
+    ck("the host's Kris ran: the running branch in the host's game", wa is not None and "you_walk_pretty" in wa)
+    ck("the guest's copy took the same branch (it read Kris's running, not its own standing player)", wb is not None and "you_walk_pretty" in wb)
+    ck("no 'showing another text' in the guest's game", "is showing another text" not in tb)
+
+
+CHECKS_EQUIP["story_lobby_chase"] = _check_story_lobby_chase
 
 
 def _check_battle_yellow(ck, A, B, C, ta, tb, tc):

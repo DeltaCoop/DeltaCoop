@@ -301,3 +301,45 @@ instance_number\((596|obj_yheart_shot)\) < 3
 mp_yshot_own() < 3
 [end]
 [chapters all]
+
+;; Scenes that react to KRIS's movement read Kris's position / speed in every game (mp_kris_*, scr_mp_chars).
+;; Playtest 2026-11-20, story event 10: the lobby chase counts how much the player ran (obj_mainchara.px)
+;; and branches on it - in the guest's game that was the guest's own (standing) character. The room-edge
+;; checks of the same scene (x >= 560, y >= 300) stop each player at the edge and stay local.
+[chapters 1]
+[optional regex gml_Object_obj_schoollobbycutscene_Step_0]
+obj_mainchara\.px\b
+[with]
+mp_kris_px()
+[end]
+
+[optional regex gml_Object_obj_schoollobbycutscene_Step_0]
+obj_mainchara\.py\b
+[with]
+mp_kris_py()
+[end]
+
+[optional regex gml_Object_obj_schoollobbycutscene_Step_0]
+if \(obj_mainchara\.x >= 404\)
+[with]
+if (mp_kris_x() >= 404)
+[end]
+
+[optional regex gml_Object_obj_schoollobbycutscene_Step_0]
+if \(obj_mainchara\.y <= 80 && global\.interact == 0\)
+[with]
+if (mp_kris_y() <= 80 && global.interact == 0)
+[end]
+
+[optional regex gml_Object_obj_insideclosetcutscene_Step_0]
+obj_mainchara\.px\b
+[with]
+mp_kris_px()
+[end]
+
+[optional regex gml_Object_obj_thrashafter_follow_Step_0]
+obj_mainchara\.px\b
+[with]
+mp_kris_px()
+[end]
+[chapters all]

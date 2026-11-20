@@ -279,6 +279,27 @@ function mp_lead_inst()
     return inst;
 }
 
+/// The Kris player's puppet in this room, also while a scene runs (mp_lead_inst is not: the followers
+/// keep the scene's own order then). noone: we play Kris, nobody does, no session, or Kris is not here.
+function mp_kris_inst()
+{
+    if (!mp_active()) return noone;
+    var k = mp_owner_of(1);
+    if (k == 0 || k == global.mp_local_id) return noone;
+    var inst = ds_map_find_value(global.mp_remotes, k);
+    if (is_undefined(inst) || !instance_exists(inst) || inst.first || inst.net_visible == 0) return noone;
+    return inst;
+}
+
+/// Scenes that react to how KRIS moves (common.hooks: chapter 1's lobby chase, the closet, the Thrash
+/// follower) read Kris's position and speed in every game - in a guest's game obj_mainchara is the
+/// guest's own character (playtest 2026-11-20, story event 10: the lobby scene counts how much "the
+/// player" ran and branched differently in the guest's game). Not Kris here: the local player (vanilla).
+function mp_kris_x()  { try { var k = mp_kris_inst(); if (k != noone) return k.x; } catch (e) { mp_error("mp_kris_x", e); } return obj_mainchara.x; }
+function mp_kris_y()  { try { var k = mp_kris_inst(); if (k != noone) return k.y; } catch (e) { mp_error("mp_kris_y", e); } return obj_mainchara.y; }
+function mp_kris_px() { try { var k = mp_kris_inst(); if (k != noone) return variable_instance_exists(k, "mp_dx") ? k.mp_dx : 0; } catch (e) { mp_error("mp_kris_px", e); } return obj_mainchara.px; }
+function mp_kris_py() { try { var k = mp_kris_inst(); if (k != noone) return variable_instance_exists(k, "mp_dy") ? k.mp_dy : 0; } catch (e) { mp_error("mp_kris_py", e); } return obj_mainchara.py; }
+
 function mp_lead_x()
 {
     try { var l = mp_lead_inst(); if (l != noone) return l.x; }
@@ -416,8 +437,8 @@ function mp_remote_step()
 {
     // The sidecar already interpolates between snapshots; a light local ease absorbs
     // the difference between its 60 Hz feed and the game's 30 fps. Big jumps snap.
-    if (first || point_distance(x, y, net_x, net_y) > 80) { x = net_x; y = net_y; first = false; }
-    else { x += (net_x - x) * 0.5; y += (net_y - y) * 0.5; }
+    if (first || point_distance(x, y, net_x, net_y) > 80) { x = net_x; y = net_y; first = false; mp_dx = 0; mp_dy = 0; }
+    else { var ox = x, oy = y; x += (net_x - x) * 0.5; y += (net_y - y) * 0.5; mp_dx = x - ox; mp_dy = y - oy; }
 
     // Same depth rule the game uses for the player (scr_depth):
     //   depth = 100000 - (y*10 + sprite_height*10)
