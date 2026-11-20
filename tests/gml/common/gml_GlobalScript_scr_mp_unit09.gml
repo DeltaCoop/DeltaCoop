@@ -457,6 +457,37 @@ function mp_ut09_props_feet()
     with (t) instance_destroy();
 }
 
+/// Chapter 2+ puzzles test place_meeting(x, y, obj_mainchara) in their own Step: through the hook,
+/// mp_feet_meeting also sees the other players' feet (Kris's box at their position).
+function mp_ut09_feet_meeting()
+{
+    var go = asset_get_index("obj_ch2_blue_button");
+    if (go < 0) go = asset_get_index("obj_glowtile");
+    if (go < 0) { mp_ut_ok(true, "no floor puzzle object in this chapter (skipped)"); exit; }
+    var t = instance_create_depth(obj_mainchara.x + 300, obj_mainchara.y + 200, 0, go);
+    var m = obj_mainchara;
+    var cx = (t.bbox_left + t.bbox_right) / 2, cy = (t.bbox_top + t.bbox_bottom) / 2;
+    var ox = (m.bbox_left + m.bbox_right) / 2 - m.x, oy = (m.bbox_top + m.bbox_bottom) / 2 - m.y;
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    with (t) mp_ut_ok(!mp_feet_meeting(x, y), "nobody on it");
+    var p = mp_ut09_puppet(2, cx - ox, cy - oy);
+    with (t) mp_ut_ok(mp_feet_meeting(x, y), "another player stands on it: pressed here too");
+    p.net_visible = 0;
+    with (t) mp_ut_ok(!mp_feet_meeting(x, y), "not a player who is not in this room (puppet hidden)");
+    p.net_visible = 1; p.first = true;
+    with (t) mp_ut_ok(!mp_feet_meeting(x, y), "not before the puppet's first position");
+    p.first = false; p.x += 400; p.y += 400;
+    with (t) mp_ut_ok(!mp_feet_meeting(x, y), "not when they stand elsewhere");
+    p.x -= 400; p.y -= 400;
+    with (t) mp_ut_ok(mp_feet_meeting(x, y), "(back on it)");
+    global.mp_lobby.started = false;
+    mp_ut_eq(mp_active(), false, "(no session now)");
+    with (t) mp_ut_ok(!mp_feet_meeting(x, y), "outside a session only the local player counts (vanilla)");
+    global.mp_lobby.started = true;
+    with (p) instance_destroy(); ds_map_clear(global.mp_remotes);
+    with (t) instance_destroy();
+}
+
 // ---------------------------------------------------------------- battles (issues 6, 7)
 
 function mp_ut09_dmg()

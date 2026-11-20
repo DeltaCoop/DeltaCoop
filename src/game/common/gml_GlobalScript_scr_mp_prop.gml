@@ -300,3 +300,31 @@ function mp_prop_same(a, b)
     if (is_undefined(a) || is_undefined(b)) return is_undefined(a) == is_undefined(b);
     return abs(a - b) < 0.001;
 }
+
+// ---------------------------------------------------------------- feet on chapter 2+ puzzles
+
+/// Instance scope, from a puzzle object's own Step (common.hooks, chapter 2): is the local player OR
+/// another player standing on this instance? Chapter 2's pressure switches, keyboard tiles and the blue
+/// button test place_meeting(x, y, obj_mainchara); in a session the other players' puppets (with Kris's
+/// collision box, as everybody walks with it) count too.
+function mp_feet_meeting(px, py)
+{
+    if (place_meeting(px, py, obj_mainchara)) return true;
+    try { return mp_feet_remote_on(id); }
+    catch (e) { mp_error("mp_feet_meeting", e); return false; }
+}
+
+/// Is a visible remote player's collision box (Kris's box at their position) over `inst`?
+function mp_feet_remote_on(inst)
+{
+    if (!mp_active() || !instance_exists(obj_mainchara) || mp_in_battle()) return false;
+    var p = obj_mainchara;
+    var bl = p.bbox_left - p.x, bt = p.bbox_top - p.y, br = p.bbox_right - p.x, bb = p.bbox_bottom - p.y;
+    var hit = false;
+    with (obj_mp_remote)
+    {
+        if (net_visible == 0 || first) continue;
+        if (collision_rectangle(x + bl, y + bt, x + br, y + bb, inst, false, false) != noone) { hit = true; break; }
+    }
+    return hit;
+}

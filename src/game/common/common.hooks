@@ -208,3 +208,45 @@ $1
         exit;
     }
 [end]
+
+;; Chapter 2 puzzles test the player's feet in their own Step with place_meeting(x, y, obj_mainchara)
+;; (pressure switches, keyboard tiles, the blue button): the other players standing there count too
+;; (mp_feet_meeting, scr_mp_prop). Chapter 2 only: object 84 is obj_mainchara there.
+[chapters 2]
+[optional regex gml_Object_obj_alleySwitch_Step_0]
+place_meeting\(x, y, (obj_mainchara|84)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[optional regex gml_Object_obj_ch2_blue_button_Step_0]
+place_meeting\(x, y, (obj_mainchara|84)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[optional regex gml_Object_obj_ch2_keyboardpuzzle_tile_Step_0]
+place_meeting\(x, y, (obj_mainchara|84)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[optional regex gml_Object_obj_mice2Switch_Step_0]
+place_meeting\(x, y, (obj_mainchara|84)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[optional regex gml_Object_obj_mice3_platSwitch_Step_0]
+place_meeting\(x, y, (obj_mainchara|84)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[optional regex gml_Object_obj_mouseSpawnSwitch_Step_0]
+place_meeting\(x, y, (obj_mainchara|84)\)
+[with]
+mp_feet_meeting(x, y)
+[end]
+
+[chapters all]

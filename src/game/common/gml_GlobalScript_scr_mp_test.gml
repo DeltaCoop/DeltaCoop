@@ -352,6 +352,16 @@ function mp_test_step()
                 global.mp_test_wait = real(c[2]) + 1;
                 exit;
             case "pos": obj_mainchara.x = real(c[1]); obj_mainchara.y = real(c[2]); break;
+            case "standon":
+                // standon:OBJ - put the player's collision box on the centre of the first OBJ (floor puzzles)
+                var sno = asset_get_index(c[1]);
+                if (sno >= 0 && instance_exists(sno) && instance_exists(obj_mainchara))
+                {
+                    var snt = instance_find(sno, 0), snm = obj_mainchara;
+                    snm.x = (snt.bbox_left + snt.bbox_right) / 2 - ((snm.bbox_left + snm.bbox_right) / 2 - snm.x);
+                    snm.y = (snt.bbox_top + snt.bbox_bottom) / 2 - ((snm.bbox_top + snm.bbox_bottom) / 2 - snm.y);
+                }
+                break;
             case "setvar":
                 // setvar:OBJ:VAR:VALUE - an instance variable on every instance of OBJ (test setup)
                 var svo = asset_get_index(c[1]);

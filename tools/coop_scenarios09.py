@@ -141,6 +141,23 @@ SCENARIOS.update({
 })
 
 
+# Chapter 2: the party in the castle town (as `deep`).
+_C2_A = ("until:linked;dark:1;set:plot:10;party:1:2:0;warp:room_dw_castle_area_1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;")
+_C2_B = ("until:linked;wait:60;join:127.0.0.1:27050;until:members:2;pick:2;until:char:2:2;ready;until:world;until:room:room_dw_castle_area_1;wait:120;")
+
+SCENARIOS.update({
+    # Roadmap 2: chapter 2 floor puzzles test place_meeting(x, y, obj_mainchara) in their own Step. The
+    # GUEST stands on a blue button; it must be pressed in the HOST's game too (host far away from it).
+    "puzzle_ch2": dict(
+        chapters=[2], seconds=90,
+        A=_C2_A + "spawnobj:obj_ch2_blue_button:300:240;wait:30;logvar:obj_ch2_blue_button:pressed;flag:630:1;until:flag:631:1;wait:30;"
+                  "logvar:obj_ch2_blue_button:pressed;dump:Q1;wait:600",
+        B=_C2_B + "spawnobj:obj_ch2_blue_button:300:240;until:flag:630:1;wait:10;standon:obj_ch2_blue_button;wait:30;"
+                  "logvar:obj_ch2_blue_button:pressed;dump:Q1;flag:631:1;wait:600",
+    ),
+})
+
+
 def _logvars(text, var):
     """Every 'TEST logvar <obj> <var>=...' value logged, in order."""
     return re.findall(r"TEST logvar \S+ " + re.escape(var) + r"=(\S*)", text)
@@ -207,6 +224,17 @@ def _check_menu_interrupt(ck, A, B, C, ta, tb, tc):
 CHECKS_EQUIP = {"equip_susie": _check_equip, "menu_interrupt": _check_menu_interrupt, "hang_dialog": _check_hang_dialog,
                 "save_popup": _check_save_popup, "save_guest_host": _check_save_guest_host,
                 "puzzle_props": _check_puzzle_props}
+
+
+def _check_puzzle_ch2(ck, A, B, C, ta, tb, tc):
+    pa, pb = _logvars(ta, "pressed"), _logvars(tb, "pressed")
+    ck("host: the button is up while nobody stands on it", len(pa) >= 1 and pa[0] == "0")
+    ck("guest: standing on it presses it in the guest's own game", pb[-1:] == ["1"])
+    ck("host: the guest's feet press it in the host's game too", len(pa) >= 2 and pa[-1] == "1")
+    ck("host stayed off the button (far from it)", _xy(A.get("Q1"), "me") is not None and _dist(_xy(A.get("Q1"), "me"), (300, 240)) > 80)
+
+
+CHECKS_EQUIP["puzzle_ch2"] = _check_puzzle_ch2
 
 
 def _check_follow(ck, A, B, C, ta, tb, tc, kris="A"):
