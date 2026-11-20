@@ -175,7 +175,7 @@ function mp_bt_step_begin()
     if (mn != b.last_mn)
     {
         if (mn == 1) mp_bt_reseed(2);
-        if (mn == 2) { b.t0 = global.tension; b.tadd = 0; b.topen = true; }
+        if (mn == 2) { b.t0 = global.tension; b.tadd = 0; b.topen = true; mp_bul_turn_start(); }
         if (b.last_mn == 2 && mn != 2)
         {
             // only what OUR soul grazed: TP the others sent during this turn is not ours to report
@@ -638,6 +638,7 @@ function mp_bt_on_bust(from, buf)
 
 function mp_bt_souls_send()
 {
+    mp_bul_tag();                           // every game: the identities of this frame's new bullets
     mp_bul_send();                          // host: where its bullets are (scr_mp_bt09)
     if (!instance_exists(obj_heart) || global.mnfight != 2 || mp_spectating()) exit;
     mp_soul_send();                         // every frame, sequence numbered (playtest 2026-11-20, item 7)

@@ -730,14 +730,15 @@ function mp_ut09_yshot()
     if (array_length(a) == 1)
     {
         mp_ut_eq(a[0].target, 0, "to everybody");
-        var r = mp_ut_rd(a[0].b, [buffer_u16, buffer_f32, buffer_f32, buffer_u8, buffer_f32, buffer_f32]);
-        mp_ut_eq(r, [9, 100, 200, 1, 9, -0.4], "battle, place in the view, big, speed, friction");
+        var r = mp_ut_rd(a[0].b, [buffer_u16, buffer_u16, buffer_f32, buffer_f32, buffer_u8, buffer_f32, buffer_f32]);
+        mp_ut_eq([r[0], r[2], r[3], r[4], r[5], r[6]], [9, 100, 200, 1, 9, -0.4], "battle, place in the view, big, speed, friction");
+        mp_ut_ok(r[1] > 0, "(numbered, milestone 29)");
     }
     mp_ut_eq(mp_yshot_own(), 1, "one shot of ours on screen");
     // another player's shot arrives: the same shot runs here, not sent back, not counted as ours
     mp_ut_clear();
     var b = mp_ut_in(1, 60);
-    buffer_write(b, buffer_u16, 9); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
+    buffer_write(b, buffer_u16, 9); buffer_write(b, buffer_u16, 1); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
     buffer_write(b, buffer_f32, 16); buffer_write(b, buffer_f32, 0); buffer_write(b, buffer_s16, mine.sprite_index);
     buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_f32, 1);
     mp_ut_deliver(b);
@@ -751,7 +752,7 @@ function mp_ut09_yshot()
     mp_ut_eq(mp_yshot_own(), 1, "and does not count against our 3 shots");
     // a shot of another battle is dropped
     b = mp_ut_in(1, 60);
-    buffer_write(b, buffer_u16, 8); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
+    buffer_write(b, buffer_u16, 8); buffer_write(b, buffer_u16, 2); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
     buffer_write(b, buffer_f32, 16); buffer_write(b, buffer_f32, 0); buffer_write(b, buffer_s16, -1);
     buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_f32, 1);
     mp_ut_deliver(b);

@@ -6,8 +6,8 @@ import hashlib
 import os
 import re
 
-from coop_scenarios import P_A, P_B, P_C
-from coop_scenarios09 import _A_K, _B_S, _f
+from coop_scenarios import P_A, P_B, P_C, Q_A, Q_B
+from coop_scenarios09 import _A_K, _B_S, _f, _C2_A, _C2_B
 
 
 def _rect(d):
@@ -63,7 +63,38 @@ SCENARIOS = {
         B="gwatch:plot;gwatch:gold;until:obj:DEVICE_MENU;wait:60;dump:G0;press:z;wait:20;press:z;wait:20;press:z;wait:90;dump:G1;"
           "until:world;until:room:room_krisroom;wait:120;dump:G2;wait:900",
     ),
+    # Task 8: duplicate projectiles. A shared battle (host Kris, guest Susie); in the enemy turn one bullet is
+    # destroyed in the GUEST's game only (killbullet - what a hit on the guest's own SOUL does). Before
+    # milestone 29 every later bullet on the guest was matched by its place in the list and pulled onto the
+    # host's position of the bullet before it (two copies on top of each other).
+    "bullets_dup": dict(
+        seconds=110, enc={1: 4},
+        A=Q_A + "arr:charauto:2:0;wait:30;battle:{ENC};until:charturn:0;wait:30;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
+                "until:mnfight:2;wait:60;dump:K1;wait:20;dump:K2;wait:20;dump:K3;wait:20;dump:K4;wait:900",
+        B=Q_B + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
+                "until:mnfight:2;wait:40;dump:K0;killbullet;wait:20;dump:K1;killbullet;wait:20;dump:K2;wait:20;dump:K3;wait:20;dump:K4;wait:900",
+    ),
 }
+# the same in chapter 2's castle town with a chapter 2 encounter (denser bullet patterns)
+_BD = SCENARIOS["bullets_dup"]
+SCENARIOS["bullets_dup_ch2"] = dict(seconds=120, chapters=[2], enc={2: 67},
+                                    A=_C2_A + _BD["A"][len(Q_A):], B=_C2_B + _BD["B"][len(Q_B):])
+
+
+def _check_bullets_dup(ck, A, B, C, ta, tb, tc):
+    ck("the enemy turn ran in both games with bullets on screen", all(int(_f(x.get("K1"), "bn") or 0) > 0 for x in (A, B)))
+    ck("a bullet was destroyed in the guest's game only (twice)", tb.count("TEST killbullet obj_") == 2)
+    host_stk = max(int(_f(A.get(k), "bstack") or 0) for k in ("K1", "K2", "K3", "K4"))
+    guest_stk = [int(_f(B.get(k), "bstack") or 0) for k in ("K1", "K2", "K3", "K4")]
+    print(f"  bullets_dup: host stacks {host_stk}, guest stacks {guest_stk}, guest bfix {_f(B.get('K4'), 'bfix')}, bn A/B {[_f(A.get(k), 'bn') for k in ('K1','K4')]}/{[_f(B.get(k), 'bn') for k in ('K1','K4')]}")
+    ck("no bullet doubled on the guest's screen (no more same-kind pairs on top of each other than the host has)", max(guest_stk) <= host_stk)
+    far = [int(_f(B.get(k), "bfar") or 0) for k in ("K0", "K1", "K2", "K3", "K4")]
+    print(f"  bullets_dup: guest corrections of 20-160 px (K0..K4): {far}")
+    # Diagnostics only (not a check): a wrong match pulls a bullet by the spacing of the pattern, but aimed
+    # bullets also differ legitimately (each game aims at the SOULs it sees), so the count overlaps between the
+    # old and the new matching in the real game (docs/DEV_PROGRESS.md, milestone 29). The exact behaviour is
+    # in the GML unit test mp_ut10_bullets.
+    ck("the guest's bullets were still corrected towards the host's (matching works)", int(_f(B.get("K4"), "bfix") or 0) > 0)
 
 
 def _check_lobby_newgame(ck, A, B, C, ta, tb, tc):
@@ -121,4 +152,4 @@ def _check_names_bars(ck, A, B, C, ta, tb, tc):
     ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
 
 
-CHECKS = {"lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}
+CHECKS = {"bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

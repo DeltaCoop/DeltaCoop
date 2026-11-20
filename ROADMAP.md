@@ -33,6 +33,7 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Stores: only Kris shops**; the others' stores are frozen, purchases reach them through the shared world (0.10).
 - **Player names stay inside the game's picture** (never on the black bars, 0.10).
 - **The lobby chooses the save for everybody** — guests never load their own files (their file menu is frozen, every load takes the host's world); the host's menu follows the lobby's choice (0.10).
+- **Bullets have identities** — guests match the host's bullets by identity, drop old / repeated snapshots, remove what the host no longer has; yellow shots de-duplicated (0.10).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance

@@ -765,6 +765,42 @@ with a warp; a guest's game over in a session (the refused load asks for the hos
 Deviation from the brief: the host still sees its own file menu with New Game (to name / place the new file or
 import the previous chapter's completion save); it can no longer continue a different file there.
 
+### Milestone 29 — bullets have identities; no doubled projectiles on guests (task 8)
+
+How projectiles work (0.9): every game simulates the enemy turn itself from the shared seed (prediction); the
+host sends where its bullets are (message 59, 10 Hz, unreliable) and the guests pull their bullets towards the
+host's. Guests never create a bullet from a message. Yellow SOUL shots (message 60) are the one projectile
+created from messages.
+
+Root cause found in the code: the host's bullet *i* was matched to the guest's *i*-th bullet in its instance
+list. A bullet that hits the guest's own SOUL is destroyed only in the guest's game (and some bullet objects —
+chapter 2's `obj_viro_poison_effect` — are created only there); every later index shifted and each following
+guest bullet was pulled onto the host's position of a *different* bullet: two copies of one bullet on the guest's
+screen, a gap elsewhere. Snapshots had no order: a delayed one could pull bullets back. A repeated yellow-shot
+message would have run the shot twice.
+- Identity = (object, the n-th bullet of that object created this turn), given in every game the same way
+  (each frame the new bullets in instance-id order = creation order; numbered per object so local-only effects
+  do not shift the others — the first version counted all objects together and `bullets_dup_ch2` showed the
+  poison effects shifting it). The snapshot carries identities, a sequence number (older, repeated or
+  out-of-order snapshots are dropped, another turn's too) and the newest identity per object.
+- Cleanup: a guest bullet the host no longer has (identity not newer than the host's newest, missing from two
+  complete snapshots — it hit the host's SOUL) is removed; a snapshot with over 60 bullets (incomplete)
+  removes nothing; bullets are still never created from a snapshot.
+- Yellow shots carry a per-sender sequence number; the same shot twice runs once.
+- Test driver: `killbullet` (a bullet destroyed in this game only), dump fields `bn`, `bstack` (same-kind
+  pairs on top of each other), `bkinds`, `bgone`, `bstale`, `bfar` (corrections of 20–160 px, diagnostics).
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: identities in creation order and per object; bullet 2 lost on the guest → bullet 3 follows the host's bullet 3 (not 2's place), nothing stacked; repeated / older / other-turn snapshots dropped; never creates; missing once → kept, twice → removed; newer than the host's newest → kept; incomplete → nothing removed; a new turn restarts; a yellow shot delivered twice runs once | Game (unit) | pass (ch1 705, ch2 700) |
+| `bullets_dup` (ch1, encounter 4) and `bullets_dup_ch2` (ch2, encounter 67): two bullets destroyed in the guest's game only during the enemy turn; no same-kind pair on top of each other on the guest; corrections still applied | Verified locally | 6/6 each |
+| The same scenarios with the old matching planted | Verified locally | also pass — these encounters' patterns are too sparse for two copies to land on each other; the count of big corrections (diagnostic) was ch2 [0, 1, 13, 17, 17] with the old matching vs [0, 6, 6, 8, 10] and [0, 0, 0, 0, 4] with identities, ch1 [0, 1, 3, 3, 3] vs [0, 0, 3, 3, 3] — aimed needles also differ legitimately, so this is not a pass/fail measure. **The real-instance runs show no regression; the fix itself is proven by the unit test only.** |
+| `yshot` with duplicated messages | Game (unit) | pass (chapter 2) |
+| Real two-PC | — | **Not tested** |
+
+Messages 59 and 60 changed layout: 0.9 and 0.10 games cannot share a battle (the protocol version is raised
+with the package build).
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

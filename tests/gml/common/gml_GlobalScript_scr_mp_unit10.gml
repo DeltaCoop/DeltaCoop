@@ -176,3 +176,107 @@ function mp_ut10_save_select()
     global.mp_world_ready = keep_ready;
     global.mp_lobby.slot = -1;
 }
+
+// ---------------------------------------------------------------- milestone 29: bullets have identities
+
+function mp_ut10_bul_list(bp, ids, xs, y)
+{
+    var l = [];
+    for (var i = 0; i < array_length(ids); i++) array_push(l, { bid: ids[i], obj: bp, x: xs[i], y: y, hs: 0, vs: 0 });
+    return l;
+}
+
+function mp_ut10_newest(bp, n) { var r = {}; variable_struct_set(r, string(bp), n); return r; }
+
+function mp_ut10_bullets()
+{
+    var bp = mp_bul_parent();
+    if (bp < 0) { mp_ut_ok(true, "no bullets in this chapter (skipped)"); exit; }
+    var keep_mn = variable_global_exists("mnfight") ? global.mnfight : 0;
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.mp_bt.active = true; global.mp_bt.id = 7; global.mp_bt.turn = 3;
+    global.mnfight = 2;
+    with (bp) instance_destroy();
+    mp_bul_turn_start();
+    // five bullets created in this order, in a row 40 px apart
+    var bs = [];
+    for (var i = 0; i < 5; i++) array_push(bs, instance_create_depth(1000 + (i * 40), 500, 0, bp));
+    mp_bul_tag();
+    mp_ut_eq([bs[0].mp_bid, bs[1].mp_bid, bs[2].mp_bid, bs[3].mp_bid, bs[4].mp_bid], [1, 2, 3, 4, 5], "identities in creation order");
+    var b6 = instance_create_depth(1200, 500, 0, bp);
+    mp_bul_tag(); mp_bul_tag();
+    mp_ut_eq([b6.mp_bid, bs[0].mp_bid], [6, 1], "a later bullet gets the next identity; nobody is renumbered");
+    // bullet 2 hit the guest's own SOUL: destroyed only in the guest's game
+    with (bs[1]) instance_destroy();
+    // the host still has all six, each 10 px lower
+    var all6 = mp_ut10_bul_list(bp, [1, 2, 3, 4, 5, 6], [1000, 1040, 1080, 1120, 1160, 1200], 510);
+    var fix0 = global.mp_bul_fix;
+    mp_bul_apply(3, 1, mp_ut10_newest(bp, 6), 1, all6);
+    mp_ut_eq([bs[2].x, bs[2].y], [1080, 505], "bullet 3 follows the host's bullet 3 (not bullet 2's place: no shifted copy)");
+    mp_ut_eq([bs[4].x, b6.x], [1160, 1200], "every later bullet keeps its own place");
+    var stacked = 0;
+    with (bp) { var me = id; with (bp) if (id != me && point_distance(x, y, me.x, me.y) < 3) stacked++; }
+    mp_ut_eq(stacked, 0, "no two bullets on top of each other");
+    mp_ut_eq(global.mp_bul_fix - fix0, 5, "five corrected (the destroyed one is left out)");
+    // the same snapshot again, an older one, one of the previous turn: dropped
+    var st0 = global.mp_bul_stale, y0 = bs[2].y;
+    mp_bul_apply(3, 1, mp_ut10_newest(bp, 6), 1, mp_ut10_bul_list(bp, [3], [1080], 600));
+    mp_bul_apply(3, 0, mp_ut10_newest(bp, 6), 1, mp_ut10_bul_list(bp, [3], [1080], 600));
+    mp_bul_apply(2, 9, mp_ut10_newest(bp, 6), 1, mp_ut10_bul_list(bp, [3], [1080], 600));
+    mp_ut_eq([bs[2].y, global.mp_bul_stale - st0], [y0, 2], "repeated / older snapshots dropped (and another turn's)");
+    var cnt = instance_number(bp);
+    mp_bul_apply(3, 2, mp_ut10_newest(bp, 6), 1, all6);
+    mp_ut_eq(instance_number(bp), cnt, "a snapshot never creates bullets");
+    // the host no longer has bullet 4 (it hit the host's SOUL): removed after two complete snapshots
+    var no4 = mp_ut10_bul_list(bp, [1, 2, 3, 5, 6], [1000, 1040, 1080, 1160, 1200], 510);
+    mp_bul_apply(3, 3, mp_ut10_newest(bp, 6), 1, no4);
+    mp_ut_ok(instance_exists(bs[3]), "missing from one snapshot: kept (it may only be late)");
+    mp_bul_apply(3, 4, mp_ut10_newest(bp, 6), 1, no4);
+    mp_ut_ok(!instance_exists(bs[3]), "missing from two: removed here too");
+    // a bullet newer than the host's newest identity is kept; an incomplete snapshot removes nothing
+    var b7 = instance_create_depth(1300, 500, 0, bp);
+    mp_bul_tag();
+    mp_bul_apply(3, 5, mp_ut10_newest(bp, 6), 1, no4); mp_bul_apply(3, 6, mp_ut10_newest(bp, 6), 1, no4);
+    mp_ut_ok(instance_exists(b7), "created here before the host's next snapshot: kept");
+    mp_bul_apply(3, 7, mp_ut10_newest(bp, 7), 0, []); mp_bul_apply(3, 8, mp_ut10_newest(bp, 7), 0, []);
+    mp_ut_ok(instance_exists(bs[0]) && instance_exists(b7), "an incomplete snapshot (over 60 bullets) removes nothing");
+    // a new turn: identities start again
+    global.mp_bt.turn = 4;
+    mp_bul_turn_start();
+    var b8 = instance_create_depth(1400, 500, 0, bp);
+    mp_bul_tag();
+    mp_ut_eq(b8.mp_bid, 1, "a new turn starts at 1");
+    mp_bul_apply(4, 1, mp_ut10_newest(bp, 1), 1, mp_ut10_bul_list(bp, [1], [1400], 500));
+    mp_ut_ok(instance_exists(bs[0]), "last turn's bullets are not matched against this turn's");
+    // a bullet of ANOTHER kind created only here (like an effect of a hit on our SOUL) does not shift the others
+    var cbo = asset_get_index("obj_collidebullet");
+    if (cbo >= 0)
+    {
+        var fx = instance_create_depth(1500, 500, 0, cbo);
+        var b9 = instance_create_depth(1440, 500, 0, bp);
+        mp_bul_tag();
+        mp_ut_eq([fx.mp_bid, b9.mp_bid], [1, 2], "numbered per object: the other kind is its own 1, this kind goes on with 2");
+        with (fx) instance_destroy();
+    }
+    mp_ut_eq(mp_bul_key(bp, 2), string(bp) + ":2", "identity = object and number");
+    with (bp) instance_destroy();
+    // yellow SOUL shots: the same shot twice is one shot
+    var so = asset_get_index("obj_yheart_shot");
+    if (so >= 0)
+    {
+        with (so) instance_destroy();
+        for (var t = 0; t < 2; t++)
+        {
+            var b = mp_ut_in(1, 60);
+            buffer_write(b, buffer_u16, 7); buffer_write(b, buffer_u16, 41); buffer_write(b, buffer_f32, 50); buffer_write(b, buffer_f32, 120); buffer_write(b, buffer_u8, 0);
+            buffer_write(b, buffer_f32, 16); buffer_write(b, buffer_f32, 0); buffer_write(b, buffer_s16, -1);
+            buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_f32, 1); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_f32, 1);
+            mp_ut_deliver(b);
+        }
+        mp_ut_eq(instance_number(so), 1, "a yellow shot delivered twice runs once");
+        with (so) instance_destroy();
+    }
+    global.mnfight = keep_mn;
+    global.mp_bt.active = false; global.mp_bt.id = 0; global.mp_bt.turn = 0;
+    mp_ut_clear();
+}

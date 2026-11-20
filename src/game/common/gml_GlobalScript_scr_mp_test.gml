@@ -184,6 +184,18 @@ function mp_test_dump(tag)
            + " yshot=" + string(global.mp_yshot_sent) + "/" + string(global.mp_yshot_got)
            + " aimo=" + string(global.mp_aim_other)
            + " parts=" + string(ds_map_size(b.parts)) + " bfix=" + string(global.mp_bul_fix);
+    var bpo = asset_get_index("obj_bulletparent");
+    if (bpo >= 0 && instance_exists(bpo))
+    {
+        // bullets, and pairs of the same kind on top of each other (two copies of one bullet)
+        var bstk = 0;
+        with (bpo) { var bme = id; with (bpo) if (real(id) > real(bme) && object_index == bme.object_index && point_distance(x, y, bme.x, bme.y) < 3) bstk++; }
+        s += " bn=" + string(instance_number(bpo)) + " bstack=" + string(bstk);
+        var bkinds = "";
+        with (bpo) if (string_pos(object_get_name(object_index), bkinds) == 0) bkinds += object_get_name(object_index) + ",";
+        s += " bkinds=" + bkinds;
+    }
+    if (variable_global_exists("mp_bul_gone")) s += " bgone=" + string(global.mp_bul_gone) + " bstale=" + string(global.mp_bul_stale) + " bfar=" + string(global.mp_bul_far);
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
     var rdm = "";
@@ -347,6 +359,14 @@ function mp_test_step()
             case "winsize": window_set_size(real(c[1]), real(c[2])); break;     // a window of another aspect ratio (black bars)
             case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
             case "watch": array_push(global.mp_test_watch, c[1]); break;
+            case "killbullet":
+                // a bullet destroyed in THIS game only (as a hit on this game's own SOUL does): the oldest moving one
+                var kbo = asset_get_index("obj_bulletparent");
+                var kb = noone;
+                if (kbo >= 0) with (kbo) if (string_pos("maker", object_get_name(object_index)) == 0 && string_pos("controller", object_get_name(object_index)) == 0 && (kb == noone || real(id) < real(kb))) kb = id;
+                if (kb == noone) mp_log("TEST killbullet: no bullet here");
+                if (kb != noone) { mp_log("TEST killbullet " + object_get_name(kb.object_index) + (variable_instance_exists(kb, "mp_bid") ? " #" + string(kb.mp_bid) : "")); with (kb) instance_destroy(); }
+                break;
             case "skipintro":
                 // the chapter's logo intro (obj_intro_chN) skips with Z; chapter 5's waits for its music's position,
                 // which does not advance in the test copies

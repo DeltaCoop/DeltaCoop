@@ -33,6 +33,15 @@ function mp_bt09_init()
     global.mp_soulbuf = ds_map_create();         // pid -> { s: [{x, y, t, seq}], ch, jit, last_t }
     global.mp_bul_t = 0;
     global.mp_bul_fix = 0;                        // bullets corrected (diagnostics)
+    global.mp_bul_next = ds_map_create();         // object -> identities given this turn (milestone 29)
+    global.mp_bul_seq = 0;
+    global.mp_bul_last = -1;
+    global.mp_bul_miss = ds_map_create();         // guest: identity -> complete snapshots it was missing from
+    global.mp_bul_stale = 0;                      // snapshots / shots dropped as old or repeated (diagnostics)
+    global.mp_bul_gone = 0;                       // guest: bullets removed because the host no longer has them
+    global.mp_bul_far = 0;                        // guest: corrections of 20-160 px (diagnostics: a wrong match pulls that far)
+    global.mp_yshot_seq = 0;                      // our yellow shots (numbered: a repeated message is no second shot)
+    global.mp_yshot_seen = ds_map_create();       // "pid:seq" -> time
 }
 
 // ---------------------------------------------------------------- damage
@@ -220,7 +229,58 @@ function mp_soul_pos(e, now)
 
 function mp_bul_parent() { return asset_get_index("obj_bulletparent"); }
 
-/// Host, enemy turn: where our bullets are, 10 times a second.
+/// Every bullet of the enemy turn gets an IDENTITY: (its object, its place in the order bullets OF THAT
+/// OBJECT were created this turn) - mp_bid, given in every game the same way: each frame the new bullets in
+/// the order of their instance ids (= creation order). Every game runs the same turn from the shared seed,
+/// so the n-th needle created is the same needle everywhere, also after one game lost a bullet the others
+/// still have. Counted per object: some bullet objects are created only in the game whose SOUL was touched
+/// (chapter 2's obj_viro_poison_effect) - with one counter for all of them, those shifted every later
+/// identity in that game (found by `bullets_dup_ch2`).
+/// (Before milestone 29 the host's bullet i was matched to the i-th bullet in the guest's instance list: a
+/// bullet that hit the guest's own SOUL is destroyed only in the guest's game, every later index shifted, and
+/// each following guest bullet was pulled onto the host's position of the one before it - two copies of one
+/// bullet on the guest's screen, task 8.)
+function mp_bul_tag()
+{
+    if (!mp_bt_coop() || global.mnfight != 2) exit;
+    var o = mp_bul_parent();
+    if (o < 0) exit;
+    var fresh = [];
+    with (o) if (!variable_instance_exists(id, "mp_bid")) array_push(fresh, id);
+    var n = array_length(fresh);
+    if (n == 0) exit;
+    // creation order: ascending instance ids (insertion sort, a handful per frame)
+    for (var i = 1; i < n; i++)
+    {
+        var v = fresh[i];
+        var j = i - 1;
+        while (j >= 0 && real(fresh[j]) > real(v)) { fresh[j + 1] = fresh[j]; j--; }
+        fresh[j + 1] = v;
+    }
+    for (var i = 0; i < n; i++)
+    {
+        var ob = fresh[i].object_index;
+        var c = ds_map_find_value(global.mp_bul_next, ob);
+        c = is_undefined(c) ? 1 : (c mod 65535) + 1;
+        ds_map_replace(global.mp_bul_next, ob, c);
+        fresh[i].mp_bid = c;
+        fresh[i].mp_bturn = global.mp_bt.turn;
+    }
+}
+
+/// The key of a bullet's identity: object and number.
+function mp_bul_key(obj, bid) { return string(obj) + ":" + string(bid); }
+
+/// A new enemy turn: identities start again at 1 (in every game at the same point).
+function mp_bul_turn_start()
+{
+    ds_map_clear(global.mp_bul_next);
+    global.mp_bul_seq = 0;                   // host: snapshot counter of this turn
+    global.mp_bul_last = -1;                 // guest: newest snapshot applied this turn
+    ds_map_clear(global.mp_bul_miss);
+}
+
+/// Host, enemy turn: where our bullets are, 10 times a second (unreliable; numbered).
 function mp_bul_send()
 {
     if (!mp_is_host() || global.mnfight != 2) exit;
@@ -228,16 +288,27 @@ function mp_bul_send()
     global.mp_bul_t = current_time;
     var o = mp_bul_parent();
     if (o < 0) exit;
-    var n = min(instance_number(o), 60);
+    var all_n = instance_number(o);
+    var n = min(all_n, 60);
     var cam = view_camera[0];
     var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
+    global.mp_bul_seq = (global.mp_bul_seq mod 65535) + 1;
     var b = mp_msg_begin(59);
     buffer_write(b, buffer_u16, global.mp_bt.id);
     buffer_write(b, buffer_u16, global.mp_bt.turn);
+    buffer_write(b, buffer_u16, global.mp_bul_seq);
+    // the newest identity given so far, per object (at most 16 kinds)
+    var kinds = [];
+    var k = ds_map_find_first(global.mp_bul_next);
+    while (!is_undefined(k) && array_length(kinds) < 16) { array_push(kinds, k); k = ds_map_find_next(global.mp_bul_next, k); }
+    buffer_write(b, buffer_u8, array_length(kinds));
+    for (var i = 0; i < array_length(kinds); i++) { buffer_write(b, buffer_u16, kinds[i]); buffer_write(b, buffer_u16, ds_map_find_value(global.mp_bul_next, kinds[i])); }
+    buffer_write(b, buffer_u8, (all_n <= 60 && ds_map_size(global.mp_bul_next) <= 16) ? 1 : 0);   // complete: every bullet of ours is listed
     buffer_write(b, buffer_u8, n);
     for (var i = 0; i < n; i++)
     {
         var u = instance_find(o, i);
+        buffer_write(b, buffer_u16, variable_instance_exists(u, "mp_bid") ? u.mp_bid : 0);
         buffer_write(b, buffer_u16, u.object_index);
         buffer_write(b, buffer_f32, u.x - vx);
         buffer_write(b, buffer_f32, u.y - vy);
@@ -247,38 +318,91 @@ function mp_bul_send()
     mp_msg_send(0, 0);
 }
 
-/// Guest: pull our bullets towards the host's (same creation order and object only).
+/// Guest: pull each of our bullets towards the host's bullet with the SAME identity. Snapshots that are
+/// older than one already applied (delayed, repeated, out of order) are dropped. A bullet of ours that the
+/// host no longer has - created before the host's newest identity and missing from two complete snapshots
+/// in a row (it hit the host's SOUL, or ran out there) - is removed: the host's bullets are the shared
+/// ones. Bullets are never CREATED from a snapshot (every game creates its own from the seed), so a
+/// repeated message cannot make a second copy.
 function mp_bul_on(from, buf)
 {
     if (from != 1 || mp_is_host() || !mp_bt_coop() || !instance_exists(obj_battlecontroller) || global.mnfight != 2) exit;
     var bid = buffer_read(buf, buffer_u16);
     var turn = buffer_read(buf, buffer_u16);
+    var seq = buffer_read(buf, buffer_u16);
+    var kn = buffer_read(buf, buffer_u8);
+    var newest = {};
+    for (var i = 0; i < kn; i++) { var ko = buffer_read(buf, buffer_u16); variable_struct_set(newest, string(ko), buffer_read(buf, buffer_u16)); }
+    var complete = buffer_read(buf, buffer_u8);
     var n = buffer_read(buf, buffer_u8);
-    if (bid != global.mp_bt.id || turn != global.mp_bt.turn) exit;
-    var o = mp_bul_parent();
-    if (o < 0) exit;
+    if (bid != global.mp_bt.id) exit;
     var cam = view_camera[0];
     var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
-    var mine = instance_number(o);
+    var list = array_create(n);
     for (var i = 0; i < n; i++)
     {
-        var obj = buffer_read(buf, buffer_u16);
-        var hx = buffer_read(buf, buffer_f32) + vx;
-        var hy = buffer_read(buf, buffer_f32) + vy;
-        var hs = buffer_read(buf, buffer_f32);
-        var vs = buffer_read(buf, buffer_f32);
-        if (i >= mine) continue;
-        var u = instance_find(o, i);
-        if (u.object_index != obj) continue;
+        var e = {};
+        e.bid = buffer_read(buf, buffer_u16);
+        e.obj = buffer_read(buf, buffer_u16);
+        e.x = buffer_read(buf, buffer_f32) + vx;
+        e.y = buffer_read(buf, buffer_f32) + vy;
+        e.hs = buffer_read(buf, buffer_f32);
+        e.vs = buffer_read(buf, buffer_f32);
+        list[i] = e;
+    }
+    mp_bul_apply(turn, seq, newest, complete, list);
+}
+
+/// The matching itself (room positions in `list`: [{ bid, obj, x, y, hs, vs }]; `newest`: the host's newest
+/// identity per object, { "<object>": n }).
+function mp_bul_apply(turn, seq, newest, complete, list)
+{
+    if (turn != global.mp_bt.turn) exit;
+    if (seq <= global.mp_bul_last) { global.mp_bul_stale += 1; exit; }
+    global.mp_bul_last = seq;
+    var o = mp_bul_parent();
+    if (o < 0) exit;
+    mp_bul_tag();                                              // bullets created earlier this frame get their identity
+    var mine = ds_map_create();
+    with (o) if (variable_instance_exists(id, "mp_bid") && mp_bturn == global.mp_bt.turn) ds_map_replace(mine, mp_bul_key(object_index, mp_bid), id);
+    var seen = ds_map_create();
+    for (var i = 0; i < array_length(list); i++)
+    {
+        var e = list[i];
+        var key = mp_bul_key(e.obj, e.bid);
+        ds_map_replace(seen, key, true);
+        var u = ds_map_find_value(mine, key);
+        if (is_undefined(u) || !instance_exists(u) || u.object_index != e.obj) continue;
         // where the host's bullet is NOW (the snapshot is ~2 frames old)
-        var tx = hx + (hs * 2), ty = hy + (vs * 2);
+        var tx = e.x + (e.hs * 2), ty = e.y + (e.vs * 2);
         var err = point_distance(u.x, u.y, tx, ty);
         if (err < 3 || err > 160) continue;                 // already there / not the same bullet after all
+        if (err >= 20) global.mp_bul_far += 1;               // a big pull: the games disagree on this bullet (diagnostics)
         u.x += (tx - u.x) * 0.5;
         u.y += (ty - u.y) * 0.5;
-        if (hs != 0 || vs != 0) { u.hspeed = hs; u.vspeed = vs; }
+        if (e.hs != 0 || e.vs != 0) { u.hspeed = e.hs; u.vspeed = e.vs; }
         global.mp_bul_fix += 1;
     }
+    if (complete)
+    {
+        var k = ds_map_find_first(mine);
+        while (!is_undefined(k))
+        {
+            var u = ds_map_find_value(mine, k);
+            var hn = instance_exists(u) ? variable_struct_get(newest, string(u.object_index)) : undefined;
+            if (!is_undefined(hn) && u.mp_bid <= hn && !ds_map_exists(seen, k))
+            {
+                var miss = ds_map_find_value(global.mp_bul_miss, k);
+                miss = is_undefined(miss) ? 1 : miss + 1;
+                ds_map_replace(global.mp_bul_miss, k, miss);
+                if (miss >= 2 && instance_exists(u)) { with (u) instance_destroy(); global.mp_bul_gone += 1; }
+            }
+            else ds_map_delete(global.mp_bul_miss, k);
+            k = ds_map_find_next(mine, k);
+        }
+    }
+    ds_map_destroy(mine);
+    ds_map_destroy(seen);
 }
 
 // ---------------------------------------------------------------- yellow SOUL shots (milestone 22)
@@ -300,8 +424,10 @@ function mp_yshot_step()
         if (variable_instance_exists(id, "mp_seen")) continue;
         mp_seen = true;
         if (variable_instance_exists(id, "mp_remote")) continue;
+        global.mp_yshot_seq = (global.mp_yshot_seq mod 65535) + 1;
         var b = mp_msg_begin(60);
         buffer_write(b, buffer_u16, global.mp_bt.id);
+        buffer_write(b, buffer_u16, global.mp_yshot_seq);
         buffer_write(b, buffer_f32, x - vx);
         buffer_write(b, buffer_f32, y - vy);
         buffer_write(b, buffer_u8, big);
@@ -321,6 +447,7 @@ function mp_yshot_step()
 function mp_yshot_on(from, buf)
 {
     var bid = buffer_read(buf, buffer_u16);
+    var sq = buffer_read(buf, buffer_u16);
     var rx = buffer_read(buf, buffer_f32);
     var ry = buffer_read(buf, buffer_f32);
     var bg = buffer_read(buf, buffer_u8);
@@ -333,6 +460,11 @@ function mp_yshot_on(from, buf)
     var tr = buffer_read(buf, buffer_u8);
     var dmg = buffer_read(buf, buffer_f32);
     if (from == global.mp_local_id || !mp_bt_coop() || bid != global.mp_bt.id) exit;
+    // the same shot twice (a repeated message): one shot
+    var key = string(from) + ":" + string(sq);
+    if (ds_map_exists(global.mp_yshot_seen, key)) { global.mp_bul_stale += 1; exit; }
+    ds_map_replace(global.mp_yshot_seen, key, current_time);
+    if (ds_map_size(global.mp_yshot_seen) > 256) ds_map_clear(global.mp_yshot_seen);   // bounded (a shot lives < 2 s)
     var so = asset_get_index("obj_yheart_shot");
     if (so < 0) exit;
     var cam = view_camera[0];

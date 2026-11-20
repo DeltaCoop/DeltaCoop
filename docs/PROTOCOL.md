@@ -126,8 +126,8 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 56 | SAVE-DONE | host→requester | `u8 target, u16 seq, u8 saved` |
 | 57 | BT-DMG | heart owner→host | `u16 battle, u16 seq, u8 char, f32 delta (< 0), f32 hpBefore` |
 | 58 | BT-HP | host→all | `u16 battle, u8 char, f32 hp` (authoritative) |
-| 59 | BT-BULLETS | host→all (unreliable, 10 Hz) | `u16 battle, u16 turn, u8 n, n × { u16 object, f32 x, f32 y (view-relative), f32 hspeed, f32 vspeed }` |
-| 60 | BT-YSHOT | shooter→all | `u16 battle, f32 x, f32 y (view-relative), u8 big, f32 hspeed, f32 friction, s16 sprite, f32 xscale, f32 yscale, f32 alpha, u8 trail, f32 damage` — a yellow SOUL shot to run in every game |
+| 59 | BT-BULLETS | host→all (unreliable, 10 Hz) | `u16 battle, u16 turn, u16 seq, u8 k, k × { u16 object, u16 newest }, u8 complete, u8 n, n × { u16 id, u16 object, f32 x, f32 y (view-relative), f32 hspeed, f32 vspeed }` — 0.10: bullets matched by identity (object + creation number of that object this turn); older / repeated snapshots dropped (`seq`) |
+| 60 | BT-YSHOT | shooter→all | `u16 battle, u16 seq (0.10: a repeated shot is dropped), f32 x, f32 y (view-relative), u8 big, f32 hspeed, f32 friction, s16 sprite, f32 xscale, f32 yscale, f32 alpha, u8 trail, f32 damage` — a yellow SOUL shot to run in every game |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename
