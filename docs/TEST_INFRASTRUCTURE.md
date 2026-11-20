@@ -84,6 +84,9 @@ others. Used by `hang_dialog` (playtest 2026-11-20, item 9).
 **Scenes.** `until:var:OBJ:VAR:VALUE` waits for a scene's own state (e.g. the lobby scene's `type`);
 `autoz:N` presses Z on every finished page for N frames, across several texts (`advance` stops when a text
 closes). `heartcolor:N` sets the battle SOUL's colour (1 = yellow).
+`winsize:W:H` gives the window another size / aspect ratio (black bars; run with normal windows: a minimized
+window has no size). Dump fields: `rdm` (players a ready check asks), `rdme`, `shop`/`shopper`/`smenu`,
+`gui`/`win`/`pic` (the picture on the GUI layer), `lblN` (where player N's name was drawn this frame).
 
 **Floor puzzles.** `standon:OBJ[:VAR:VALUE]` puts the player's collision box on the centre of the first OBJ (with
 `spawnobj` a puzzle object can be placed in any room); `logvar:OBJ:VAR` logs its state for the checks.

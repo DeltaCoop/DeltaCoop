@@ -127,6 +127,10 @@ function mp_test_dump(tag)
     if (variable_global_exists("plot")) s += " plot=" + string(global.plot) + " gold=" + string(global.gold);
     if (variable_global_exists("flag")) s += " flag500=" + string(global.flag[500]);
     if (variable_global_exists("item")) s += " item0=" + string(global.item[0]);
+    var gr = mp_game_rect();
+    s += " gui=" + string(display_get_gui_width()) + "x" + string(display_get_gui_height()) + " win=" + string(window_get_width()) + "x" + string(window_get_height())
+       + " pic=" + string(round(gr[0])) + "," + string(round(gr[1])) + "," + string(round(gr[2])) + "x" + string(round(gr[3]));
+    with (obj_mp_remote) if (variable_instance_exists(id, "mp_lbl_f") && global.mp_frames - mp_lbl_f < 3) s += " lbl" + string(pid) + "=" + string(round(mp_lbl_x)) + "," + string(round(mp_lbl_y));
     if (variable_global_exists("char")) s += " party=" + string(global.char[0]) + "," + string(global.char[1]) + "," + string(global.char[2]);
     if (instance_exists(obj_mainchara))
         s += " me=(" + string(round(obj_mainchara.x)) + "," + string(round(obj_mainchara.y)) + ") spr=" + sprite_get_name(obj_mainchara.sprite_index)
@@ -333,6 +337,8 @@ function mp_test_step()
             case "save":  scr_saveprocess(real(c[1])); break;
             case "dump":  mp_test_dump(c[1]); break;
             case "shot":  screen_save("shot_" + c[1] + ".png"); mp_log("TEST shot saved: shot_" + c[1] + ".png"); break;
+            case "winsize": window_set_size(real(c[1]), real(c[2])); break;     // a window of another aspect ratio (black bars)
+            case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
             case "watch": array_push(global.mp_test_watch, c[1]); break;
             case "call":
                 var fnc = asset_get_index(c[1]);

@@ -119,3 +119,22 @@ function mp_ut10_shop()
     ds_map_clear(global.mp_remotes);
     global.mp_shop_rooms = keep_rooms; global.mp_shop_checks = keep_checks;
 }
+
+// ---------------------------------------------------------------- milestone 27: names inside the picture
+
+function mp_ut10_name_rect()
+{
+    // fullscreen 1920x1080, a GUI layer over the whole window: a 4:3 picture with bars left and right
+    mp_ut_eq(mp_game_rect_gui(1920, 1080, 1920, 1080, 640, 480, 2.25), [240, 0, 1440, 1080], "16:9 fullscreen: the picture between the bars");
+    mp_ut_eq(mp_game_rect_gui(1920, 1080, 1920, 1080, 640, 480, 0), [240, 0, 1440, 1080], "(the scale from the window when the game has none)");
+    mp_ut_eq(mp_game_rect_gui(1280, 1024, 1280, 1024, 640, 480, 2), [0, 32, 1280, 960], "5:4: bars above and below");
+    mp_ut_eq(mp_game_rect_gui(640, 480, 1920, 1080, 640, 480, 2.25), [0, 0, 640, 480], "a GUI layer of its own size: the picture is the whole layer");
+    var r = [240, 0, 1440, 1080];
+    // camera at (100, 50), 320x240 view
+    mp_ut_eq(mp_world_to_gui(260, 170, r, 100, 50, 320, 240), [960, 540], "the view's centre: the picture's centre");
+    mp_ut_eq(mp_world_to_gui(100, 50, r, 100, 50, 320, 240), [240, 0], "the view's corner: the picture's corner (not the window's)");
+    mp_ut_eq(mp_world_to_gui(90, 170, r, 100, 50, 320, 240), undefined, "a player left of the view: not drawn (it would be on the bar)");
+    mp_ut_eq(mp_world_to_gui(430, 170, r, 100, 50, 320, 240), undefined, "right of the view: not drawn");
+    mp_ut_eq(mp_world_to_gui(260, 300, r, 100, 50, 320, 240), undefined, "below: not drawn");
+    mp_ut_eq(mp_world_to_gui(260, 170, r, 100, 50, 0, 240), undefined, "no camera: nothing");
+}

@@ -707,6 +707,24 @@ overworld) could be opened by anyone.
 Not done: the other players see their own (frozen) store, not the shopper's cursor; entering a store room
 still goes through the normal exit gathering (anyone may propose the door, everybody confirms).
 
+### Milestone 27 — player names stay inside the picture (task 3)
+
+Measured in the runtime (`names_bars`, window 1280×600): the GUI layer is 640×480 and GameMaker letterboxes it
+with the game's picture; anything drawn at GUI coordinates outside 0..640 × 0..480 lands on the black bars.
+Root cause: a name was drawn for **every** puppet in the room, also for players outside the camera's view —
+at negative / too large GUI coordinates, i.e. on the bars (planted old behaviour: the guest's name at x = −90).
+- `mp_game_rect` / `mp_game_rect_gui`: the picture on the GUI layer for both cases (a GUI layer of its own
+  size: the whole layer; a GUI layer spanning the window: the centred picture at `window_scale`).
+- `mp_world_to_gui`: names of players outside the view are not drawn; a name near the edge is moved inside;
+  the text size follows the picture, not the window.
+- Test driver: `winsize:W:H` (a window of another aspect ratio); dump fields `gui`, `win`, `pic`, `lblN`.
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: 16:9 and 5:4 fullscreen rectangles, a GUI layer of its own size, view centre/corner, players left / right / below the view | Game (unit) | pass |
+| `names_bars` (normal windows; the host's window 1280×600): the name inside the picture; the guest moved 410 px away in the same room → no name | Verified locally | 6/6; **old behaviour planted: 5/6** (name at x = −90) |
+| Real fullscreen on a 16:9 monitor | — | **Not tested** (a test run must not take over the screen) |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

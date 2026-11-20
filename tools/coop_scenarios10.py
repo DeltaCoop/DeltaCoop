@@ -36,6 +36,15 @@ SCENARIOS = {
         A=_A_K + "set:gold:500;wait:60;warp:room_shop1;wait:180;dump:S0;press:z;wait:25;press:z;wait:25;press:z;wait:90;dump:S1;wait:900",
         B=_B_S + "wait:60;warp:room_shop1;wait:180;dump:S0;press:d;wait:10;press:z;wait:25;press:z;wait:25;dump:S1b;wait:90;dump:S1;wait:900",
     ),
+    # Task 3: names inside the game's picture. The host's window gets another aspect ratio (black bars on
+    # both sides); the guest's name must be inside the picture, and not drawn at all once the guest is
+    # out of the host's view (before: drawn at GUI positions outside the picture, i.e. over the bars).
+    # Needs normal (not minimized) windows: a minimized window has no size.
+    "names_bars": dict(
+        seconds=70,
+        A=_A_K + "winsize:1280:600;wait:90;dump:W1;shot:names_wide;wait:260;dump:W2;shot:names_away;wait:900",
+        B=_B_S + "walk:l:6;wait:150;pos:40:310;wait:150;dump:W2;wait:900",      # far left of the host's view, no exit there
+    ),
 }
 
 
@@ -59,4 +68,21 @@ def _check_shop(ck, A, B, C, ta, tb, tc):
     ck("guest log: the store is frozen there", "ours is frozen" in tb)
 
 
-CHECKS = {"ready_fighters": _check_ready_fighters, "shop": _check_shop}
+def _check_names_bars(ck, A, B, C, ta, tb, tc):
+    w1 = A.get("W1")
+    r = _rect(w1)
+    ck("host dump has the picture rectangle", r is not None)
+    gui, win = _f(w1, "gui"), _f(w1, "win")
+    print(f"  names_bars: gui={gui} win={win} pic={r} lbl2={_lbl(w1, 2)} away={_lbl(A.get('W2'), 2)}")
+    if r is not None:
+        x, y, w, h = r
+        l = _lbl(w1, 2)
+        ck("the guest's name is drawn inside the picture", l is not None and x <= l[0] <= x + w and y <= l[1] <= y + h)
+        if gui == win:
+            ck("a wide window: the picture is narrower than the window (bars at the sides)", w < int(win.split("x")[0]))
+    ck("the guest is really out of the host's view (more than 330 px away, same room)",
+       _f(A.get("W2"), "room") == _f(B.get("W2"), "room") and abs(int((_f(A.get("W2"), "me") or "(0,").strip("(").split(",")[0]) - 40) > 330)
+    ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
+
+
+CHECKS = {"ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

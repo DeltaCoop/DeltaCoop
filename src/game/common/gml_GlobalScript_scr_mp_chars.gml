@@ -499,7 +499,43 @@ function mp_remote_draw()
 }
 
 
-/// GUI layer: player names over the puppets, in the game's font at 1:1 pixels.
+/// Where the game's picture is on the GUI layer: [x, y, w, h]. The picture is the application surface
+/// scaled by global.window_scale (min of the window/surface ratios; whole numbers on consoles) and centred
+/// in the window, with black bars around it (fullscreen, other aspect ratios; the screen border on consoles).
+/// Two cases for the GUI layer:
+///   * it spans the whole window (GUI size == window size): the picture is that centred rectangle;
+///   * it has its own size (GameMaker letterboxes it onto the picture with the application surface): the
+///     picture is the whole GUI layer - anything drawn outside [0, gw] x [0, gh] lands on the bars.
+function mp_game_rect_gui(gw, gh, ww, wh, sw, sh, sc)
+{
+    if (ww <= 0 || wh <= 0 || sw <= 0 || sh <= 0) return [0, 0, gw, gh];
+    if (abs(gw - ww) > 1 || abs(gh - wh) > 1) return [0, 0, gw, gh];
+    if (sc <= 0) sc = min(ww / sw, wh / sh);
+    var pw = sw * sc, ph = sh * sc;
+    return [floor((ww - pw) / 2), floor((wh - ph) / 2), pw, ph];
+}
+
+function mp_game_rect()
+{
+    var sc = variable_global_exists("window_scale") ? global.window_scale : 0;
+    return mp_game_rect_gui(display_get_gui_width(), display_get_gui_height(), window_get_width(), window_get_height(),
+                            surface_get_width(application_surface), surface_get_height(application_surface), sc);
+}
+
+/// A world position (in the room) on the GUI layer, through the camera into the game's picture.
+/// undefined: outside the picture (never drawn over the bars / the border).
+function mp_world_to_gui(wx, wy, rect, vx, vy, vw, vh)
+{
+    if (vw <= 0 || vh <= 0) return undefined;
+    var px = rect[0] + ((wx - vx) / vw) * rect[2];
+    var py = rect[1] + ((wy - vy) / vh) * rect[3];
+    if (px < rect[0] || px > rect[0] + rect[2] || py < rect[1] || py > rect[1] + rect[3]) return undefined;
+    return [px, py];
+}
+
+/// GUI layer: player names over the puppets, in the game's font at 1:1 pixels - inside the game's picture
+/// only (brief task 3: before this the camera was stretched over the whole window, so in fullscreen or with
+/// a border the names drifted out of the picture and were drawn over the black bars).
 function mp_draw_name_labels(s)
 {
     if (!global.mp_prefs.names || mp_ev_busy()) exit;
@@ -507,20 +543,26 @@ function mp_draw_name_labels(s)
     var vx = camera_get_view_x(cam), vy = camera_get_view_y(cam);
     var vw = camera_get_view_width(cam), vh = camera_get_view_height(cam);
     if (vw <= 0 || vh <= 0) exit;
-    var gx = display_get_gui_width() / vw;
-    var gy = display_get_gui_height() / vh;
-    var k = s * 0.5;
+    var rect = mp_game_rect();
+    var k = (rect[3] / 480) * 0.5;                     // the picture's scale, not the window's
+    var tk = max(1, round(k));
     scr_84_set_draw_font("main");
     draw_set_halign(fa_center);
     draw_set_valign(fa_bottom);
     with (obj_mp_remote)
     {
         if (net_visible == 0) continue;
+        var p = mp_world_to_gui(label_x, label_y, rect, vx, vy, vw, vh);
+        if (is_undefined(p)) continue;
         var mem = mp_member(pid);
         var col = is_undefined(mem) ? c_white : mp_char_color(mem.char);
-        var px = (label_x - vx) * gx;
-        var py = (label_y - vy) * gy;
-        mp_ui_text(px, py, mp_player_name(pid), max(1, round(k)), col);
+        // keep the whole text inside the picture (a name near the edge does not hang over the bar)
+        var nm = mp_player_name(pid);
+        var hw = string_width(nm) * tk * 0.5;
+        var px = clamp(p[0], rect[0] + hw, rect[0] + rect[2] - hw);
+        var py = max(p[1], rect[1] + (string_height(nm) * tk));
+        mp_ui_text(px, py, nm, tk, col);
+        mp_lbl_x = px; mp_lbl_y = py; mp_lbl_f = global.mp_frames;      // where it went (test dumps)
     }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);

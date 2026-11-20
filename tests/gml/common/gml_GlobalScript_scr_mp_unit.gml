@@ -277,6 +277,7 @@ function mp_unit_run()
         // 0.10 (multiplayer improvements): gml_GlobalScript_scr_mp_unit10.gml
         ["battle: ready-up asks the fighters only", mp_ut10_ready_participants],
         ["stores: only Kris shops", mp_ut10_shop],
+        ["ui: names stay inside the picture", mp_ut10_name_rect],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

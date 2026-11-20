@@ -31,6 +31,7 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Chapter 2 battles** — Noelle played by a guest (spells verified with IceShock); yellow SOUL shots run in every game (0.9+; Spamton NEO's fight itself not run).
 - **Battle ready-up asks only the fighters** (the host's party decides, 0.10).
 - **Stores: only Kris shops**; the others' stores are frozen, purchases reach them through the shared world (0.10).
+- **Player names stay inside the game's picture** (never on the black bars, 0.10).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
