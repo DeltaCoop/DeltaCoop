@@ -250,3 +250,13 @@ mp_feet_meeting(x, y)
 [end]
 
 [chapters all]
+
+;; The keyboard puzzle: a pressed tile types its letter through mp_kbd_letter (in a session only the host's
+;; game types and sends the letter in order; alone: the game's own call).
+[chapters 2]
+[optional regex gml_Object_obj_ch2_keyboardpuzzle_tile_Step_0]
+with \((1128|obj_ch2_keyboardpuzzle_controller)\)\s*\{\s*event_user\(0\);\s*\}
+[with]
+mp_kbd_letter();
+[end]
+[chapters all]

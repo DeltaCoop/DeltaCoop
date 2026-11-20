@@ -155,6 +155,27 @@ SCENARIOS.update({
         B=_C2_B + "spawnobj:obj_ch2_blue_button:300:240;until:flag:630:1;wait:10;standon:obj_ch2_blue_button;wait:30;"
                   "logvar:obj_ch2_blue_button:pressed;dump:Q1;flag:631:1;wait:600",
     ),
+    # Milestone 19: a press only ONE game saw (here: set in the guest's game; nobody stands on it) - the
+    # guest reports it, the host's own button presses itself (its own Step: pressed + its alarm).
+    "puzzle_ch2_latch": dict(
+        chapters=[2], seconds=90,
+        A=_C2_A + "spawnobj:obj_ch2_blue_button:300:240;wait:30;logvar:obj_ch2_blue_button:pressed;flag:632:1;until:flag:633:1;wait:45;"
+                  "logvar:obj_ch2_blue_button:pressed;dump:Q1;wait:600",
+        B=_C2_B + "spawnobj:obj_ch2_blue_button:300:240;until:flag:632:1;wait:10;setvar:obj_ch2_blue_button:pressed:1;wait:30;"
+                  "logvar:obj_ch2_blue_button:pressed;dump:Q1;flag:633:1;wait:600",
+    ),
+    # Milestone 19: the keyboard puzzle in its own room. The GUEST walks A-P-P-L-E; only the host's game
+    # types (the guest's feet count there) and sends each letter: both games type APPLE and win.
+    "puzzle_ch2_keyboard": dict(
+        chapters=[2], seconds=120,
+        A=_C2_A.replace("warp:room_dw_castle_area_1", "warp:room_dw_cyber_keyboard_puzzle_1") + "wait:60;dump:K0;flag:634:1;until:flag:635:1;wait:150;"
+                  "logvar:obj_ch2_keyboardpuzzle_controller:currentString;logvar:obj_ch2_keyboardpuzzle_controller:won;dump:K1;wait:600",
+        B=_C2_B.replace("room_dw_castle_area_1", "room_dw_cyber_keyboard_puzzle_1") + "until:flag:634:1;wait:30;"
+                  "standon:obj_ch2_keyboardpuzzle_tile:myString:A;wait:25;standon:obj_ch2_keyboardpuzzle_tile:myString:P;wait:25;"
+                  "pos:-200:-200;wait:15;standon:obj_ch2_keyboardpuzzle_tile:myString:P;wait:25;"
+                  "standon:obj_ch2_keyboardpuzzle_tile:myString:L;wait:25;standon:obj_ch2_keyboardpuzzle_tile:myString:E;wait:150;"
+                  "logvar:obj_ch2_keyboardpuzzle_controller:currentString;logvar:obj_ch2_keyboardpuzzle_controller:won;dump:K1;flag:635:1;wait:600",
+    ),
 })
 
 
@@ -235,6 +256,30 @@ def _check_puzzle_ch2(ck, A, B, C, ta, tb, tc):
 
 
 CHECKS_EQUIP["puzzle_ch2"] = _check_puzzle_ch2
+
+
+def _check_puzzle_ch2_latch(ck, A, B, C, ta, tb, tc):
+    pa, pb = _logvars(ta, "pressed"), _logvars(tb, "pressed")
+    ck("host: up at first", pa[:1] == ["0"])
+    ck("guest: pressed in its game", pb[-1:] == ["1"])
+    ck("guest reported the press", "stepped on (pressed)" in tb)
+    ck("host: replayed - its own button pressed itself", len(pa) >= 2 and pa[-1] == "1" and "pressed by another player" in ta)
+    ck("nobody stood on it in the host's game", _xy(A.get("Q1"), "me") is not None and _dist(_xy(A.get("Q1"), "me"), (300, 240)) > 80
+       and _xy(A.get("Q1"), "remote[P2]") is not None and _dist(_xy(A.get("Q1"), "remote[P2]"), (300, 240)) > 80)
+
+
+def _check_puzzle_ch2_keyboard(ck, A, B, C, ta, tb, tc):
+    wa, wb = _logvars(ta, "currentString"), _logvars(tb, "currentString")
+    ck("both games in the puzzle room", "room_dw_cyber_keyboard_puzzle_1" in (A.get("K1") or "") and "room_dw_cyber_keyboard_puzzle_1" in (B.get("K1") or ""))
+    ck("host typed APPLE from the guest's steps", wa[-1:] == ["APPLE"])
+    ck("guest's game shows the same word", wb[-1:] == ["APPLE"])
+    ck("only the host typed: 5 letters sent, 5 taken by the guest",
+       len(re.findall(r"prop: letter ", ta)) == 5 and len(re.findall(r"prop: host typed ", tb)) == 5)
+    ck("both games solved it", _logvars(ta, "won")[-1:] == ["1"] and _logvars(tb, "won")[-1:] == ["1"])
+
+
+CHECKS_EQUIP["puzzle_ch2_latch"] = _check_puzzle_ch2_latch
+CHECKS_EQUIP["puzzle_ch2_keyboard"] = _check_puzzle_ch2_keyboard
 
 
 def _check_follow(ck, A, B, C, ta, tb, tc, kris="A"):

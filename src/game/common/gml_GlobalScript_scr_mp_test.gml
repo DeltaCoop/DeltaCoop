@@ -353,11 +353,16 @@ function mp_test_step()
                 exit;
             case "pos": obj_mainchara.x = real(c[1]); obj_mainchara.y = real(c[2]); break;
             case "standon":
-                // standon:OBJ - put the player's collision box on the centre of the first OBJ (floor puzzles)
+                // standon:OBJ[:VAR:VALUE] - put the player's collision box on the centre of the first OBJ
+                // (whose VAR reads VALUE, e.g. a keyboard tile's letter) - floor puzzles
                 var sno = asset_get_index(c[1]);
-                if (sno >= 0 && instance_exists(sno) && instance_exists(obj_mainchara))
+                var snt = noone;
+                if (sno >= 0)
+                    with (sno)
+                        if (snt == noone && (array_length(c) < 4 || (variable_instance_exists(id, c[2]) && string(variable_instance_get(id, c[2])) == c[3]))) snt = id;
+                if (snt != noone && instance_exists(obj_mainchara))
                 {
-                    var snt = instance_find(sno, 0), snm = obj_mainchara;
+                    var snm = obj_mainchara;
                     snm.x = (snt.bbox_left + snt.bbox_right) / 2 - ((snm.bbox_left + snm.bbox_right) / 2 - snm.x);
                     snm.y = (snt.bbox_top + snt.bbox_bottom) / 2 - ((snm.bbox_top + snm.bbox_bottom) / 2 - snm.y);
                 }

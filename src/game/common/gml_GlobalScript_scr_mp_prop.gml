@@ -36,12 +36,27 @@ function mp_prop_init()
     mp_prop_define("obj_glowtilepuzz",         { act: "event0", vars: [], feet: false });
     mp_prop_define("obj_glowtile",             { act: "", vars: [], feet: true });
     mp_prop_define("obj_blocktile",            { act: "", vars: [], feet: true });
+    // Chapter 2 (milestone 19). Their own Step tests the feet (mp_feet_meeting, common.hooks). LATCHES stay
+    // pressed once stepped on: a press seen in any game is reported through the host, the others replay it
+    // as one forced feet contact so the object's own code runs its effects (force field, mouse score, sound).
+    mp_prop_define("obj_ch2_blue_button",      { act: "", vars: ["pressed"], latch: "pressed" });
+    mp_prop_define("obj_mice2Switch",          { act: "", vars: ["toggle"], latch: "toggle" });
+    mp_prop_define("obj_mice3_platSwitch",     { act: "", vars: ["toggle"], latch: "toggle" });
+    // The keyboard puzzle: only the host's game types letters (every player's feet count there); it sends
+    // each letter in order, so every game types the same word and wins / fails the same way.
+    mp_prop_define("obj_ch2_keyboardpuzzle_tile",       { act: "", vars: [] });
+    mp_prop_define("obj_ch2_keyboardpuzzle_controller", { act: "", vars: ["currentString", "letterCount"], idle: "con" });
 }
 
-/// Register a puzzle object. opts: { act: "" | "event0" | "push", vars: [names], feet: bool }.
+/// Register a puzzle object. opts: { act: "" | "event0" | "push", vars: [names], feet: bool,
+///   latch: "" | a variable that turns 1 when stepped on and stays (the host's 1 is replayed as a step),
+///   idle: "" | a variable that must be 0 here before the host's values are taken (a running sequence) }.
 function mp_prop_define(object_name, opts)
 {
-    ds_map_replace(global.mp_props, object_name, opts);
+    var o = { act: "", vars: [], feet: false, latch: "", idle: "" };
+    var names = variable_struct_get_names(opts);
+    for (var i = 0; i < array_length(names); i++) variable_struct_set(o, names[i], variable_struct_get(opts, names[i]));
+    ds_map_replace(global.mp_props, object_name, o);
 }
 
 function mp_prop_kind(inst)
@@ -120,6 +135,7 @@ function mp_prop_on_act(from, buf)
     if (mp_is_host())
     {
         if (from != origin) exit;                        // a guest only reports its own actions
+        if (act == "kbd") exit;                          // letters are typed by the host's game only
         if (rm == room) mp_prop_apply(key, act, f, origin);
         mp_prop_send_act(origin, key, act, f, -2, origin);
         global.mp_prop_state_sig = "";                   // the state changes: tell everybody soon
@@ -134,7 +150,10 @@ function mp_prop_apply(key, act, f, origin)
     var inst = mp_prop_find(key);
     if (inst == noone || !instance_exists(inst)) { mp_log("prop: no " + key + " here"); exit; }
     var k = mp_prop_kind(inst);
-    if (is_undefined(k) || k.act != act) exit;
+    if (is_undefined(k)) exit;
+    if (act == "feet" && k.latch != "") { mp_prop_force_feet(inst, k); exit; }
+    if (act == "kbd") { mp_kbd_apply(inst); exit; }
+    if (k.act != act) exit;
     mp_log("prop: P" + string(origin) + " " + act + " " + key + " - same here");
     global.mp_prop_applying = true;
     if (act == "event0") with (inst) event_user(0);
@@ -151,7 +170,51 @@ function mp_prop_step()
     mp_prop_push_detect();
     mp_prop_push_step();
     mp_prop_feet_step();
+    mp_prop_latch_step();
     mp_prop_state_step();
+}
+
+/// A latch (opts.latch) turned on in OUR game: report it (the host passes it on), unless it was the
+/// replay of somebody else's press.
+function mp_prop_latch_step()
+{
+    var kinds = ds_map_keys_to_array(global.mp_props);
+    for (var i = 0; i < array_length(kinds); i++)
+    {
+        var k = ds_map_find_value(global.mp_props, kinds[i]);
+        if (k.latch == "") continue;
+        var o = asset_get_index(kinds[i]);
+        if (o < 0 || !instance_exists(o)) continue;
+        var lv = k.latch;
+        with (o)
+        {
+            var on = variable_instance_exists(id, lv) && variable_instance_get(id, lv) != 0;
+            if (!variable_instance_exists(id, "mp_latch_prev")) { mp_latch_prev = on; continue; }
+            if (on && !mp_latch_prev)
+            {
+                var key = mp_prop_key(id);
+                if (variable_instance_exists(id, "mp_latch_quiet") && mp_latch_quiet) mp_latch_quiet = false;
+                else
+                {
+                    ds_map_replace(global.mp_prop_pred, key, current_time);
+                    mp_prop_send_act(global.mp_local_id, key, "feet", 0, mp_is_host() ? 0 : 255, -1);
+                    mp_log("prop: " + key + " stepped on (" + lv + ")");
+                }
+            }
+            mp_latch_prev = on;
+        }
+    }
+}
+
+/// Somebody else's press of a latch: a forced feet contact (1 s: the object may be waiting for the
+/// game's interact state), so its own Step runs its own effects. Already on: nothing to do.
+function mp_prop_force_feet(inst, k)
+{
+    if (!instance_exists(inst)) exit;
+    if (variable_instance_exists(inst, k.latch) && variable_instance_get(inst, k.latch) != 0) exit;
+    inst.mp_feet_force = global.mp_frames + 30;
+    inst.mp_latch_quiet = true;
+    mp_log("prop: " + mp_prop_key(inst) + " pressed by another player - same here");
 }
 
 /// A box started moving in OUR game (the game's own push: movecourse 0 -> 1): share it.
@@ -276,9 +339,18 @@ function mp_prop_on_state(from, buf)
         var k = mp_prop_kind(inst);
         if (is_undefined(k) || array_length(k.vars) != array_length(vals)) continue;
         if ((variable_instance_exists(inst, "movecourse") && inst.movecourse == 1) || (variable_instance_exists(inst, "mp_push_n") && inst.mp_push_n > 0)) continue;
+        if (k.idle != "" && variable_instance_exists(inst, k.idle) && variable_instance_get(inst, k.idle) != 0) continue;   // its own sequence runs here
         for (var v = 0; v < array_length(vals); v++)
         {
             if (is_undefined(vals[v])) continue;
+            if (k.vars[v] == k.latch)
+            {
+                // a latch is never released by the host's state; pressed there = replayed here
+                var lon = variable_instance_exists(inst, k.latch) && variable_instance_get(inst, k.latch) != 0;
+                var forcing = variable_instance_exists(inst, "mp_feet_force") && inst.mp_feet_force >= global.mp_frames;
+                if (vals[v] != 0 && !lon && !forcing) { mp_prop_force_feet(inst, k); fixed += 1; }
+                continue;
+            }
             var cur = variable_instance_exists(inst, k.vars[v]) ? variable_instance_get(inst, k.vars[v]) : undefined;
             if (!mp_prop_same(cur, vals[v])) { variable_instance_set(inst, k.vars[v], vals[v]); fixed += 1; }
         }
@@ -310,6 +382,7 @@ function mp_prop_same(a, b)
 function mp_feet_meeting(px, py)
 {
     if (place_meeting(px, py, obj_mainchara)) return true;
+    if (variable_instance_exists(id, "mp_feet_force") && mp_feet_force >= global.mp_frames) return true;   // another player's press
     try { return mp_feet_remote_on(id); }
     catch (e) { mp_error("mp_feet_meeting", e); return false; }
 }
@@ -327,4 +400,38 @@ function mp_feet_remote_on(inst)
         if (collision_rectangle(x + bl, y + bt, x + br, y + bb, inst, false, false) != noone) { hit = true; break; }
     }
     return hit;
+}
+
+// ---------------------------------------------------------------- the keyboard puzzle (chapter 2)
+
+/// Tile scope, from obj_ch2_keyboardpuzzle_tile's Step in place of "with (controller) event_user(0)"
+/// (common.hooks); the tile has just set the controller's addString / lastPressedTile. Alone: the game's
+/// own letter. In a session only the host's game types (everybody's feet count there) and sends it.
+function mp_kbd_letter()
+{
+    var ctrl = asset_get_index("obj_ch2_keyboardpuzzle_controller");
+    if (ctrl < 0) exit;
+    var shared = false;
+    try { shared = mp_active() && !global.mp_prop_applying; } catch (e) { shared = false; }
+    if (!shared) { with (ctrl) event_user(0); exit; }
+    try
+    {
+        if (!mp_is_host()) exit;                          // the host's game decides; its letter comes
+        with (ctrl) event_user(0);
+        var key = mp_prop_key(id);
+        mp_prop_send_act(global.mp_local_id, key, "kbd", 0, 0, -1);
+        mp_log("prop: letter " + string(myString) + " (" + key + ")");
+    }
+    catch (e) { mp_error("mp_kbd_letter", e); }
+}
+
+/// The host typed the letter of this tile: the same here (the controller's own letter event).
+function mp_kbd_apply(tile)
+{
+    var ctrl = asset_get_index("obj_ch2_keyboardpuzzle_controller");
+    if (ctrl < 0 || !instance_exists(ctrl) || !instance_exists(tile) || !variable_instance_exists(tile, "myString")) exit;
+    global.mp_prop_applying = true;
+    with (ctrl) { addString = tile.myString; lastPressedTile = tile; event_user(0); }
+    global.mp_prop_applying = false;
+    mp_log("prop: host typed " + string(tile.myString));
 }

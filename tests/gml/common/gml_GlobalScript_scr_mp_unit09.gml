@@ -508,6 +508,148 @@ function mp_ut09_feet_meeting()
     with (t) instance_destroy();
 }
 
+/// Milestone 19: latching floor switches (chapter 2's blue button, mouse switches) under host authority.
+/// A stand-in object registered as a latch, so it runs in every chapter.
+function mp_ut09_latch()
+{
+    mp_prop_define("obj_mp_remote", { vars: ["pressed"], latch: "pressed" });
+    var k = ds_map_find_value(global.mp_props, "obj_mp_remote");
+    mp_ut_eq([k.act, k.feet, k.latch, k.idle], ["", false, "pressed", ""], "options not given get their defaults");
+    var t = instance_create_depth(-900, -900, 0, obj_mp_remote);
+    t.pressed = 0; t.first = true; t.net_visible = 0;
+    var key = mp_prop_key(t);
+    // a guest's own step presses it: reported to the host once
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    mp_prop_latch_step();
+    mp_ut_eq(array_length(mp_ut_msgs(52)), 0, "nothing while it is up");
+    t.pressed = 1;
+    mp_prop_latch_step(); mp_prop_latch_step();
+    var a = mp_ut_msgs(52);
+    mp_ut_eq(array_length(a), 1, "pressed here: one report");
+    if (array_length(a) == 1)
+    {
+        mp_ut_eq(a[0].target, 255, "to the host");
+        mp_ut_eq(mp_ut_rd(a[0].b, [buffer_u8, buffer_string, buffer_string]), [2, key, "feet"], "origin, prop, 'feet'");
+    }
+    // the host's state never releases a latch
+    mp_ut_clear();
+    ds_map_clear(global.mp_prop_pred);
+    var b = mp_ut_in(1, 53);
+    buffer_write(b, buffer_u16, room); buffer_write(b, buffer_string, json_stringify([[key, [0]]]));
+    mp_ut_deliver(b);
+    mp_ut_eq(t.pressed, 1, "the host's 0 does not release our press");
+    // another player's press arrives (host relay): replayed as a forced feet contact, not as a value
+    t.pressed = 0; t.mp_latch_prev = false;
+    b = mp_ut_in(1, 52);
+    buffer_write(b, buffer_u8, 3); buffer_write(b, buffer_string, key); buffer_write(b, buffer_string, "feet"); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u16, room);
+    mp_ut_deliver(b);
+    mp_ut_eq(t.pressed, 0, "the value is not simply set (the object's own code must run)");
+    with (t) mp_ut_ok(mp_feet_meeting(x, y), "its own Step now sees feet on it");
+    t.pressed = 1;                                         // ...and its own code pressed it
+    mp_prop_latch_step();
+    mp_ut_eq(array_length(mp_ut_msgs(52)), 0, "the replay is not reported again");
+    mp_ut_ok(!t.mp_latch_quiet, "(quiet once)");
+    // the host's state says pressed, ours is up (we missed it): replayed the same way
+    t.pressed = 0; t.mp_latch_prev = false; t.mp_feet_force = -1;
+    b = mp_ut_in(1, 53);
+    buffer_write(b, buffer_u16, room); buffer_write(b, buffer_string, json_stringify([[key, [1]]]));
+    mp_ut_deliver(b);
+    mp_ut_ok(t.mp_feet_force >= global.mp_frames, "the host's 1: a forced feet contact here");
+    mp_ut_eq(t.pressed, 0, "(the object presses itself in its Step)");
+    // already pressed: a further press changes nothing
+    t.pressed = 1; t.mp_feet_force = -1;
+    mp_prop_force_feet(t, k);
+    mp_ut_eq(t.mp_feet_force, -1, "already on: no forced contact");
+    // the host passes a guest's press on to everybody else
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    mp_ut_clear();
+    t.pressed = 0; t.mp_feet_force = -1;
+    b = mp_ut_in(2, 52);
+    buffer_write(b, buffer_u8, 2); buffer_write(b, buffer_string, key); buffer_write(b, buffer_string, "feet"); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u16, room);
+    mp_ut_deliver(b);
+    mp_ut_ok(t.mp_feet_force >= global.mp_frames, "host: the guest's press is replayed in the host's game");
+    var pass = mp_ut_msgs(52);
+    mp_ut_eq(array_length(pass), 1, "passed on once");
+    if (array_length(pass) == 1) mp_ut_eq(pass[0].target, 3, "to the other guest");
+    with (t) instance_destroy();
+    ds_map_delete(global.mp_props, "obj_mp_remote");
+    ds_map_clear(global.mp_prop_pred);
+    mp_ut_clear();
+}
+
+/// The host's values wait while the object's own sequence runs (opts.idle), e.g. the keyboard puzzle's
+/// fail / win animation.
+function mp_ut09_prop_idle()
+{
+    mp_prop_define("obj_mp_remote", { vars: ["word"], idle: "con" });
+    var t = instance_create_depth(-900, -900, 0, obj_mp_remote);
+    t.word = "AG"; t.con = 11; t.first = true; t.net_visible = 0;
+    var key = mp_prop_key(t);
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    ds_map_clear(global.mp_prop_pred);
+    var b = mp_ut_in(1, 53);
+    buffer_write(b, buffer_u16, room); buffer_write(b, buffer_string, json_stringify([[key, ["AGR"]]]));
+    mp_ut_deliver(b);
+    mp_ut_eq(t.word, "AG", "a sequence runs here: the host's value waits");
+    t.con = 0;
+    b = mp_ut_in(1, 53);
+    buffer_write(b, buffer_u16, room); buffer_write(b, buffer_string, json_stringify([[key, ["AGR"]]]));
+    mp_ut_deliver(b);
+    mp_ut_eq(t.word, "AGR", "idle: the host's value is taken");
+    with (t) instance_destroy();
+    ds_map_delete(global.mp_props, "obj_mp_remote");
+    mp_ut_clear();
+}
+
+/// Chapter 2's keyboard puzzle: only the host's game types; a guest's letter report is refused.
+function mp_ut09_kbd()
+{
+    var co = asset_get_index("obj_ch2_keyboardpuzzle_controller");
+    var to = asset_get_index("obj_ch2_keyboardpuzzle_tile");
+    if (co < 0 || to < 0) { mp_ut_ok(true, "no keyboard puzzle in this chapter (skipped)"); exit; }
+    var c = instance_create_depth(-900, -900, 0, co, { puzzle_id: 0 });
+    var t = instance_create_depth(-800, -900, 0, to);
+    with (c) { idealString = "AB"; idealLetter = ["A", "B"]; init = 1; letterCount = 0; currentString = ""; con = 0; }
+    t.myString = "A";
+    var key = mp_prop_key(t);
+    // a guest's own tile press: no letter typed here, nothing sent (the host's game types)
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    c.addString = t.myString; with (t) mp_kbd_letter();
+    mp_ut_eq(c.currentString, "", "guest: its own step types nothing");
+    mp_ut_eq(array_length(mp_ut_msgs(52)), 0, "guest: and sends nothing");
+    // the host's letter arrives: typed here by the controller's own event
+    var b = mp_ut_in(1, 52);
+    buffer_write(b, buffer_u8, 1); buffer_write(b, buffer_string, key); buffer_write(b, buffer_string, "kbd"); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u16, room);
+    mp_ut_deliver(b);
+    mp_ut_eq([c.currentString, c.letterCount], ["A", 1], "guest: the host's letter is typed");
+    // the host types and sends
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    mp_ut_clear();
+    with (c) { letterCount = 0; currentString = ""; }
+    c.addString = t.myString; with (t) mp_kbd_letter();
+    mp_ut_eq(c.currentString, "A", "host: typed");
+    var a = mp_ut_msgs(52);
+    mp_ut_eq(array_length(a), 1, "host: the letter is sent");
+    if (array_length(a) == 1) mp_ut_eq(a[0].target, 0, "to everybody");
+    // a guest cannot type through the host
+    mp_ut_clear();
+    b = mp_ut_in(2, 52);
+    buffer_write(b, buffer_u8, 2); buffer_write(b, buffer_string, key); buffer_write(b, buffer_string, "kbd"); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u16, room);
+    mp_ut_deliver(b);
+    mp_ut_eq(c.currentString, "A", "host: a guest's letter report is refused");
+    mp_ut_eq(array_length(mp_ut_msgs(52)), 0, "and not passed on");
+    // alone: the game's own call
+    global.mp_lobby.started = false;
+    with (c) { letterCount = 0; currentString = ""; }
+    c.addString = t.myString; with (t) mp_kbd_letter();
+    mp_ut_eq(c.currentString, "A", "no session: vanilla");
+    global.mp_lobby.started = true;
+    with (t) instance_destroy();
+    if (variable_instance_exists(c, "monitor") && instance_exists(c.monitor)) with (c.monitor) instance_destroy();
+    with (c) instance_destroy();
+    mp_ut_clear();
+}
+
 // ---------------------------------------------------------------- battles (issues 6, 7)
 
 function mp_ut09_dmg()
