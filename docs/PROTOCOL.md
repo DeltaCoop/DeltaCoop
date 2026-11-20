@@ -92,7 +92,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 16 | EXIT-REPORT | player→host | `s32 wantDoor, s32 currentDoor, u16 room, u8 near, u8 confirmed` |
 | 17 | EXIT-STATE | host→all | `u8 phase (0 none, 1 gathering, 2 confirming, 3 GO), s32 door, u16 room, u8 initiator, u8 nonce, u8 n, n × { u8 pid, u8 near, u8 confirmed }` |
 | 18 | READY-SET | player→host | `str key, u8 ready` |
-| 19 | READY-STATE | host→all | `u8 active, str key, str label, u8 done, u8 n, n × { u8 pid, u8 ready }` |
+| 19 | READY-STATE | host→all | `u8 active, str key, str label, u8 done, u8 n, n × { u8 pid, u8 ready }` — the n players the check asks (0.10: a battle's check lists only the fighters) |
 | 21 | BT-IN | controller→all | `u16 battle, u16 turn, u8 slot, u16 seq, u8 gapFrames, u8 mask (bits 0–3 dirs, 4 Z, 5 X)` |
 | 22 | BT-BOLT | bar owner→all | `u16 battle, u16 turn, u8 slot, f32 points` |
 | 23 | BT-BUST | Susie's controller→all | `u16 battle, u16 turn, s16 chosenBolt, s16 boltTimer` |

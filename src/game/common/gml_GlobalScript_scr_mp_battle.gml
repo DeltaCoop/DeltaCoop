@@ -815,8 +815,22 @@ function mp_bt_hold_do()
     if (!is_undefined(g) && g.inst != noone) touched = true;
     if (touched) return false;
     var key = "battle:" + string(global.encounterno) + ":" + string(room);
-    if (mp_is_host()) mp_ready_begin(key, "A big battle is starting");
+    if (mp_is_host()) mp_ready_begin(key, "A big battle is starting", mp_bt_participant);
     return !mp_ready_done(key);
+}
+
+/// Host: does player `pid` take part in the battle that is starting? Decided from the HOST's party
+/// (global.char[], the authoritative world), not from who is connected: the Kris player always (Kris
+/// is in every fight and commands the characters nobody plays); another player only while their
+/// character is in the party. Nobody plays Kris: the host decides for Kris, so the host is asked.
+function mp_bt_participant(pid)
+{
+    var mem = mp_member(pid);
+    if (is_undefined(mem)) return false;
+    if (mem.char == 1) return true;
+    if (pid == 1 && mp_owner_of(1) == 0) return true;
+    if (mem.char == 0) return false;
+    return mp_bt_slot_of(mem.char) >= 0;
 }
 
 /// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the

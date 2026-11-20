@@ -181,6 +181,9 @@ function mp_test_dump(tag)
            + " parts=" + string(ds_map_size(b.parts)) + " bfix=" + string(global.mp_bul_fix);
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
+    var rdm = "";
+    for (var i = 0; i < array_length(global.mp_rd.members); i++) rdm += ((i > 0) ? "," : "") + string(global.mp_rd.members[i].pid);
+    s += " rdm=" + ((rdm == "") ? "-" : rdm) + " rdme=" + string(global.mp_rd_mine);
     s += " spec=" + string(mp_spectating()) + " ev=" + string(global.mp_ev.id) + ":" + string(global.mp_ev.phase) + ":" + string(global.mp_ev_local) + ":" + string(global.mp_ev_watch);
     if (instance_exists(obj_mainchara)) s += " vis=" + string(obj_mainchara.visible && obj_mainchara.image_alpha > 0) + " gvis=" + string(obj_mainchara.visible) + " skin=" + string(variable_instance_exists(obj_mainchara, "mp_skin_char") ? obj_mainchara.mp_skin_char : -1);
     with (obj_mp_remote) s += " rvis[P" + string(pid) + "]=" + string(net_visible);
@@ -324,7 +327,6 @@ function mp_test_step()
             case "save":  scr_saveprocess(real(c[1])); break;
             case "dump":  mp_test_dump(c[1]); break;
             case "shot":  screen_save("shot_" + c[1] + ".png"); mp_log("TEST shot saved: shot_" + c[1] + ".png"); break;
-            case "f2":    global.mp_menu_open = !global.mp_menu_open; break;
             case "watch": array_push(global.mp_test_watch, c[1]); break;
             case "call":
                 var fnc = asset_get_index(c[1]);

@@ -432,6 +432,9 @@ function mp_exit_draw_gui(s)
 // open their own with mp_ready_begin). Same rules as the exits: the host owns the
 // state, everyone confirms with Z, X takes it back, players who are offline are not
 // waited for, and nothing starts until every online player is ready.
+// A check can be limited to some players (`who`: a function pid -> bool, evaluated by the host
+// every frame): a battle's check waits only for the players whose character is in the fight
+// (mp_bt_participant) - Susie's player does not block a battle Susie is not in.
 
 function mp_ready_init()
 {
@@ -445,13 +448,13 @@ function mp_ready_init()
 }
 
 /// Host: open a ready check (no-op when one with this key is running or done).
-function mp_ready_begin(key, label)
+function mp_ready_begin(key, label, who = undefined)
 {
     if (!mp_is_host()) exit;
     if (!is_undefined(global.mp_rd_h)) exit;
     if (ds_map_exists(global.mp_rd_done_keys, key)) exit;
     global.mp_rd_hnonce = (global.mp_rd_hnonce + 1) mod 250;
-    global.mp_rd_h = { key: key, label: label, ready: ds_map_create(), nonce: global.mp_rd_hnonce };
+    global.mp_rd_h = { key: key, label: label, ready: ds_map_create(), nonce: global.mp_rd_hnonce, who: who };
     mp_log("ready check opened: " + key);
 }
 
@@ -462,9 +465,25 @@ function mp_ready_done(key)
     return ds_map_exists(global.mp_rd_done_keys, key);
 }
 
+/// Host: is player `pid` asked in the open check? (Everybody, unless the check names who.)
+function mp_ready_asks(h, pid)
+{
+    if (is_undefined(h) || is_undefined(h.who)) return true;
+    return h.who(pid);
+}
+
+/// Are WE asked in the check on screen (the host's list names us)?
+function mp_ready_mine_asked()
+{
+    var r = global.mp_rd;
+    for (var i = 0; i < array_length(r.members); i++) if (r.members[i].pid == global.mp_local_id) return true;
+    return false;
+}
+
 function mp_ready_input()
 {
     if (global.mp_rd.active == 0) exit;
+    if (!mp_ready_mine_asked()) exit;                 // not in this fight: our keys stay ours
     if (global.input_pressed[4] || global.input_pressed[7])
     {
         if (!global.mp_rd_mine) { global.mp_rd_mine = true; snd_play_safe("snd_select"); }
@@ -504,10 +523,11 @@ function mp_ready_step()
         hs = h.key + "|" + string(h.nonce);
         for (var i = 0; i < array_length(m); i++)
         {
+            var asked = mp_ready_asks(h, m[i].pid);
             var r = ds_map_find_value(h.ready, m[i].pid);
             r = !is_undefined(r) && r;
-            if (mp_present(m[i].pid) && !r) done = 0;
-            hs += "|" + string(r) + string(m[i].online);
+            if (asked && mp_present(m[i].pid) && !r) done = 0;
+            hs += "|" + string(asked) + string(r) + string(m[i].online);
         }
         if (!mp_exit_gated()) done = 1;
     }
@@ -520,6 +540,9 @@ function mp_ready_step()
         buffer_write(b, buffer_string, is_undefined(h) ? "" : h.key);
         buffer_write(b, buffer_string, is_undefined(h) ? "" : h.label);
         buffer_write(b, buffer_u8, done);
+        var asked = [];                                // only the players this check waits for
+        for (var i = 0; i < array_length(m); i++) if (mp_ready_asks(h, m[i].pid)) array_push(asked, m[i]);
+        m = asked;
         buffer_write(b, buffer_u8, array_length(m));
         for (var i = 0; i < array_length(m); i++)
         {
@@ -604,7 +627,7 @@ function mp_ready_draw_gui(s)
     draw_set_color(c_white);
     draw_rectangle(x0, y0, x0 + w, y0 + h, true);
     draw_set_halign(fa_center);
-    mp_ui_text(x0 + (w * 0.5), y0 + (3 * s), r.label + "  -  [Z] ready  [X] wait", k, c_yellow);
+    mp_ui_text(x0 + (w * 0.5), y0 + (3 * s), r.label + (mp_ready_mine_asked() ? "  -  [Z] ready  [X] wait" : "  -  waiting for the fighters"), k, c_yellow);
     draw_set_halign(fa_left);
     var yy = y0 + (3 * s) + lh * 1.3;
     for (var i = 0; i < n; i++)

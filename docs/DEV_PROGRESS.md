@@ -657,6 +657,32 @@ Remaining for item 5: other scenes that read the local player's position or spee
 wait for the player to reach a place are many more (`obj_mainchara.x >= ...` in scene objects) — a
 systematic pass over them is the next step. The held-value log line stays for diagnostics.
 
+## Multiplayer improvements brief (2026-11-20, evening) — 0.10 development
+
+Ten tasks (ready-up, stores, names, F3 debug, team characters, spectator camera, battle arena, duplicate
+projectiles, fight locations, save selection). Each milestone below names the root cause found in the code
+and how it was tested. "Verified locally" = real game instances on one PC over the loopback sidecar; nothing
+here has been tested between two computers over Steam. Scenarios: `tools/coop_scenarios10.py`; GML unit
+tests: `tests/gml/common/gml_GlobalScript_scr_mp_unit10.gml`.
+
+### Milestone 25 — battle ready-up asks only the fighters (task 1)
+
+Root cause: the host's ready check (`mp_ready_step`, scr_mp_exit) waited for **every present member**; a
+battle's check (`mp_bt_hold_do`) used it unchanged, so Susie's player blocked a battle Susie is not in.
+- `mp_ready_begin(key, label, who)`: an optional `who(pid)` the host evaluates every frame; checks without it
+  still ask everybody (mods' own checks unchanged). The state message lists only the players asked; a player
+  who is not asked keeps their keys (Z is not taken as a confirmation) and sees "waiting for the fighters".
+- `mp_bt_participant(pid)` decides from the **host's party** (`global.char[]`, the authoritative world), not
+  from who is connected: the Kris player always; another player while their character is in the party;
+  nobody plays Kris → the host is asked (it decides for Kris).
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: Susie not in the party, online, never ready → done once Kris and Ralsei are; Susie in the party → waited for; a check without `who` → everybody; nobody plays Kris → the host; a guest not asked keeps its Z | Game (unit) | ch1 674/674 (the existing ready test's fixture now carries the member list the host really sends; its assertions are unchanged) |
+| `ready_fighters` (3 players, party Kris + Ralsei; Susie's player online and pressing Z): the check lists 1,3 in all games, Susie's Z is no confirmation, no battle before Ralsei's player is ready, then the battle starts in all three | Verified locally | 7/7 |
+| `ready` (everyone in the fight, unchanged scenario) | Verified locally | 6/6 |
+| Real two-PC | — | **Not tested** |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

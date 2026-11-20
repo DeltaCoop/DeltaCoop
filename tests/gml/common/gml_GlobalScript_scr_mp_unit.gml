@@ -274,6 +274,8 @@ function mp_unit_run()
         ["props: the others' feet press tiles", mp_ut09_props_feet],
         ["battle: damage reports, host HP", mp_ut09_dmg],
         ["battle: remote souls interpolated", mp_ut09_souls],
+        // 0.10 (multiplayer improvements): gml_GlobalScript_scr_mp_unit10.gml
+        ["battle: ready-up asks the fighters only", mp_ut10_ready_participants],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {
@@ -1079,7 +1081,8 @@ function mp_ut_exit_ready()
     mp_ut_ok(is_undefined(global.mp_rd_h), "a passed check is not opened again");
     // client sends its confirmation to the host
     mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
-    global.mp_rd = { active: 1, key: "k2", label: "", members: [], done: 0, nonce: 1 };
+    // (the host's state lists the players it asks: this guest among them)
+    global.mp_rd = { active: 1, key: "k2", label: "", members: [{ pid: 1, ready: 0 }, { pid: 2, ready: 0 }], done: 0, nonce: 1 };
     global.mp_rd_mine = false;
     global.input_pressed[4] = 1;
     mp_ready_input();

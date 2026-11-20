@@ -1,0 +1,69 @@
+/// DeltaCoop - GML unit tests for the 0.10 changes (multiplayer improvements brief). DEVELOPMENT ONLY (tests/gml).
+/// Framework and conventions: gml_GlobalScript_scr_mp_unit.gml. Registered in mp_unit_run.
+
+/// Keep the party array of the running game; the tests below set their own.
+function mp_ut10_party(a)
+{
+    for (var i = 0; i < 3; i++) global.char[i] = a[i];
+}
+
+// ---------------------------------------------------------------- milestone 25: battle ready-up
+
+function mp_ut10_ready_participants()
+{
+    var keep = [global.char[0], global.char[1], global.char[2]];
+    // P1 Kris (host), P2 Susie, P3 Ralsei; Susie is NOT in this fight's party
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    mp_ut10_party([1, 3, 0]);
+    mp_ut_eq([mp_bt_participant(1), mp_bt_participant(2), mp_bt_participant(3)], [true, false, true], "participants: Kris and Ralsei, not Susie");
+    mp_ready_begin("b1", "A big battle is starting", mp_bt_participant);
+    mp_ready_step();
+    var names = [];
+    for (var i = 0; i < array_length(global.mp_rd.members); i++) array_push(names, global.mp_rd.members[i].pid);
+    mp_ut_eq(names, [1, 3], "the check lists only the fighters");
+    global.mp_rd_mine = true;
+    mp_ready_step();
+    mp_ut_eq(mp_ready_done("b1"), false, "Ralsei's player is not ready yet");
+    var b = mp_ut_pb(); buffer_write(b, buffer_string, "b1"); buffer_write(b, buffer_u8, 1);
+    mp_ready_on_set(3, mp_ut_go(b)); buffer_delete(b);
+    mp_ready_step();
+    mp_ut_eq(mp_ready_done("b1"), true, "Susie's player (online, never ready) does not block a battle Susie is not in");
+    // the same with Susie in the party: her player is waited for
+    mp_ut10_party([1, 2, 3]);
+    global.mp_rd_mine = false; mp_ready_step();
+    mp_ready_begin("b2", "x", mp_bt_participant);
+    mp_ready_step();                                   // shown first (the host's own Z counts once it is on screen)
+    global.mp_rd_mine = true; mp_ready_step();
+    b = mp_ut_pb(); buffer_write(b, buffer_string, "b2"); buffer_write(b, buffer_u8, 1);
+    mp_ready_on_set(3, mp_ut_go(b)); buffer_delete(b);
+    mp_ready_step();
+    mp_ut_eq(mp_ready_done("b2"), false, "Susie in the fight: her player is waited for");
+    b = mp_ut_pb(); buffer_write(b, buffer_string, "b2"); buffer_write(b, buffer_u8, 1);
+    mp_ready_on_set(2, mp_ut_go(b)); buffer_delete(b);
+    mp_ready_step();
+    mp_ut_eq(mp_ready_done("b2"), true, "...and done once she is ready");
+    // a check without `who` still asks everybody (mods' own checks unchanged)
+    mp_ut10_party([1, 3, 0]);
+    global.mp_rd_mine = false; mp_ready_step();
+    mp_ready_begin("all", "x");
+    mp_ready_step();                                   // shown first (the host's own Z counts once it is on screen)
+    global.mp_rd_mine = true; mp_ready_step();
+    b = mp_ut_pb(); buffer_write(b, buffer_string, "all"); buffer_write(b, buffer_u8, 1);
+    mp_ready_on_set(3, mp_ut_go(b)); buffer_delete(b);
+    mp_ready_step();
+    mp_ut_eq(mp_ready_done("all"), false, "a check for everybody still waits for Susie's player");
+    if (!is_undefined(global.mp_rd_h)) { ds_map_destroy(global.mp_rd_h.ready); global.mp_rd_h = undefined; }
+    // nobody plays Kris: the host decides for Kris, so the host is asked
+    mp_ut_session(1, 1, [[1, 2, true], [2, 3, true]]);
+    mp_ut_eq([mp_bt_participant(1), mp_bt_participant(2)], [true, true], "nobody plays Kris: the host (Susie, not in the party) is asked for Kris");
+    // a guest who is not in the fight: its keys are not taken by the check
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    global.mp_rd = { active: 1, key: "b3", label: "", members: [{ pid: 1, ready: 0 }, { pid: 3, ready: 0 }], done: 0, nonce: 1 };
+    global.mp_rd_mine = false;
+    global.input_pressed[4] = 1;
+    mp_ready_input();
+    mp_ut_eq([global.mp_rd_mine, global.input_pressed[4]], [false, 1], "not asked: Z is not a confirmation and stays with the game");
+    global.input_pressed[4] = 0;
+    global.mp_rd = { active: 0, key: "", label: "", members: [], done: 0, nonce: 0 };
+    mp_ut10_party(keep);
+}
