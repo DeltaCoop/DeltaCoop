@@ -176,6 +176,15 @@ SCENARIOS.update({
                   "pos:500:60;wait:30;flag:643:1;until:flag:644:1;setvar:obj_floorswitch:pushonce:1;wait:5;setvar:obj_floorswitch:pressed:1;wait:30;"
                   "logvar:obj_floorswitch:pressed;dump:Q1;flag:645:1;wait:600",
     ),
+    # Milestone 21: chapter 2 battle with Noelle played by the guest. Kris FIGHTs; Noelle casts IceShock
+    # (her third spell) on the enemy. Same commands, TP and enemy HP in both games.
+    "battle_noelle": dict(
+        chapters=[2], seconds=130, enc={2: 67},
+        A=_C2_A.replace("party:1:2:0", "party:1:4:0").replace("until:char:2:2", "until:char:2:4") + "battle:{ENC};until:charturn:0;set:tension:250;wait:40;dump:B1;press:z;wait:10;press:z;"
+                  "until:waiting;wait:20;dump:BT;press:z;until:attack;wait:12;mash:z:60;wait:5;dump:B2;until:mnfight:2;wait:45;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
+        B=_C2_B.replace("pick:2;until:char:2:2", "pick:4;until:char:2:4") + "until:battle;set:tension:250;until:charturn:1;set:tension:250;wait:30;dump:B1;press:r;wait:10;press:z;wait:15;press:d;wait:8;press:d;wait:8;"
+                  "dump:BS;press:z;wait:15;press:z;wait:30;dump:B2;until:mnfight:2;wait:20;dump:B3;until:turn:2;wait:40;dump:B4;wait:2000",
+    ),
     # Milestone 19: the keyboard puzzle in its own room. The GUEST walks A-P-P-L-E; only the host's game
     # types (the guest's feet count there) and sends each letter: both games type APPLE and win.
     "puzzle_ch2_keyboard": dict(
@@ -303,6 +312,24 @@ def _check_puzzle_floorswitch(ck, A, B, C, ta, tb, tc):
 
 CHECKS_EQUIP["puzzle_ch2_latch"] = _check_puzzle_ch2_latch
 CHECKS_EQUIP["puzzle_floorswitch"] = _check_puzzle_floorswitch
+
+
+def _check_battle_noelle(ck, A, B, C, ta, tb, tc):
+    ck("Noelle is played by the guest, in the party", "party=1,4" in (A.get("B1") or "") and _f(B.get("B1"), "char") == "4")
+    ck("one battle joined by both games", _f(A.get("B1"), "parts") == "2" and _f(B.get("B1"), "parts") == "2")
+    ck("the spell's text waits for Kris's Z (the dialogue lead) in the host's game", "ICESHOCK" in (A.get("BT") or ""))
+    acts = [_f(x.get("B3"), "act") for x in (A, B)]
+    ck("Kris FIGHT, Noelle MAGIC - the same in both games", acts[0] is not None and acts[0] == acts[1] and acts[0].split(",")[:2] == ["1", "2"])
+    tps = [_f(x.get("B3"), "tp") for x in (A, B)]
+    ck("the spell's TP was spent once, same TP in both games", tps[0] is not None and tps[0] == tps[1] and float(tps[0]) < 250)
+    m1, m4 = [_f(x.get("B1"), "mhp") for x in (A, B)], [_f(x.get("B4"), "mhp") for x in (A, B)]
+    ck("same enemy HP after FIGHT + IceShock, lower than before", m4[0] is not None and m4[0] == m4[1] and m4[0] != m1[0])
+    hps = [_f(x.get("B4"), "hp") for x in (A, B)]
+    ck("same party HP in both games", hps[0] is not None and hps[0] == hps[1])
+    ck("no game errors", "ERROR in" not in ta + tb)
+
+
+CHECKS_EQUIP["battle_noelle"] = _check_battle_noelle
 CHECKS_EQUIP["puzzle_ch2_keyboard"] = _check_puzzle_ch2_keyboard
 
 

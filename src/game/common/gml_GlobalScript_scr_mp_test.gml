@@ -154,7 +154,7 @@ function mp_test_dump(tag)
     try { if (variable_global_exists("menuno") && variable_global_exists("submenu") && variable_global_exists("charselect")) s += " menuno=" + string(global.menuno) + " submenu=" + string(global.submenu) + " charselect=" + string(global.charselect); }
     catch (e) { }
     s += " interact=" + string(global.interact) + " eqslots=" + string(array_length(mp_equip_slots()));
-    if (variable_global_exists("hp")) s += " hp=" + string(global.hp[1]) + "," + string(global.hp[2]) + "," + string(global.hp[3]);
+    if (variable_global_exists("hp")) s += " hp=" + string(global.hp[1]) + "," + string(global.hp[2]) + "," + string(global.hp[3]) + ((array_length(global.hp) > 4) ? ("," + string(global.hp[4])) : "");
     if (variable_global_exists("weapon")) s += " weapon0=" + string(global.weapon[0]) + " cw=" + string(global.charweapon[1]) + "," + string(global.charweapon[2]) + "," + string(global.charweapon[3]);
     if (variable_global_exists("item")) s += " items=" + string(global.item[0]) + "," + string(global.item[1]) + "," + string(global.item[2]) + "," + string(global.item[3]);
     if (variable_global_exists("chararmor1"))
