@@ -524,3 +524,55 @@ function mp_ut10_f3_noclip()
     mp_ut_eq(array_length(mp_debug_help()), 8, "F3+Q lists every combination");
     m.x = ox; m.y = oy; global.interact = keep_int; global.darkzone = keep_dz;
 }
+
+// ---------------------------------------------------------------- milestone 33: the host's followers
+
+function mp_ut10_team()
+{
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    ds_map_clear(global.mp_team_buf); global.mp_team_room = -1; global.mp_team_last = -1;
+    var now = 900000;
+    var e = function(xx, yy) { return [{ ch: 3, x: xx, y: yy, spr: -1, img: 1, xs: 2, vis: 1 }]; };
+    mp_ut_eq(mp_team_take(room, 5, 0, e(100, 50), now - 200), true, "a sample of Ralsei");
+    mp_ut_eq(mp_team_take(room, 6, 0, e(110, 50), now - 133), true, "the next one");
+    mp_ut_eq(mp_team_take(room, 6, 0, e(500, 50), now - 100), false, "the same number again: dropped");
+    mp_ut_eq(mp_team_take(room, 4, 0, e(500, 50), now - 100), false, "an older one (late): dropped");
+    mp_ut_eq(mp_team_take(room, 7, 0, e(120, 50), now - 66), true, "the next one");
+    var p = mp_team_pos(3, now);
+    mp_ut_eq([round(p.x), p.y], [112, 50], "shown 120 ms behind the newest, interpolated (no 15 Hz steps): 110 + 13/67 of 10");
+    p = mp_team_pos(3, now + 100);
+    mp_ut_eq(p.x, 120, "past the newest sample: the newest (no guessing ahead)");
+    mp_ut_eq(mp_team_pos(3, now + 700), undefined, "nothing for 0.6 s: the game's own follower shows");
+    mp_ut_eq(mp_team_pos(2, now), undefined, "a character the host did not report: nothing");
+    // a jump (door / teleport) is not slid across
+    mp_team_take(room, 8, 0, e(600, 300), now - 30);
+    p = mp_team_pos(3, now + 70);                       // render time between the samples at now-66 (120) and now-30 (600)
+    mp_ut_eq([p.x, p.y], [600, 300], "a jump of more than 80 px: the new place at once (not slid across)");
+    // another room: everything starts over
+    mp_team_take(room + 1, 1, 0, e(5, 5), now);
+    mp_ut_eq([global.mp_team_room, global.mp_team_last], [room + 1, 1], "another room: the buffer starts over (also with lower numbers)");
+    mp_ut_eq(mp_team_pos(3, now + 130).x, 5, "...with the new room's sample");
+    // the host's scene flag stops the guests from overriding
+    mp_team_take(room, 1, 1, e(5, 5), now);
+    mp_ut_eq(global.mp_team_scene, true, "the host is in a scene: noted (scene copies move their own actors)");
+    // the host sends its followers (a session with somebody else)
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    global.mp_team_t = 0;
+    mp_ut_clear();
+    mp_team_send(); mp_team_send();
+    var m = mp_ut_msgs(64);
+    mp_ut_eq(array_length(m), 1, "the host sends once per 66 ms");
+    if (array_length(m) == 1) { var r = mp_ut_rd(m[0].b, [buffer_u16, buffer_u16]); mp_ut_eq([m[0].target, m[0].rel, r[0]], [0, 0, room], "to everybody, unreliable, with the room"); }
+    // a guest's own message is not the host's
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.mp_team_last = -1; global.mp_team_room = -1;
+    var b = mp_ut_pb();
+    buffer_write(b, buffer_u16, room); buffer_write(b, buffer_u16, 9); buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u8, 0);
+    mp_team_on(3, mp_ut_go(b));
+    mp_ut_eq(global.mp_team_last, -1, "followers from a guest are ignored");
+    mp_team_on(1, mp_ut_go(b));
+    mp_ut_eq(global.mp_team_last, 9, "from the host: taken");
+    buffer_delete(b);
+    ds_map_clear(global.mp_team_buf); global.mp_team_room = -1; global.mp_team_last = -1; global.mp_team_scene = false;
+    mp_ut_clear();
+}

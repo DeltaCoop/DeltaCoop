@@ -285,6 +285,7 @@ function mp_unit_run()
         ["f3: helper data, N/A when missing", mp_ut10_f3_diag],
         ["f3: warp to Kris, Omega-Warp", mp_ut10_f3_warps],
         ["f3: noclip and combinations", mp_ut10_f3_noclip],
+        ["team: the host's followers", mp_ut10_team],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

@@ -37,6 +37,7 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **The host starts every fight** — a guest's touch only asks; every game starts on the host's GO, arenas open together on the host's BEGIN; fighters in another room go to the fight (0.10).
 - **The watching camera follows Kris smoothly** (Kris's interpolated puppet; snaps only on teleports / doors, 0.10).
 - **F3 debug** — overlay (FPS/TPS, room, position, session, RTT, Steam ID and links from the helper; N/A when not available), hitboxes, labels, noclip, warp to Kris, host-authoritative Omega-Warp (0.10).
+- **Team characters nobody plays follow the host's copy** (Susie, Ralsei, Noelle as followers: the host's positions and animation, interpolated; scenes keep their own actors, 0.10).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance

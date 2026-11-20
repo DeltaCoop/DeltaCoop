@@ -226,6 +226,7 @@ function mp_test_dump(tag)
     s += " vfollow=" + string(nsu);
     // followers / stand-ins: who stands where, shown or hidden (playtest 2026-11-20: Ralsei followed the
     // local Susie; two Susies)
+    s += " team=" + string(global.mp_team_applied);
     with (obj_caterpillarchara) s += " fol[" + string(variable_instance_exists(id, "mp_char") ? mp_char : mp_char_from_sprite(dsprite)) + "]=(" + string(round(x)) + "," + string(round(y)) + ")" + ((visible && image_alpha > 0) ? "v" : "h");
     var sn = mp_standins_names();
     for (var si = 0; si < array_length(sn); si++)

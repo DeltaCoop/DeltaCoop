@@ -103,7 +103,17 @@ SCENARIOS = {
                  "pos:120:310;wait:20;dump:F5;f3:O;wait:60;dump:F6;"
                  "until:battle;wait:30;f3:O;wait:60;dump:F10;wait:900",
     ),
+    # Task 5: the team characters nobody plays follow the host's copy. Kris (host) walks a path with turns and
+    # stops; Ralsei (nobody plays him) must stand at the same place, with the same sprite, in both games -
+    # also with a delayed, irregular connection (team_follow_lag).
+    "team_follow": dict(
+        seconds=75,
+        A=_A_K + "flag:620:0;flag:621:0;wait:30;walk:r:40;walk:d:25;walk:l:55;walk:u:20;wait:60;flag:620:1;wait:45;dump:T1;"
+                 "walk:r:30;wait:60;flag:621:1;wait:45;dump:T3;wait:900",
+        B=_B_S + "until:flag:620:1;wait:30;dump:T1;until:flag:621:1;wait:30;dump:T3;wait:900",
+    ),
 }
+SCENARIOS["team_follow_lag"] = dict(SCENARIOS["team_follow"], lag="100,100", loss=20)
 # the watching camera with an irregular connection (simulated: 100 ms latency, 100 ms jitter, 20% loss)
 SCENARIOS["spec_camera_lag"] = dict(SCENARIOS["spec_camera"], lag="100,100", loss=20)
 # the same in chapter 2's castle town with a chapter 2 encounter (denser bullet patterns)
@@ -159,6 +169,21 @@ def _check_f3_debug(ck, A, B, C, ta, tb, tc):
        and abs(_xy10(B.get("F6"), "me")[0] - _xy10(B.get("F6"), "remote[P1]")[0]) < 8)
     ck("F3+O during a battle: refused by the host", "Omega-Warp by P2 refused: a battle is on" in ta and _f(B.get("F10"), "omega") == "1")
     ck("hitboxes / labels / overlay screenshots taken", "shot saved: shot_f3_overlay" in tb.replace("TEST shot saved", "shot saved") or "shot_f3_overlay" in tb)
+
+
+def _fol(d, ch):
+    m = re.search(r"fol\[" + str(ch) + r"\]=\((-?\d+),(-?\d+)\)(v|h)", d or "")
+    return (int(m.group(1)), int(m.group(2)), m.group(3)) if m else None
+
+
+def _check_team_follow(ck, A, B, C, ta, tb, tc):
+    ra, rb = _fol(A.get("T1"), 3), _fol(B.get("T1"), 3)
+    ra3, rb3 = _fol(A.get("T3"), 3), _fol(B.get("T3"), 3)
+    print(f"  team_follow: Ralsei after the walk host {ra} guest {rb}; after the second walk host {ra3} guest {rb3}; guest applied {_f(B.get('T3'), 'team')}")
+    ck("Ralsei is shown in both games", ra and rb and ra[2] == "v" and rb[2] == "v")
+    ck("the guest shows the host's followers (applied)", int(_f(B.get("T3"), "team") or 0) > 0)
+    ck("after the walk Ralsei stands at the same place in both games (within 2 px)", ra and rb and abs(ra[0] - rb[0]) <= 2 and abs(ra[1] - rb[1]) <= 2)
+    ck("...and again after a second walk", ra3 and rb3 and abs(ra3[0] - rb3[0]) <= 2 and abs(ra3[1] - rb3[1]) <= 2)
 
 
 def _check_bullets_dup(ck, A, B, C, ta, tb, tc):
@@ -232,4 +257,4 @@ def _check_names_bars(ck, A, B, C, ta, tb, tc):
     ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
 
 
-CHECKS = {"f3_debug": _check_f3_debug, "spec_camera": _check_spec_camera, "spec_camera_lag": _check_spec_camera, "battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}
+CHECKS = {"team_follow": _check_team_follow, "team_follow_lag": _check_team_follow, "f3_debug": _check_f3_debug, "spec_camera": _check_spec_camera, "spec_camera_lag": _check_spec_camera, "battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

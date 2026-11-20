@@ -132,6 +132,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 61 | BT-BEGIN | host→all (reliable, logged) | `u16 battle` — 0.10: the arenas open (every present fighter's game joined, or 4 s) |
 | 62 | OMEGA-REQ | player→host | (empty) — F3 + O: ask the host for an Omega-Warp |
 | 63 | OMEGA | host→all (after a world snapshot) | `u16 seq, u16 room, f32 x, f32 y, u8 dark, u8 facing, u8 kris_pid` — everybody to Kris (applied once per seq, when free) |
+| 64 | TEAM | host→all (unreliable, ~15 Hz) | `u16 room, u16 seq, u8 scene, u8 n, n × { u8 char, f32 x, f32 y, s16 sprite, f32 image, f32 xscale, u8 shown }` — the host's followers of characters nobody plays (0.10) |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

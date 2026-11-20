@@ -99,3 +99,6 @@ machine and real Wi-Fi drops still need the two-PC test (`docs/DEV_PROGRESS.md`,
 
 0.10: **battle start** — the host only. A guest's touch on an enemy is a request (BT-START); every game starts the
 fight on the host's GO and opens its arena on the host's BEGIN (message 61).
+
+0.10: **followers of characters nobody plays** — the host's copy (positions / sprite / frame, message 64), shown by
+every game outside scenes and battles; each game's own follower logic is the fallback.

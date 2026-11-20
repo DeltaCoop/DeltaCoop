@@ -647,7 +647,7 @@ moved on through two rooms. The held state updates were not the cause.
 | GML unit: Kris's puppet in a guest's game, its position and speed, not the guest's own; not here / we are Kris / alone: vanilla | Game (unit) | ch1 640/640 |
 | Real two-PC | — | **Not tested** |
 
-| Regression after the change (the puppet now records its movement) | Game (unit) / Verified locally | GML unit ch2 633, ch3 617, ch4/5 609, chapter select 28 — all pass; `follow_kris` 13/13. **Not run:** `follow_kris_guest`, `story_susie`, `story_disconnect`, `dialog`, `collision` — Claude Code stopped the run for low memory (~3.5 GB free); not restarted |
+| Regression after the change (the puppet now records its movement) | Game (unit) / Verified locally | GML unit ch2 633, ch3 617, ch4/5 609, chapter select 28 — all pass; `follow_kris` 13/13. **Not run:** `follow_kris_guest`, `story_susie`, `story_disconnect`, `dialog`, `collision` — Claude Code stopped the run for low memory (~3.5 GB free); not restarted  — **run later (milestone 33): all pass** |
 
 The scene's pages each wait up to ~2 s for the other game's copy to show them (the page barrier); the
 whole lobby scene takes ~90 s with two games on one PC.
@@ -883,6 +883,32 @@ O Omega-Warp. Works in single player too (warps say "not in a multiplayer game")
 | `f3_debug` (guest: overlay with the helper's report "udp / 31 ms"; walking up stops at y 190, with noclip reaches y −54; F3+P to Kris; F3+O → the host's Omega-Warp #1 applied; F3+O during a battle → refused) + screenshots of the overlay, hitboxes and labels | Verified locally | 8/8 |
 | Steam fields with the Steam backend (Steam ID, relay / direct) | — | **Not tested** (needs Steam; the UDP backend shows N/A) |
 | Real two-PC | — | **Not tested** |
+
+### Milestone 33 — team characters nobody plays follow the host's copy (task 5)
+
+How followers worked (0.9): every game creates the party's followers itself (`obj_caterpillarchara`, from the
+shared party) and they trail **Kris** in every game (the follower code reads Kris's puppet). Root cause of the
+differences: each game simulated its own trail from its own view of Kris (Kris's position reaches the other games
+~100 ms late and irregularly), so the followers walked different paths and stopped in different places (measured:
+the guest's Ralsei 58 px and 73 px away from the host's after two walks).
+- New `scr_mp_team.gml`. The host sends its followers of characters nobody plays (message **64 TEAM**, ~15 Hz,
+  unreliable, numbered): character, position, sprite, frame, scale. The other games render them 120 ms behind the
+  newest sample, interpolated (a jump over 80 px — a door — is not slid across), in **Draw Begin** (new
+  `obj_mp_net` event), after their own follower code: everybody sees the host's copy.
+- Not during a scene (in the host's game or ours: scene copies move their own actors), a battle, in another room,
+  or with samples older than 0.6 s (the game's own follower shows; nothing freezes). Followers are never created or
+  destroyed from a message (the party is shared world state), so late or repeated messages cannot duplicate a
+  character; a player who rejoins gets the stream at once. Played characters' followers stay hidden as before.
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: samples, repeated / older dropped, interpolation 120 ms behind, nothing beyond the newest, nothing after 0.6 s, a jump snaps, another room starts over, the host's scene flag, the host sends once per 66 ms (unreliable), a guest's message ignored | Game (unit) | ch1 791 |
+| `team_follow` (Kris walks a path with turns and stops, twice; Ralsei nobody plays) | Verified locally | 6/6 — Ralsei at the same pixel in both games after each walk; **old behaviour (no apply): 3/6, 58 px / 73 px apart** |
+| `team_follow_lag` (100 ms + 100 ms jitter, 20% loss) | Simulated | 6/6; old behaviour 3/6 |
+| Regression: `follow_kris`, `follow_kris_guest`, `standin_npc`, `story_susie`, `story_disconnect`, `dialog`, `collision` (the last five were the ones left unrun by the low-memory stop after milestone 24) | Verified locally | all pass |
+| Real two-PC | — | **Not tested** |
+
+Not covered: actors moved by a scene (cutscene actor mirroring, roadmap) — scenes still run in each game's copy.
 
 ## Development package 0.9.0-dev (2026-11-20)
 
