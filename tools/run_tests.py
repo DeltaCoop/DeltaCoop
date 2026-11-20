@@ -148,6 +148,8 @@ def main():
         for n in sorted(coop_test.SCENARIOS):
             chs = coop_test.SCENARIOS[n].get("chapters") or []
             names += [f"{n}@ch{c}" for c in chs if c != 1 and n in ("smoke", "deep")]
+            # chapter 1 and also these (a scenario whose script works in every chapter: lobby_newgame)
+            names += [f"{n}@ch{c}" for c in (coop_test.SCENARIOS[n].get("also_chapters") or []) if c != 1]
         names = [n for n in names if n not in ("lobby",)] + ["lobby"]
     if "--only" in sys.argv: names = sys.argv[sys.argv.index("--only") + 1].split(",")
     started = datetime.datetime.now()

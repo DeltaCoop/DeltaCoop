@@ -55,7 +55,7 @@ SCENARIOS = {
     # naming of a new file: a warp with the host's new values, plot 5 / gold 7) and the guest takes the
     # host's world and room.
     "lobby_newgame": dict(
-        chapters=[1, 2, 3, 4, 5], seconds=110, launcher=True, guest_save=(77, 999),
+        also_chapters=[2, 3, 4, 5], seconds=110, launcher=True, guest_save=(77, 999),
         LA="until:linked;wait:60;select;wait:30;open;create;until:phase:2;config:{CH}:-1;until:chapter:{CH};until:members:2;pick:1;until:allready;dump:LA;wait:30;start",
         LB="until:linked;wait:90;select;wait:30;open;join:127.0.0.1:27050;until:members:2;pick:1;wait:30;pick:2;wait:20;ready;wait:20;dump:LB",
         A="until:active;wait:150;skipintro;until:obj:DEVICE_MENU;wait:90;dump:C0;press:z;wait:20;press:z;wait:20;press:z;wait:90;dump:C1;"

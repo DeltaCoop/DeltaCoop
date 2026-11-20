@@ -64,6 +64,14 @@ class ScenarioTableTests(unittest.TestCase):
         for n in ("smoke", "deep", "battle_nosession"):
             self.assertIn("chapters", coop_test.SCENARIOS[n], f"{n} is a chapter 2-5 scenario")
 
+    def test_also_chapters_expand_in_the_full_suite(self):
+        """0.10: lobby_newgame runs in chapter 1 and, with also_chapters, in chapters 2-5 too."""
+        src = open(os.path.join(ROOT, "tools", "run_tests.py"), encoding="utf-8").read()
+        self.assertIn('get("also_chapters")', src)
+        sc = coop_test.SCENARIOS["lobby_newgame"]
+        self.assertNotIn("chapters", sc)
+        self.assertEqual(sc["also_chapters"], [2, 3, 4, 5])
+
     def test_categories(self):
         self.assertEqual(run_tests.category("vote2_lossy"), "simulated")
         self.assertEqual(run_tests.category("battle_harsh"), "simulated")
