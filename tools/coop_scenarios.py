@@ -536,6 +536,13 @@ _LOSSY = {"battle": 190, "story_susie": 200, "dialog": 100,
           "exits": 140, "exits2": 140, "vote": 125, "items": 110, "sdk_late": 150, "skip_hold_c": 120, "vote2": 150}
 for _name, _secs in _LOSSY.items():
     _sc = dict(NEW_SCENARIOS[_name]); _sc["lag"] = "60,60"; _sc["loss"] = 10; _sc["seconds"] = _secs
+    if _name == "dialog":
+        # B's and C's cursor snapshots came ~0.7 s after Kris's arrow (runs 2026-11-20: C, then B, missed
+        # it): one lost reliable message is resent after up to 1 s (Rto = 2.5 RTT). Look ~2 s later,
+        # still well before Kris's Z (120 frames after the choice opened).
+        assert "until:choice;wait:40;dump:D4" in _sc["C"] and "press:l;wait:20;dump:D4" in _sc["B"]
+        _sc["C"] = _sc["C"].replace("until:choice;wait:40;dump:D4", "until:choice;wait:75;dump:D4")
+        _sc["B"] = _sc["B"].replace("press:l;wait:20;dump:D4", "press:l;wait:55;dump:D4")
     NEW_SCENARIOS[_name + "_lossy"] = _sc
     SCENARIO_CHECKS[_name + "_lossy"] = SCENARIO_CHECKS[_name]
 
