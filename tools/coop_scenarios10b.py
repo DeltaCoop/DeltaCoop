@@ -84,3 +84,33 @@ def _check_ready_watching(ck, A, B, C, ta, tb, tc):
 CHECKS.update({"ready_watching": _check_ready_watching})
 
 
+# ---------------------------------------------------------------- milestone 36: the touched enemy, the backdrop
+
+SCENARIOS.update({
+    # The host touches the room's own chase enemy (room_field2, encounter 5; the guest follows the host into the
+    # room and joins the fight there). Every game must run that enemy's own event: the backdrop is up everywhere
+    # and the guest's copy of the enemy is gone (playtest 20:05-20:08: no backdrop on the guest, and the guest's
+    # copy of the enemy started the same fight a second time).
+    "battle_touch_host": dict(
+        seconds=90,
+        A=_A_S + "warp:room_field2;wait:5;dump:T0;standon:obj_chaseenemy;until:battle;wait:60;dump:T1;wait:900",
+        B=_B_K + "until:room:room_field2;dump:T0;until:battle;wait:60;dump:T1;wait:900",
+    ),
+})
+
+
+def _check_battle_touch_host(ck, A, B, C, ta, tb, tc):
+    a0, a1 = A.get("T0") or "", A.get("T1") or ""
+    b0, b1 = B.get("T0") or "", B.get("T1") or ""
+    print(f"  battle_touch_host: chase enemies host {_f(a0, 'chase')} -> {_f(a1, 'chase')}, guest {_f(b0, 'chase')} -> {_f(b1, 'chase')}; backdrop host {_f(a1, 'bb')} guest {_f(b1, 'bb')}")
+    ck("the host touched the room's enemy and its battle began", "battle started here" in ta and a1 != "")
+    ck("the host's battle names the touched enemy's object (was: none)", re.search(r"host: battle \d+ \(encounter 5, started by P1, enemy obj_chaseenemy\)", ta) is not None)
+    ck("the guest did not join without the enemy", "without its enemy" not in tb)
+    ck("the guest joined through the same enemy's own event (its copy of the enemy is gone)",
+       _f(b0, "chase") is not None and _f(b1, "chase") is not None and int(_f(b1, "chase")) == int(_f(b0, "chase")) - 1)
+    ck("the backdrop is up in both games", _f(a1, "bb") == "1" and _f(b1, "bb") == "1")
+
+
+CHECKS.update({"battle_touch_host": _check_battle_touch_host})
+
+

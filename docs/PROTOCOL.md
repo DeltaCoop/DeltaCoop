@@ -101,8 +101,8 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 25 | BT-SYNC | host→all | `u16 battle, u16 turn, 3 × f32 enemyHp, 3 × f32 mercy` |
 | 26 | BT-GRAZE | any→all | `u16 battle, u16 turn, f32 tpGained` |
 | 30 | DLG-END | owner→all | `str key` |
-| 31 | BT-START | player→host | `s16 encounter, u16 room, s32 touchedInstance, s16 itsObject` |
-| 32 | BT-GO | host→all/one | `u16 battle, s16 encounter, u32 seed, u16 room, s32 touchedInstance, s16 itsObject` |
+| 31 | BT-START | player→host | `s16 encounter, u16 room, s32 touchedInstance, s16 itsObject, u8 backdrop, u8 specialbattle` (the object as noted at the touch; backdrop 0/1 and global.specialbattle of the starter's battle, 255 = not known yet; the two bytes since 0.10 continued) |
+| 32 | BT-GO | host→all/one | `u16 battle, s16 encounter, u32 seed, u16 room, s32 touchedInstance, s16 itsObject, u8 backdrop, u8 specialbattle` (a game joining without the enemy creates the backdrop and takes the battle mode) |
 | 34 | BT-REPLAY | host→returning player | `u8 originalFrom, u8 originalType, original payload` (catch-up log) |
 | 35 | BT-JOINED | any→all | `u16 battle` |
 | 36 | TOAST | host→one | `str text` |

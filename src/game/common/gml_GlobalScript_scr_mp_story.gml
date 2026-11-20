@@ -255,6 +255,10 @@ function mp_ev_step()
         // its own save menu - playtest 2026-11-18) or a replayed world interaction
         if (instance_exists(global.mp_ev_cand_by) && mp_interact_personal(global.mp_ev_cand_by)) global.mp_ev_cand = -1;
         if (global.mp_frames < global.mp_replay_quiet) global.mp_ev_cand = -1;
+        // a touched enemy's battle intro is not a party scene: the battle system starts that fight in every game
+        // (playtest 2026-11-20 evening, 20:04:59: the host's touch became "story event 37"; the guest was put on
+        // the host's spot - where the enemy was - and later fought the same encounter a second time)
+        if (mp_bt_starting()) global.mp_ev_cand = -1;
     }
     if (global.mp_ev_cand >= 0 && !global.mp_ev_local)
     {

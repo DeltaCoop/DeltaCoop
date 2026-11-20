@@ -289,6 +289,8 @@ function mp_unit_run()
         ["chars: the followers' trail (Kris's network position)", mp_ut10b_trail],
         ["team: the Kris player's game keeps its followers", mp_ut10b_team_kris],
         ["ready: confirm while watching a scene", mp_ut10b_ready_watching],
+        ["battle: the touched enemy, the backdrop, the mode", mp_ut10b_battle_enemy],
+        ["story: a battle intro is not a scene", mp_ut10b_touch_not_scene],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

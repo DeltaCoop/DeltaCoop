@@ -125,7 +125,7 @@ SCENARIOS["bullets_dup_ch2"] = dict(seconds=120, chapters=[2], enc={2: 67},
 def _check_battle_guest_touch(ck, A, B, C, ta, tb, tc):
     ck("the guest asked the host instead of starting the fight", "battle: asking the host to start encounter 4" in tb)
     ck("the guest's game never started a fight by itself", "battle started here" not in tb)
-    ck("the host defined the battle (started by P2)", re.search(r"host: battle \d+ \(encounter 4, started by P2\)", ta) is not None)
+    ck("the host defined the battle (started by P2)", re.search(r"host: battle \d+ \(encounter 4, started by P2[,)]", ta) is not None)
     ck("both games joined the host's battle", "joining the party's battle (encounter 4)" in tb and ("battle started here (encounter 4)" in ta or "joining the party's battle (encounter 4)" in ta))
     ck("the host opened the arena once both were in (BEGIN), the guest got it", "BEGIN (every fighter is in)" in ta and "the host opened the arena" in tb)
     ida = re.search(r"battle (\d+) seed (\d+)", ta); idb = re.search(r"battle (\d+) seed (\d+)", tb)

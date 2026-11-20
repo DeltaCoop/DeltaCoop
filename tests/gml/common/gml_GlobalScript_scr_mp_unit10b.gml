@@ -105,3 +105,69 @@ function mp_ut10b_ready_watching()
     for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
 }
 
+// ---------------------------------------------------------------- milestone 36: the touched enemy, the backdrop
+
+function mp_ut10b_battle_enemy()
+{
+    // the host touches an enemy; the enemy's own event destroys it before the battle begins
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);
+    var en = instance_create_depth(10, 10, 0, obj_mp_remote);
+    en.pid = 97; en.first = false; en.last_update = current_time + 100000; en.myencounter = 33;
+    var eobj = en.object_index, eid = en.id;
+    mp_ut_eq(mp_bt_touch_do(en), false, "the host starts at once");
+    with (en) instance_destroy();
+    var si = mp_bt_start_info();
+    mp_ut_eq([si.inst, si.obj], [eid, eobj], "the battle names the touched enemy and its object although it is gone (was: object -1)");
+    global.mp_bt_touch_frame = global.mp_frames - 200;
+    si = mp_bt_start_info();
+    mp_ut_eq([si.inst, si.obj], [noone, -1], "a touch long ago is not this battle's");
+    // the host defines the battle: GO carries the enemy, the backdrop and the battle mode
+    global.mp_bt_hcur = 0;
+    mp_ut_clear();
+    mp_bt_host_start(1, 33, room, eid, eobj, 1, 0);
+    var m = mp_ut_msgs(32);
+    mp_ut_eq(array_length(m), 1, "GO to everybody");
+    if (array_length(m) == 1)
+    {
+        var r = mp_ut_rd(m[0].b, [buffer_u16, buffer_s16, buffer_u32, buffer_u16, buffer_s32, buffer_s16, buffer_u8, buffer_u8]);
+        mp_ut_eq([r[1], r[3], r[4], r[5], r[6], r[7]], [33, room, eid, eobj, 1, 0], "GO: encounter, room, enemy, object, backdrop, mode");
+        // a guest reads it
+        mp_ut_session(2, 2, [[1, 2, true], [2, 1, true]]);
+        global.mp_bt_go = undefined;
+        buffer_seek(m[0].b, buffer_seek_start, 4);            // the payload, after the captured message's header
+        mp_bt_on_go(1, m[0].b);
+        var g = global.mp_bt_go;
+        mp_ut_eq(is_undefined(g) ? undefined : [g.obj, g.back, g.special], [eobj, 1, 0], "the guest has the enemy's object, the backdrop and the mode");
+    }
+    // a guest's request before its fight began: backdrop and mode not known (255); the host fills them in later
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);
+    global.mp_bt_hcur = 0;
+    var b = mp_ut_pb();
+    buffer_write(b, buffer_s16, 12); buffer_write(b, buffer_u16, room); buffer_write(b, buffer_s32, noone); buffer_write(b, buffer_s16, -1);
+    buffer_write(b, buffer_u8, 255); buffer_write(b, buffer_u8, 255);
+    mp_bt_on_start(2, mp_ut_go(b)); buffer_delete(b);
+    mp_ut_eq([global.mp_bt_henc, global.mp_bt_hback, global.mp_bt_hspecial], [12, 255, 255], "BT-START with unknown backdrop / mode");
+    global.mp_bt_hcur = 0; global.mp_bt_go = undefined; global.mp_bt_touch_frame = -1000;
+    mp_bt_init();
+    mp_ut_clear();
+}
+
+// ---------------------------------------------------------------- milestone 36: a battle intro is not a scene
+
+function mp_ut10b_touch_not_scene()
+{
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);
+    // the host touched an enemy; its intro takes control (interact 0 -> 1)
+    global.mp_bt_touch_frame = global.mp_frames;
+    global.mp_ev_cand = -1; global.mp_ev_local = false;
+    global.mp_ev_prev_interact = 0; global.interact = 1;
+    mp_ev_step();
+    mp_ut_eq(global.mp_ev_cand, -1, "a touched enemy's intro is not a party scene (was: story event - the guests were moved onto the enemy)");
+    // long after the touch, control taken: a scene as before
+    global.mp_bt_touch_frame = global.mp_frames - 1000;
+    global.mp_ev_cand = -1; global.mp_ev_prev_interact = 0; global.interact = 1;
+    mp_ev_step();
+    mp_ut_eq(global.mp_ev_cand >= 0, true, "without a touch, taking control is still a scene candidate");
+    global.mp_ev_cand = -1; global.interact = 0; global.mp_ev_prev_interact = 0; global.mp_bt_touch_frame = -1000;
+}
+

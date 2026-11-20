@@ -349,7 +349,7 @@ function mp_ut10_battle_start()
     b.active = false; b.id = 0;
     var orm = room_next(room); if (!room_exists(orm)) orm = room_previous(room);
     global.mp_follow = undefined; global.mp_bt_go_follow = 0;
-    global.mp_bt_go = { id: 9, enc: 33, seed: 1, rm: orm, inst: noone, obj: -1, t: current_time };
+    global.mp_bt_go = { id: 9, enc: 33, seed: 1, rm: orm, inst: noone, obj: -1, back: 255, special: 255, t: current_time };
     mp_bt_step();
     mp_ut_ok(!is_undefined(global.mp_follow) && global.mp_follow.rm == orm, "the party's fight is in another room: Susie's player goes there");
     mp_ut_ok(!is_undefined(global.mp_bt_go), "...and still joins it there (the GO is kept)");
