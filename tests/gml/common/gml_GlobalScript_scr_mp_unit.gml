@@ -286,6 +286,8 @@ function mp_unit_run()
         ["f3: warp to Kris, Omega-Warp", mp_ut10_f3_warps],
         ["f3: noclip and combinations", mp_ut10_f3_noclip],
         ["team: the host's followers", mp_ut10_team],
+        ["chars: the followers' trail (Kris's network position)", mp_ut10b_trail],
+        ["team: the Kris player's game keeps its followers", mp_ut10b_team_kris],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

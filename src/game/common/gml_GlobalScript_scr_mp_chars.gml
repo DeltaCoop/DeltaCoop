@@ -300,16 +300,21 @@ function mp_kris_y()  { try { var k = mp_kris_inst(); if (k != noone) return k.y
 function mp_kris_px() { try { var k = mp_kris_inst(); if (k != noone) return variable_instance_exists(k, "mp_dx") ? k.mp_dx : 0; } catch (e) { mp_error("mp_kris_px", e); } return obj_mainchara.px; }
 function mp_kris_py() { try { var k = mp_kris_inst(); if (k != noone) return variable_instance_exists(k, "mp_dy") ? k.mp_dy : 0; } catch (e) { mp_error("mp_kris_py", e); } return obj_mainchara.py; }
 
+/// The followers get the puppet's NETWORK position (net_x / net_y: Kris's own positions, interpolated by the
+/// helper, exactly still while Kris stands still) - not the drawn x / y, which eases halfway to net_x every
+/// frame. The follower code adds a trail point whenever the leader's x / y differs from the last point; the
+/// easing kept making ever smaller steps for many frames after Kris stopped, every one a trail point, so the
+/// trail collapsed onto Kris and Ralsei stood inside Kris (playtest 2026-11-20 evening, host's screen, 19:18).
 function mp_lead_x()
 {
-    try { var l = mp_lead_inst(); if (l != noone) return l.x; }
+    try { var l = mp_lead_inst(); if (l != noone) return l.net_x; }
     catch (e) { mp_error("mp_lead_x", e); }
     return obj_mainchara.x;
 }
 
 function mp_lead_y()
 {
-    try { var l = mp_lead_inst(); if (l != noone) return l.y; }
+    try { var l = mp_lead_inst(); if (l != noone) return l.net_y; }
     catch (e) { mp_error("mp_lead_y", e); }
     return obj_mainchara.y;
 }

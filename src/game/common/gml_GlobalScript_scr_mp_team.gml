@@ -13,6 +13,8 @@
 ///     their own follower code ran: the host's copy is what everybody sees;
 ///   * not during a scene (in either game: scene copies move their own actors), a battle, or when the samples
 ///     are older than 0.6 s (then the game's own follower logic shows - nothing freezes);
+///   * not in the Kris player's own game when Kris's player is a guest (milestone 34): that game's followers
+///     trail Kris with no delay, along the path the host's copy also follows;
 ///   * only followers of characters nobody plays (a played character's follower is hidden anyway), only in the
 ///     same room. Followers are never created or destroyed from a message (the party itself is shared world
 ///     state), so a late or repeated message cannot make a second Susie.
@@ -132,6 +134,10 @@ function mp_team_pos(ch, now)
 function mp_team_apply()
 {
     if (!mp_active() || mp_is_host() || mp_in_battle()) exit;
+    // The Kris player's own game keeps its own followers: they trail Kris with no network delay, along the same
+    // path the host's copy follows (the host's followers trail Kris's network position - milestone 34). Showing
+    // the host's copy there would put Kris's network round trip plus the 120 ms buffer between Kris and Ralsei.
+    if (mp_owner_of(1) == global.mp_local_id) exit;
     if (global.mp_team_room != room || global.mp_team_scene || mp_ev_busy()) exit;
     var now = current_time;
     with (obj_caterpillarchara)

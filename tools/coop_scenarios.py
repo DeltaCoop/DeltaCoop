@@ -534,6 +534,11 @@ from coop_scenarios10 import SCENARIOS as _S10, CHECKS as _C10
 NEW_SCENARIOS.update(_S10)
 SCENARIO_CHECKS.update(_C10)
 
+# 0.10 development, continued (playtest 2026-11-20 evening: screenshots + the guest's log)
+from coop_scenarios10b import SCENARIOS as _S10B, CHECKS as _C10B
+NEW_SCENARIOS.update(_S10B)
+SCENARIO_CHECKS.update(_C10B)
+
 
 # ---------------------------------------------------------------- network stress (simulated)
 # <name>_lossy = the same scenario and checks with 10% packet loss and 60-120 ms latency.
