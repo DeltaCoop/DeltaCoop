@@ -761,6 +761,30 @@ function mp_ut09_yshot()
     mp_ut_clear();
 }
 
+/// Milestone 23: aimed bullets aim at the nearest player's SOUL (view-relative remote souls).
+function mp_ut09_aim()
+{
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+    ds_map_clear(global.mp_soulbuf);
+    var now = 500000;
+    // our SOUL at (100, 100); P2's at view (300, 100); P3's at view (100, 300); the view at (1000, 0)
+    for (var i = 0; i < 4; i++) { mp_soul_add(2, 300, 100, 2, i + 1, now - 150 + (i * 33)); mp_soul_add(3, 100, 300, 3, i + 1, now - 150 + (i * 33)); }
+    var vx = 1000, vy = 0;
+    mp_ut_eq(mp_aim_choose(1105, 108, 1100, 100, vx, vy, now), [1100, 100], "a bullet next to our SOUL aims at ours");
+    mp_ut_eq(mp_aim_choose(1290, 110, 1100, 100, vx, vy, now), [1300, 100], "next to P2's SOUL: at P2's");
+    mp_ut_eq(mp_aim_choose(1100, 290, 1100, 100, vx, vy, now), [1100, 300], "next to P3's SOUL: at P3's");
+    mp_ut_eq(mp_aim_choose(1100, 290, 1100, 100, vx, vy, now + 2000), [1100, 100], "a SOUL not seen for 0.6 s is not aimed at");
+    var m = global.mp_lobby.members; m[2].online = false;
+    mp_ut_eq(mp_aim_choose(1100, 290, 1100, 100, vx, vy, now), [1100, 100], "an offline player is not aimed at");
+    m[2].online = true;
+    // the same distance to two remote SOULs: the lower player id, in every game
+    ds_map_clear(global.mp_soulbuf);
+    for (var i = 0; i < 4; i++) { mp_soul_add(3, 300, 0, 3, i + 1, now - 150 + (i * 33)); mp_soul_add(2, 300, 200, 2, i + 1, now - 150 + (i * 33)); }
+    mp_ut_eq(mp_aim_choose(1308, 108, 1100, 500, vx, vy, now), [1300, 200], "a tie: the lower player id (P2)");
+    ds_map_clear(global.mp_soulbuf);
+    mp_ut_eq(mp_aim_choose(1300, 100, 1100, 500, vx, vy, now), [1100, 500], "no other SOULs: our own (vanilla)");
+}
+
 // ---------------------------------------------------------------- battles (issues 6, 7)
 
 function mp_ut09_dmg()

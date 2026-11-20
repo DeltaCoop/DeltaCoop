@@ -24,6 +24,7 @@
 function mp_bt09_init()
 {
     global.mp_yshot_sent = 0;
+    global.mp_aim_other = 0;
     global.mp_yshot_got = 0;
     global.mp_dmg_pending = ds_map_create();     // char -> HP before this frame's hits (our soul)
     global.mp_dmg_seq = 0;
@@ -359,4 +360,59 @@ function mp_yshot_own()
         return n;
     }
     catch (e) { mp_error("mp_yshot_own", e); return instance_number(so); }
+}
+
+// ---------------------------------------------------------------- aimed bullets (milestone 23)
+
+/// Bullets that aim at the SOUL (point_direction / move_towards_point at obj_heart, aim.hooks) aim at the
+/// NEAREST player's SOUL in a shared battle - not always at the SOUL of the game that runs them. The host's
+/// bullets are the shared ones (bullet snapshots, message 59), so the host's choice is what everybody sees;
+/// the other games choose the same way from the same positions (prediction). Players whose game does not
+/// respond, who are offline or whose SOUL has not been seen for 0.6 s are not aimed at.
+/// Returns the chosen SOUL's position in the same terms as obj_heart.x / .y (its top-left).
+function mp_aim_choose(bx, by, hx, hy, vx, vy, now)
+{
+    var best_x = hx, best_y = hy;
+    var bd = point_distance(bx, by, hx + 8, hy + 8);
+    var k = ds_map_find_first(global.mp_soulbuf);
+    var keys = [];
+    while (!is_undefined(k)) { array_push(keys, k); k = ds_map_find_next(global.mp_soulbuf, k); }
+    array_sort(keys, true);                                  // ties: the lower player id, in every game
+    for (var i = 0; i < array_length(keys); i++)
+    {
+        var pid = keys[i];
+        if (pid == global.mp_local_id || !mp_present(pid)) continue;
+        var pos = mp_soul_pos(ds_map_find_value(global.mp_soulbuf, pid), now);
+        if (is_undefined(pos)) continue;
+        var sx = vx + pos[0], sy = vy + pos[1];
+        var d = point_distance(bx, by, sx + 8, sy + 8);
+        if (d < bd) { bd = d; best_x = sx; best_y = sy; }
+    }
+    return [best_x, best_y];
+}
+
+/// Instance scope (a bullet aiming): the chosen SOUL, the same for its x and y this frame.
+function mp_aim_pick()
+{
+    var hx = obj_heart.x, hy = obj_heart.y;
+    if (!mp_bt_coop() || global.mnfight != 2) return [hx, hy];
+    if (variable_instance_exists(id, "mp_aim_f") && mp_aim_f == global.mp_frames) return [mp_aim_px, mp_aim_py];
+    var cam = view_camera[0];
+    var p;
+    p = mp_aim_choose(x, y, hx, hy, camera_get_view_x(cam), camera_get_view_y(cam), current_time);
+    mp_aim_f = global.mp_frames; mp_aim_px = p[0]; mp_aim_py = p[1];
+    if (p[0] != hx || p[1] != hy) global.mp_aim_other += 1;   // (diagnostics: aimed at another player's SOUL)
+    return p;
+}
+
+function mp_aim_x()
+{
+    try { var p = mp_aim_pick(); return p[0]; }
+    catch (e) { mp_error("mp_aim_x", e); return obj_heart.x; }
+}
+
+function mp_aim_y()
+{
+    try { var p = mp_aim_pick(); return p[1]; }
+    catch (e) { mp_error("mp_aim_y", e); return obj_heart.y; }
 }

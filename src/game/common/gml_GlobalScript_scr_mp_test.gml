@@ -168,6 +168,7 @@ function mp_test_dump(tag)
            + " mhp=" + string(global.monsterhp[0]) + "," + string(global.monsterhp[1]) + "," + string(global.monsterhp[2])
            + " tp=" + string(global.tension) + " inj=" + string(b.injected) + " souls=" + string(ds_map_size(global.mp_bt_souls))
            + " yshot=" + string(global.mp_yshot_sent) + "/" + string(global.mp_yshot_got)
+           + " aimo=" + string(global.mp_aim_other)
            + " parts=" + string(ds_map_size(b.parts)) + " bfix=" + string(global.mp_bul_fix);
     if (instance_exists(obj_attackpress)) with (obj_attackpress) s += " bars=" + string(points[0]) + "," + string(points[1]) + "," + string(points[2]) + " atk=" + string(attacked[0]) + string(attacked[1]) + string(attacked[2]);
     s += " rd=" + string(global.mp_rd.active) + ":" + global.mp_rd.key;
