@@ -184,6 +184,12 @@ function mp_test_dump(tag)
     var rdm = "";
     for (var i = 0; i < array_length(global.mp_rd.members); i++) rdm += ((i > 0) ? "," : "") + string(global.mp_rd.members[i].pid);
     s += " rdm=" + ((rdm == "") ? "-" : rdm) + " rdme=" + string(global.mp_rd_mine);
+    if (mp_shop_open())
+    {
+        s += " shop=1 shopper=" + string(mp_shopper());
+        var so = mp_shop_obj("obj_shop1");
+        if (so >= 0 && instance_exists(so)) s += " smenu=" + string(so.menu) + ":" + string(so.menuc[0]) + ":" + string(so.menuc[1]);
+    }
     s += " spec=" + string(mp_spectating()) + " ev=" + string(global.mp_ev.id) + ":" + string(global.mp_ev.phase) + ":" + string(global.mp_ev_local) + ":" + string(global.mp_ev_watch);
     if (instance_exists(obj_mainchara)) s += " vis=" + string(obj_mainchara.visible && obj_mainchara.image_alpha > 0) + " gvis=" + string(obj_mainchara.visible) + " skin=" + string(variable_instance_exists(obj_mainchara, "mp_skin_char") ? obj_mainchara.mp_skin_char : -1);
     with (obj_mp_remote) s += " rvis[P" + string(pid) + "]=" + string(net_visible);

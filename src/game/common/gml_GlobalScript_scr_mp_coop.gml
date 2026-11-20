@@ -338,13 +338,9 @@ function mp_game_ui_up()
 {
     if (mp_in_battle() || mp_in_menu() || mp_dlg_any_text()) return true;
     if (instance_exists(obj_dialoguer)) return true;
-    var names = ["obj_savemenu", "obj_shop1", "obj_shop2", "obj_shop_ch2_swatch", "obj_shop_ch2_spamton", "obj_shop_ch5", "obj_shop_vending"];
-    for (var i = 0; i < array_length(names); i++)
-    {
-        var o = asset_get_index(names[i]);
-        if (o >= 0 && asset_get_type(names[i]) == asset_object && instance_exists(o)) return true;
-    }
-    return false;
+    var sm = mp_save_menu_obj();
+    if (sm >= 0 && instance_exists(sm)) return true;
+    return mp_shop_open();
 }
 
 function mp_draw_coop_gui(s)
@@ -405,6 +401,7 @@ function mp_draw_coop_gui(s)
     mp_exit_draw_gui(s);
     mp_ready_draw_gui(s);
     mp_vote_draw_gui(s);
+    mp_shop_draw_gui(s);
 }
 
 // ---------------------------------------------------------------- input pipeline
@@ -425,6 +422,8 @@ function mp_input_gate()
         exit;
     }
     if (!mp_active()) exit;
+    // a store: only the Kris player shops (scr_mp_shop) - before the pre-game rule (store rooms have no player)
+    if (mp_shop_gate()) exit;
     // before there is a player (Legend, intros): the host plays, everyone follows
     if (mp_pre_active()) { mp_pre_input(); exit; }
     mp_spec_input();

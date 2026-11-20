@@ -276,6 +276,7 @@ function mp_unit_run()
         ["battle: remote souls interpolated", mp_ut09_souls],
         // 0.10 (multiplayer improvements): gml_GlobalScript_scr_mp_unit10.gml
         ["battle: ready-up asks the fighters only", mp_ut10_ready_participants],
+        ["stores: only Kris shops", mp_ut10_shop],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

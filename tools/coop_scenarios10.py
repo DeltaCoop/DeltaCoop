@@ -28,6 +28,14 @@ SCENARIOS = {
         B=P_B + "until:rdactive;wait:30;dump:R0;press:z;wait:20;dump:R2;until:battle;wait:30;dump:R3;wait:900",
         C=P_C + "until:rdactive;wait:120;dump:R2;press:z;until:battle;wait:30;dump:R3;wait:900",
     ),
+    # Task 2: chapter 1's store room (obj_shop1). The Kris player (A, host) buys; Susie's player (B) presses
+    # keys in their own copy of the store - it stays frozen, nothing of A's is replayed into it, and the
+    # purchase reaches B through the shared world (money).
+    "shop": dict(
+        seconds=75,
+        A=_A_K + "set:gold:500;wait:60;warp:room_shop1;wait:180;dump:S0;press:z;wait:25;press:z;wait:25;press:z;wait:90;dump:S1;wait:900",
+        B=_B_S + "wait:60;warp:room_shop1;wait:180;dump:S0;press:d;wait:10;press:z;wait:25;press:z;wait:25;dump:S1b;wait:90;dump:S1;wait:900",
+    ),
 }
 
 
@@ -40,4 +48,15 @@ def _check_ready_fighters(ck, A, B, C, ta, tb, tc):
     ck("host log: ready check passed", "ready check passed" in ta)
 
 
-CHECKS = {"ready_fighters": _check_ready_fighters, }
+def _check_shop(ck, A, B, C, ta, tb, tc):
+    ck("both games show the store room (store open)", _f(A.get("S0"), "shop") == "1" and _f(B.get("S0"), "shop") == "1")
+    ck("both name the Kris player (P1) as the shopper", _f(A.get("S0"), "shopper") == "1" and _f(B.get("S0"), "shopper") == "1")
+    ck("Susie's player's keys do nothing in their store (menu still 0:0)", (_f(B.get("S1b"), "smenu") or "").startswith("0:0"))
+    ck("...and the host's keys were not replayed into it either", (_f(B.get("S1"), "smenu") or "").startswith("0:0"))
+    ga, gb = _f(A.get("S1"), "gold"), _f(B.get("S1"), "gold")
+    ck("the Kris player bought something (money < 500)", ga is not None and ga.lstrip("-").isdigit() and int(ga) < 500)
+    ck("the purchase reached the other game through the shared world (same money)", ga == gb)
+    ck("guest log: the store is frozen there", "ours is frozen" in tb)
+
+
+CHECKS = {"ready_fighters": _check_ready_fighters, "shop": _check_shop}

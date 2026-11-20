@@ -683,6 +683,30 @@ battle's check (`mp_bt_hold_do`) used it unchanged, so Susie's player blocked a 
 | `ready` (everyone in the fight, unchanged scenario) | Verified locally | 6/6 |
 | Real two-PC | — | **Not tested** |
 
+### Milestone 26 — only Kris shops (task 2)
+
+Root cause: a store room (obj_shop1, …) has no player object, so the **pre-game rule** applied there: the
+host's keys were replayed into every game's store and every game bought for itself (with a guest as Kris the
+host still drove everybody's store). Vending machines (chapters 3-5, `obj_shop_vending`, checked in the
+overworld) could be opened by anyone.
+- New `scr_mp_shop.gml`: the shopper is the Kris player (the host while Kris's game does not respond — the
+  dialogue's authority). Only the shopper's store takes keys; in the other games the store is frozen with a
+  note ("Kris is shopping for the party"), nothing is replayed into it, so a purchase happens in one game.
+  Money, items and equipment reach the others through the shared world's compare-and-swap changes.
+- `scr_interact` hook: another player checking a vending machine is refused ("Only Kris can shop here").
+- Side fix: the "game interface is up" test treated a vending machine merely standing in the room as an open
+  store (names and the player list were hidden in such rooms); now only one in use.
+- Single player and a session without a store: unchanged.
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: store open / not, the shopper's keys kept, others' taken, vending refused for Susie's player and allowed for Kris's, Kris offline → host, no session → nothing refused | Game (unit) | pass |
+| `shop` (chapter 1's `room_shop1`): host Kris buys (500 → 460); Susie's player presses ↓ Z Z in their store — it stays at menu 0:0; nothing replayed; the guest's money becomes 460 through the world | Verified locally | 9/9; **with the gate disabled: 6/9** (the guest's store moves) |
+| Real two-PC | — | **Not tested** |
+
+Not done: the other players see their own (frozen) store, not the shopper's cursor; entering a store room
+still goes through the normal exit gathering (anyone may propose the door, everybody confirms).
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

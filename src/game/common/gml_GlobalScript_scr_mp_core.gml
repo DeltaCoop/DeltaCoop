@@ -45,6 +45,7 @@ function mp_init()
     mp_api_init();
     mp_sdk_init();
     mp_replay_init();
+    mp_shop_init();
     mp_live_init();
     mp_save_init();
     mp_prop_init();

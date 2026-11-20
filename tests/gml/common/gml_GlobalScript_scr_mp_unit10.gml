@@ -67,3 +67,55 @@ function mp_ut10_ready_participants()
     global.mp_rd = { active: 0, key: "", label: "", members: [], done: 0, nonce: 0 };
     mp_ut10_party(keep);
 }
+
+// ---------------------------------------------------------------- milestone 26: stores
+
+function mp_ut10_shop()
+{
+    var keep_rooms = global.mp_shop_rooms, keep_checks = global.mp_shop_checks;
+    global.mp_shop_rooms = ["obj_mp_remote"];             // a stand-in for a store room's controller
+    global.mp_shop_checks = [];
+    mp_ut_eq(mp_shop_mine(), true, "no session: anyone shops (single player)");
+    // P1 host Susie, P2 Kris: the Kris player shops
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);
+    mp_ut_eq(mp_shopper(), 2, "the shopper is the Kris player");
+    mp_ut_eq(mp_shop_open(), false, "no store open");
+    global.input_pressed[4] = 1;
+    mp_ut_eq(mp_shop_gate(), false, "no store: the keys go on");
+    var st = instance_create_depth(0, 0, 0, obj_mp_remote);
+    st.pid = 99; st.first = false; st.last_update = current_time + 100000;
+    mp_ut_eq(mp_shop_open(), true, "a store room is open");
+    global.input_pressed[4] = 1; global.input_held[0] = 1;
+    mp_ut_eq(mp_shop_gate(), true, "not the shopper: the store takes the keys");
+    mp_ut_eq([global.input_pressed[4], global.input_held[0]], [0, 0], "...and the store gets none of them (frozen here)");
+    // the Kris player: its own keys
+    mp_ut_session(2, 2, [[1, 2, true], [2, 1, true]]);
+    global.input_pressed[4] = 1;
+    var took = mp_shop_gate();
+    mp_ut_eq(global.input_pressed[4], 1, "the shopper keeps its keys");
+    mp_ut_eq(took, mp_pre_active(), "the shopper's keys are not the host's pre-game replay in a store room");
+    global.input_pressed[4] = 0;
+    with (st) instance_destroy();
+    // a vending machine checked by a player who is not the shopper is refused
+    global.mp_shop_rooms = [];
+    global.mp_shop_checks = ["obj_mp_remote"];
+    var vm = instance_create_depth(0, 0, 0, obj_mp_remote);
+    vm.pid = 98; vm.first = false; vm.last_update = current_time + 100000; vm.is_interacting = false;
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true]]);
+    global.mp_shop_refused_t = -100000;
+    mp_ut_eq(mp_shop_refuse(vm), true, "Susie's player cannot check the vending machine");
+    mp_ut_eq(mp_shop_open(), false, "a vending machine nobody uses is not an open store");
+    mp_ut_session(2, 2, [[1, 2, true], [2, 1, true]]);
+    mp_ut_eq(mp_shop_refuse(vm), false, "the Kris player can");
+    vm.is_interacting = true;
+    mp_ut_eq(mp_shop_open(), true, "in use: open");
+    // Kris's game does not respond: the host shops
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, false]]);
+    mp_ut_eq(mp_shopper(), 1, "Kris's player offline: the host shops for the party");
+    global.mp_lobby.started = false;
+    mp_ut_eq(mp_shop_refuse(vm), false, "no session: nothing refused");
+    global.mp_lobby.started = true;
+    with (vm) instance_destroy();
+    ds_map_clear(global.mp_remotes);
+    global.mp_shop_rooms = keep_rooms; global.mp_shop_checks = keep_checks;
+}

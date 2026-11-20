@@ -30,6 +30,7 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Story event 10 (playtest 2026-11-20) found and fixed** — scenes that react to Kris's running read Kris's puppet (0.9+).
 - **Chapter 2 battles** — Noelle played by a guest (spells verified with IceShock); yellow SOUL shots run in every game (0.9+; Spamton NEO's fight itself not run).
 - **Battle ready-up asks only the fighters** (the host's party decides, 0.10).
+- **Stores: only Kris shops**; the others' stores are frozen, purchases reach them through the shared world (0.10).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
