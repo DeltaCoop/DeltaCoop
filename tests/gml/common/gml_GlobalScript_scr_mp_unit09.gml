@@ -224,6 +224,26 @@ function mp_ut09_diverged()
     instance_destroy(w);
 }
 
+/// Diagnostics for scene copies that take another branch: the held values are named in the log.
+function mp_ut09_held_names()
+{
+    var tp = mp_track_id("plot"), tf = mp_track_id("flag");
+    if (tp < 0 || tf < 0) { mp_ut_ok(false, "plot and flag are tracked"); exit; }
+    var b = buffer_create(64, buffer_grow, 1);
+    buffer_write(b, buffer_u8, 0); buffer_write(b, buffer_u8, 2);
+    buffer_write(b, buffer_u8, tp); buffer_write(b, buffer_u16, 0); buffer_write(b, buffer_u8, 0); mp_w_val(b, 50);
+    buffer_write(b, buffer_u8, tf); buffer_write(b, buffer_u16, 212); buffer_write(b, buffer_u8, 0); mp_w_val(b, 1);
+    var set = { from: 1, type: 1, data: buffer_base64_encode(b, 0, buffer_tell(b)) };
+    buffer_seek(b, buffer_seek_start, 0);
+    buffer_write(b, buffer_u8, 1); buffer_write(b, buffer_u8, 1);
+    var cas = { from: 1, type: 1, data: buffer_base64_encode(b, 0, 2) };
+    buffer_delete(b);
+    mp_ut_eq(mp_ev_held_names([set]), "plot=50, flag[212]=1", "a value update names each value");
+    mp_ut_eq(mp_ev_held_names([set, { from: 1, type: 2, data: "" }, cas]), "plot=50, flag[212]=1, snapshot, item change", "snapshots and item changes are named by kind");
+    mp_ut_eq(mp_ev_held_names([]), "", "nothing held");
+    mp_ut_eq(mp_ev_held_names([{ from: 1, type: 1, data: "AA==" }]), "", "a truncated update does not throw");
+}
+
 // ---------------------------------------------------------------- saves (issue 2)
 
 function mp_ut09_save()

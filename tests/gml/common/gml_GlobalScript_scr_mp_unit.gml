@@ -258,6 +258,7 @@ function mp_unit_run()
         ["dialog: the host leads when Kris is frozen", mp_ut09_lead_dialog],
         ["dialog: diverged scene copies", mp_ut09_diverged],
         ["props: feet on chapter 2+ puzzles", mp_ut09_feet_meeting],
+        ["story: held values named", mp_ut09_held_names],
         ["save: guest requests, host saves", mp_ut09_save],
         ["save: the save menu, shared", mp_ut09_save_menu],
         ["props: actions, host order, state", mp_ut09_props],

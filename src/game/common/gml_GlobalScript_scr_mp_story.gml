@@ -507,12 +507,48 @@ function mp_ev_hold_set(from, buf, size, type)
     return true;
 }
 
+/// Diagnostics (playtest 2026-11-20, story event 10): which shared values were held while our copy of a
+/// scene ran - "flag[212]=1, plot=50, ...". A copy that takes another branch than the owner's usually
+/// read one of these before it arrived (roadmap: scene-copy branches). At most 12 values are named.
+function mp_ev_held_names(h)
+{
+    var out = "";
+    var n = 0;
+    try
+    {
+        for (var i = 0; i < array_length(h) && n < 12; i++)
+        {
+            if (h[i].type == 2) { out += ((out == "") ? "" : ", ") + "snapshot"; n++; continue; }
+            var tb = buffer_base64_decode(h[i].data);
+            buffer_seek(tb, buffer_seek_start, 0);
+            var flags = buffer_read(tb, buffer_u8);
+            var cnt = buffer_read(tb, buffer_u8);
+            if (flags & 1) { out += ((out == "") ? "" : ", ") + "item change"; n++; buffer_delete(tb); continue; }
+            for (var k = 0; k < cnt && n < 12; k++)
+            {
+                var tid = buffer_read(tb, buffer_u8);
+                var ii = buffer_read(tb, buffer_u16);
+                var jj = buffer_read(tb, buffer_u8);
+                var val = mp_r_val(tb);
+                if (tid >= array_length(global.mp_track)) continue;
+                var e = global.mp_track[tid];
+                var nm = e.name + ((e.kind == 0) ? "" : ("[" + string(ii) + "]")) + ((e.kind == 2) ? ("[" + string(jj) + "]") : "");
+                out += ((out == "") ? "" : ", ") + nm + "=" + string(val);
+                n++;
+            }
+            buffer_delete(tb);
+        }
+    }
+    catch (ex) { mp_error("mp_ev_held_names", ex); }
+    return out;
+}
+
 function mp_ev_release_held()
 {
     if (mp_ev_copy_running() || array_length(global.mp_ev_held) == 0) exit;
     var h = global.mp_ev_held;
     global.mp_ev_held = [];
-    mp_log("scene over here: applying " + string(array_length(h)) + " held state updates from the host");
+    mp_log("scene over here: applying " + string(array_length(h)) + " held state updates from the host (" + mp_ev_held_names(h) + ")");
     for (var i = 0; i < array_length(h); i++)
     {
         var tb = buffer_base64_decode(h[i].data);
