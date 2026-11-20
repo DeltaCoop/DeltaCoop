@@ -834,6 +834,24 @@ Changes (scr_mp_battle):
 | A fight in another room (real instances) | — | **Not run** (the party moves together, so a guest is only in another room while a scene or a menu holds it; unit-tested only) |
 | Real two-PC | — | **Not tested** |
 
+### Milestone 31 — the watching player's camera follows Kris smoothly (task 6)
+
+A player whose character is not in the story watches; the game's camera follows their (invisible) player object,
+which DeltaCoop moves to Kris every frame. Root cause: it was set to Kris's **raw last report** (`mp_pst_get`),
+which arrives irregularly on a real connection — the anchor stood still, then jumped. Kris's puppet in the same
+room is already interpolated (the sidecar's feed + the puppet's ease) but was not used.
+- `mp_spec_follow`: follow Kris's puppet exactly when it is here; otherwise ease towards the last report (35% a
+  frame); snap on a jump over 120 px, a room change or a change of the followed player (a door or teleport is not
+  smoothed into a slide). `mp_spec_target` / `mp_spec_step_to` are separately unit-tested.
+- Test driver: `track:N` (our player's x every frame for N frames, logged as TRACK).
+
+| Test | Category | Result |
+|---|---|---|
+| GML unit: puppet followed exactly, report eased 35%, near enough → there, jump / room / player change → snap, target from the puppet, else the report in this room, none in another room | Game (unit) | pass |
+| `spec_camera` (Susie's player watches, Kris walks right and back; 200 frames tracked) | Verified locally | 5/5 — moving on every frame while Kris walks (≤ 1 single still frame), largest step 6.5–9 px. On loopback the old behaviour passes too (the feed is smooth there) |
+| `spec_camera_lag` (the same, 100 ms latency + 100 ms jitter, 20% loss) | Simulated | 5/5; **old behaviour planted: 4/5 — steps up to 18.7 px a frame (jumps); new: at most 9 px** |
+| Real two-PC | — | **Not tested** |
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

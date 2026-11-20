@@ -82,7 +82,18 @@ SCENARIOS = {
         A=_A_K + "wait:60;until:battle;wait:60;dump:T1;wait:900",
         B=_B_S + "wait:30;dump:T0;spawnobj:obj_chaseenemy:520:330;wait:5;pos:520:330;until:battle;wait:60;dump:T1;wait:900",
     ),
+    # Task 6: the watching player's camera. Susie is not in the party: her player watches, the camera follows
+    # Kris. Kris walks right and back; the watching game logs where its camera anchor (its invisible player)
+    # is every frame.
+    "spec_camera": dict(
+        seconds=70,
+        A="until:linked;dark:1;set:plot:10;party:1:0:0;warp:room_field1;wait:30;host;until:members:2;pick:1;until:allready;start;until:active;wait:150;"
+          "wait:90;walk:r:45;wait:20;walk:l:45;wait:900",
+        B=_B_S.replace("ready;until:world;", "ready;until:world;") + "until:spectating;wait:20;track:200;wait:900",
+    ),
 }
+# the watching camera with an irregular connection (simulated: 100 ms latency, 100 ms jitter, 20% loss)
+SCENARIOS["spec_camera_lag"] = dict(SCENARIOS["spec_camera"], lag="100,100", loss=20)
 # the same in chapter 2's castle town with a chapter 2 encounter (denser bullet patterns)
 _BD = SCENARIOS["bullets_dup"]
 SCENARIOS["bullets_dup_ch2"] = dict(seconds=120, chapters=[2], enc={2: 67},
@@ -98,6 +109,21 @@ def _check_battle_guest_touch(ck, A, B, C, ta, tb, tc):
     ida = re.search(r"battle (\d+) seed (\d+)", ta); idb = re.search(r"battle (\d+) seed (\d+)", tb)
     ck("same battle id and seed in both games", ida is not None and idb is not None and ida.groups() == idb.groups())
     ck("both games are in the battle", all("myfight=" in (x.get("T1") or "") for x in (A, B)))
+
+
+def _check_spec_camera(ck, A, B, C, ta, tb, tc):
+    m = re.search(r"TRACK ([-\d.,]+)", tb)
+    xs = [float(v) for v in m.group(1).strip(",").split(",")] if m else []
+    mv = [abs(b - a) > 0.01 for a, b in zip(xs, xs[1:])]
+    # stutter: a still frame between two moving frames (old behaviour: Kris's 20 Hz reports in a 30 fps game
+    # left every third frame still); pauses of the walk itself are runs of still frames
+    stutter = sum(1 for i in range(1, len(mv) - 1) if not mv[i] and mv[i - 1] and mv[i + 1])
+    moving = sum(mv)
+    big = max((abs(b - a) for a, b in zip(xs, xs[1:])), default=0)
+    print(f"  spec_camera: {len(xs)} frames, {moving} moving, {stutter} single still frames between moving ones, biggest step {big:.1f}")
+    ck("the watching player's camera followed Kris (it moved)", moving > 20)
+    ck("smooth: at most 3 single still frames between moving ones (stutter)", stutter <= 3)
+    ck("no jumps: no step larger than 12 px (Kris walks 4-6 px a frame here)", big <= 12)
 
 
 def _check_bullets_dup(ck, A, B, C, ta, tb, tc):
@@ -171,4 +197,4 @@ def _check_names_bars(ck, A, B, C, ta, tb, tc):
     ck("the guest out of the host's view: its name is not drawn (not over the bars)", _lbl(A.get("W2"), 2) is None)
 
 
-CHECKS = {"battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}
+CHECKS = {"spec_camera": _check_spec_camera, "spec_camera_lag": _check_spec_camera, "battle_guest_touch": _check_battle_guest_touch, "bullets_dup": _check_bullets_dup, "bullets_dup_ch2": _check_bullets_dup, "lobby_newgame": _check_lobby_newgame, "ready_fighters": _check_ready_fighters, "shop": _check_shop, "names_bars": _check_names_bars}

@@ -361,3 +361,28 @@ function mp_ut10_battle_start()
     ds_map_clear(global.mp_remotes);
     mp_ut_clear();
 }
+
+// ---------------------------------------------------------------- milestone 31: the watching camera
+
+function mp_ut10_spec_camera()
+{
+    // the anchor's step
+    mp_ut_eq(mp_spec_step_to(100, 100, [110, 100, true], false), [110, 100], "Kris's puppet (already smooth): followed exactly");
+    mp_ut_eq(mp_spec_step_to(100, 100, [120, 100, false], false), [107, 100], "a reported position: eased 35% a frame (no 20 Hz steps)");
+    mp_ut_eq(mp_spec_step_to(100, 100, [100.3, 100, false], false), [100.3, 100], "close enough: there");
+    mp_ut_eq(mp_spec_step_to(100, 100, [400, 100, false], false), [400, 100], "a jump over 120 px (a teleport): snap");
+    mp_ut_eq(mp_spec_step_to(100, 100, [120, 100, false], true), [120, 100], "another room / another player: snap");
+    // the target: Kris's puppet here, else the last report in this room
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    ds_map_clear(global.mp_remotes);
+    mp_ut_eq(mp_spec_target(1), undefined, "nothing known about Kris: no target");
+    var pp = mp_ut09_puppet(1, 300, 200);
+    mp_ut_eq(mp_spec_target(1), [300, 200, true], "Kris's puppet here: its (interpolated) position");
+    with (pp) instance_destroy();
+    ds_map_clear(global.mp_remotes);
+    mp_pst_position(1, 250, 180, room);
+    var t = mp_spec_target(1);
+    mp_ut_eq(t, [250, 180, false], "no puppet: the last report in this room");
+    mp_pst_position(1, 250, 180, room + 1);
+    mp_ut_eq(mp_spec_target(1), undefined, "Kris is in another room: no target here");
+}

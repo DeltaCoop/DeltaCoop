@@ -28,6 +28,8 @@ function mp_story_init()
     // presence
     global.mp_spec = false;          // this player watches (their character is not in the story yet)
     global.mp_spec_was = false;
+    global.mp_spec_room = -1;        // the room / player the watching camera followed last frame (a change snaps)
+    global.mp_spec_pid = 0;
     global.mp_spec_logged = -1;
     // events
     global.mp_ev = { id: 0, phase: 0, owner: 0, rm: -1, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
@@ -164,6 +166,13 @@ function mp_spec_step()
 
 /// Watching: the camera stays with the party (the Kris player); the player object is not
 /// shown anywhere and never touches doors, objects or enemies on its own.
+/// The camera follows our (invisible) player object, so that object follows Kris smoothly (brief task 6:
+/// before 0.10 it was set to Kris's raw position reports, 20 a second - the picture stuttered and lagged):
+///   * Kris's puppet in this room is already interpolated (the sidecar's feed + the puppet's own ease):
+///     follow it exactly;
+///   * no puppet (Kris not drawn here): ease towards the last reported position (35% a frame);
+///   * a jump of more than 120 px, another room or another player to follow: snap (a teleport / door is not
+///     smoothed into a slide across the room).
 function mp_spec_follow()
 {
     // a watching player is not in the scene: overworld bullets never hit them (the player
@@ -172,10 +181,33 @@ function mp_spec_follow()
     if (!global.mp_spec || mp_ev_busy() || !instance_exists(obj_mainchara)) exit;
     var k = mp_owner_of(1);
     if (k == 0 || k == global.mp_local_id) exit;
+    var t = mp_spec_target(k);
+    if (is_undefined(t)) exit;
+    var p = mp_spec_step_to(obj_mainchara.x, obj_mainchara.y, t, global.mp_spec_room != room || global.mp_spec_pid != k);
+    obj_mainchara.x = p[0];
+    obj_mainchara.y = p[1];
+    global.mp_spec_room = room;
+    global.mp_spec_pid = k;
+}
+
+/// Where the watched player is: [x, y, exact] - exact = their puppet here (already smooth); undefined if they
+/// are not in this room or have not reported for 2 s.
+function mp_spec_target(k)
+{
+    var inst = ds_map_find_value(global.mp_remotes, k);
+    if (!is_undefined(inst) && instance_exists(inst) && !inst.first) return [inst.x, inst.y, true];
     var s = mp_pst_get(k);
-    if (s.rm != room || current_time - s.t > 2000) exit;
-    obj_mainchara.x = s.x;
-    obj_mainchara.y = s.y;
+    if (s.rm != room || current_time - s.t > 2000) return undefined;
+    return [s.x, s.y, false];
+}
+
+/// One frame of the camera's anchor from (cx, cy) towards target t = [x, y, exact].
+function mp_spec_step_to(cx, cy, t, changed)
+{
+    if (changed || t[2] || point_distance(cx, cy, t[0], t[1]) > 120) return [t[0], t[1]];
+    var nx = cx + ((t[0] - cx) * 0.35), ny = cy + ((t[1] - cy) * 0.35);
+    if (point_distance(nx, ny, t[0], t[1]) < 0.5) return [t[0], t[1]];
+    return [nx, ny];
 }
 
 function mp_spec_input()

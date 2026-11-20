@@ -35,6 +35,7 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **The lobby chooses the save for everybody** — guests never load their own files (their file menu is frozen, every load takes the host's world); the host's menu follows the lobby's choice (0.10).
 - **Bullets have identities** — guests match the host's bullets by identity, drop old / repeated snapshots, remove what the host no longer has; yellow shots de-duplicated (0.10).
 - **The host starts every fight** — a guest's touch only asks; every game starts on the host's GO, arenas open together on the host's BEGIN; fighters in another room go to the fight (0.10).
+- **The watching camera follows Kris smoothly** (Kris's interpolated puppet; snaps only on teleports / doors, 0.10).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
