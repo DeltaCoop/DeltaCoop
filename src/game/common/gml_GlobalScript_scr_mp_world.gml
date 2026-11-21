@@ -679,7 +679,7 @@ function mp_world_on_room(from, buf)
 /// True while this player must not be yanked to another room.
 function mp_follow_blocked()
 {
-    if (mp_ev_busy()) return true;                 // a synchronized story event is still playing here
+    if (mp_ev_busy() && !mp_ev_copy_stranded()) return true;   // a synchronized story event is still playing here
     if (mp_shop_follow_wait()) return true;        // our mirrored store is still saying goodbye (scr_mp_shop)
     if (variable_global_exists("fighting") && global.fighting == 1) return true;
     if (instance_exists(obj_battlecontroller)) return true;
@@ -723,6 +723,7 @@ function mp_world_follow_tick()
             global.mp_place = f;
             mp_api_fire("room_follow", f.rm);
             mp_audio_leaving(f.rm);                    // the room's own exit did not run here (scr_mp_audio)
+            mp_ev_leave_stranded();                    // a copy of a finished scene ends with the room (scr_mp_story)
             room_goto(f.rm);
         }
     }

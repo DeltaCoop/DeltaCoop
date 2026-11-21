@@ -524,3 +524,48 @@ function mp_ut10b_audio()
     mp_audio_init();
     mp_ut_clear();
 }
+
+// ---------------------------------------------------------------- milestone 45: a stranded scene copy
+
+function mp_ut10b_stranded()
+{
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.mp_ev = { id: 4, phase: 1, owner: 1, rm: room, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+    global.mp_ev_local = true; global.mp_ev_over_t = -1;
+    mp_ut_eq(mp_follow_blocked(), true, "the party's scene runs here and so does our copy: the follow waits");
+    // the party's scene is over (the host left the room), our copy still waits for a page turn
+    global.mp_ev = { id: 4, phase: 0, owner: 1, rm: room, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+    global.mp_ev_over_t = current_time - 1000;
+    mp_ut_eq(mp_follow_blocked(), true, "...just over: the copy may still finish by itself (5 s)");
+    global.mp_ev_over_t = current_time - 6000;
+    mp_ut_eq(mp_follow_blocked(), false, "over for 5 s and our copy is stuck: the follow may leave (was: held forever - deep@ch5)");
+    mp_ev_leave_stranded();
+    mp_ut_eq(global.mp_ev_local, false, "leaving ends our copy");
+    // a copy of a scene the party still plays in our room is never left
+    global.mp_ev = { id: 5, phase: 1, owner: 1, rm: room, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+    global.mp_ev_local = true;
+    mp_ut_eq(mp_ev_copy_stranded(), false, "the party's scene in this room: never stranded");
+    global.mp_ev = { id: 0, phase: 0, owner: 0, rm: -1, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+    global.mp_ev_local = false; global.mp_ev_over_t = -1;
+}
+
+function mp_ut10b_owner_left()
+{
+    // the host: a guest owns the party's scene in this room and walks / warps away
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    global.mp_ev_h = undefined;
+    mp_ev_host_start(2, room, 10, 10, 0, noone, -1);
+    var h = global.mp_ev_h;
+    mp_ut_ok(!is_undefined(h), "the party's scene is open");
+    mp_pst_position(2, 10, 10, room);
+    mp_ev_host_step();
+    mp_ut_ok(!is_undefined(global.mp_ev_h), "the owner is in the scene's room: open");
+    mp_pst_position(2, 10, 10, room + 1);
+    mp_ev_host_step();
+    mp_ut_ok(!is_undefined(global.mp_ev_h), "the owner just left: still open (2 s)");
+    if (!is_undefined(global.mp_ev_h)) global.mp_ev_h.left_t = current_time - 2500;
+    mp_ev_host_step();
+    mp_ut_ok(is_undefined(global.mp_ev_h), "the owner left the room 2 s ago: the party's scene is over");
+    global.mp_ev_h = undefined;
+    global.mp_ev = { id: 0, phase: 0, owner: 0, rm: -1, x: 0, y: 0, facing: 0, inst: noone, obj: -1 };
+}

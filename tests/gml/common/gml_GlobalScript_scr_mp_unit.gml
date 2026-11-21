@@ -299,6 +299,8 @@ function mp_unit_run()
         ["stores: the shopper's presses through the host", mp_ut10b_shop_relay],
         ["stores: a mirrored store is a sandbox", mp_ut10b_shop_sandbox],
         ["audio: music and loops when DeltaCoop moves us", mp_ut10b_audio],
+        ["story: a stranded scene copy does not hold us", mp_ut10b_stranded],
+        ["story: the owner left the scene's room", mp_ut10b_owner_left],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

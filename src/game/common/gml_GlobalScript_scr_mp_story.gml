@@ -53,6 +53,7 @@ function mp_story_init()
     global.mp_ev_hnext = 0;
     global.mp_ev_hsent = "";
     global.mp_ev_hlast = undefined;  // host: { id, rm, t, watchers } of the last closed event
+    global.mp_ev_over_t = -1;        // when the party's last event was declared over (a stranded copy may then be left)
 }
 
 // ================================================================ pre-game sequences
@@ -439,6 +440,15 @@ function mp_ev_host_step()
         if (!ds_map_exists(h.ended, pid)) everyone = false;
     }
     if (everyone) { mp_ev_host_close("everyone finished"); exit; }
+    // the owner left the scene's room (its scene moved on, or it warped): the party's scene there is over -
+    // copies that still run in other games no longer hold them (mp_ev_copy_stranded)
+    var orm = (h.owner == global.mp_local_id) ? room : mp_pst_get(h.owner).rm;
+    if (orm != h.rm && mp_present(h.owner))
+    {
+        if (!variable_struct_exists(h, "left_t") || h.left_t < 0) h.left_t = current_time;
+        else if (current_time - h.left_t > 2000) { mp_ev_host_close("the owner left the room"); exit; }
+    }
+    else h.left_t = -1;
     // safety: never stuck - 20 s after the scene ended in the owner's game, or 5 min total
     if (h.owner_done_t >= 0 && current_time - h.owner_done_t > 20000) { mp_ev_host_close("timeout after the owner finished"); exit; }
     if (current_time - h.t > 300000) mp_ev_host_close("timeout");
@@ -491,6 +501,7 @@ function mp_ev_read_state(buf)
         global.mp_ev_follow = -1;
         global.mp_ev_watch = false;
         mp_log("story event " + string(e.id) + " is over for the party");
+        global.mp_ev_over_t = current_time;
         mp_api_fire("story_event_done", e.id);
         exit;
     }
@@ -632,4 +643,27 @@ function mp_ev_confirm_start()
         buffer_write(b, buffer_s16, bobj);
         mp_msg_send(1, 255);
     }
+}
+
+
+/// Our copy of a scene is STRANDED: it still runs here (it waits for something - a page the Kris player never
+/// turns in it), but the party's scene is over (5 s ago or more) and the party is not in a scene in this room.
+/// Found by the 0.11 full suite (deep@ch5, regression of milestone 39): since room-entry scenes are party scenes,
+/// a guest's copy that the host's game left behind (the host walked / warped on) held the guest in the old room
+/// forever - the room follow waited for the copy. Such a copy no longer holds anybody: the room follow may leave
+/// it (mp_follow_blocked), and leaving ends it (mp_ev_leave_stranded).
+function mp_ev_copy_stranded()
+{
+    if (!mp_active() || !global.mp_ev_local) return false;
+    if (global.mp_ev.phase == 1 && global.mp_ev.rm == room) return false;      // the party's scene still runs here
+    return global.mp_ev_over_t >= 0 && current_time - global.mp_ev_over_t > 5000;
+}
+
+/// The room follow leaves a stranded copy: it is over for us too (its objects go with the room).
+function mp_ev_leave_stranded()
+{
+    if (!global.mp_ev_local) exit;
+    global.mp_ev_local = false;
+    global.mp_ev_quiet = 0;
+    mp_log("story: left our copy of a scene the party has finished - the party is in another room");
 }
