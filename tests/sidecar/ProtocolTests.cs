@@ -81,7 +81,7 @@ public static class ProtocolTests
     [Test]
     public static void ProtocolVersionIsNine()
     {
-        Assert.Eq(Wire.ProtocolVersion, (ushort)11, "0.11 games mirror stores (65), skip battle text through the host (66), share the host's song (67) and read two more bytes in BT-START / BT-GO: a 0.10 game would not (v10)");
+        Assert.Eq(Wire.ProtocolVersion, (ushort)11, "0.11 games mirror stores (65), skip battle text through the host (66), and share the host's song (67): a 0.10 game would not (v10)");
         Assert.Eq(Wire.HeaderSize, 9, "header size");
     }
 

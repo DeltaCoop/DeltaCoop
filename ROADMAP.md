@@ -30,7 +30,8 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Story event 10 (playtest 2026-11-20) found and fixed** — scenes that react to Kris's running read Kris's puppet (0.9+).
 - **Chapter 2 battles** — Noelle played by a guest (spells verified with IceShock); yellow SOUL shots run in every game (0.9+; Spamton NEO's fight itself not run).
 - **Battle ready-up asks only the fighters** (the host's party decides, 0.10).
-- **Stores: only Kris shops**; the others' stores are frozen, purchases reach them through the shared world (0.10).
+- **Stores: only Kris shops, every game shows the same store** — the shopper's presses are replayed through the host into the
+  others' stores (same text, menus, choices, goodbye); those are sandboxes, the purchase happens once (0.10, mirrored since 0.11).
 - **Player names stay inside the game's picture** (never on the black bars, 0.10).
 - **The lobby chooses the save for everybody** — guests never load their own files (their file menu is frozen, every load takes the host's world); the host's menu follows the lobby's choice (0.10).
 - **Bullets have identities** — guests match the host's bullets by identity, drop old / repeated snapshots, remove what the host no longer has; yellow shots de-duplicated (0.10).
@@ -44,6 +45,9 @@ limited; **open** = not implemented. Nothing below is verified between two real 
   scene), a character joins the party once, no SOUL/outline for a hidden player in bullet areas (0.10, milestones 34-38).
 - **Room-entry scenes are shared** (door → scene start), with a static list of every chapter's scene triggers
   (`docs/SCENE_TRIGGERS.md`); chapter 1's eye-lever puzzle and castle-front Lancer scene run in their real rooms (0.10, milestone 39).
+- **Playtest of 2026-11-21 (0.11)** — one F3 overlay (the 0.7 debug HUD removed), music and looping sounds follow a
+  room change DeltaCoop makes (the host's song, the left room's loops stopped), other players' hearts are spr_heart in
+  their character colour, battle popup X decided by the host (milestones 40-44).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
@@ -52,7 +56,8 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 ## Partial
 - **Two real machines over Steam** — v0.6 ~15 min stable; 0.8.0 dev package played 2026-11-18 and 2026-11-20,
   0.9.0-dev played 2026-11-20 evening (~70 min, the host's game stopped responding at the end); the bugs found there
-  are fixed and verified locally; **0.10 not yet run between machines**.
+  are fixed and verified locally; 0.10.0-dev played 2026-11-21 (~30 min; ended with a crash in both games, see Open 2a);
+  **0.11 not yet run between machines**.
 - **Chapters 2–5** — every hook compiles, smoke and `deep` scenarios pass (shared battle with own commands,
   bars, souls); those chapters' bosses (Spamton NEO, Queen, chapters 3-5) are not tested; chapters 3-5 puzzles beyond
   the floor switches (moving actors, conveyors, stealth rooms) stay local.
@@ -63,9 +68,13 @@ limited; **open** = not implemented. Nothing below is verified between two real 
   for such a copy, and the log names the held values (0.9); the branch difference itself is open.
 
 ## Open (next, in order)
-1. Two-machine Steam run of 0.10 (3 players if possible) — needs other people's PCs; the package
-   `builds/package_dev_0.10.0` is built for it (0.10 does not talk to 0.9: protocol v10). The F3 overlay's Steam fields (Steam ID, relay / direct) are only
-   filled with the Steam backend.
+1. Two-machine Steam run of 0.11 (3 players if possible) — needs other people's PCs; the package
+   `builds/package_dev_0.11.0` is built for it (0.11 does not talk to 0.10: protocol v11). The F3 overlay's Steam fields
+   (Steam ID, relay / direct) are only filled with the Steam backend.
+2a. **The 2026-11-21 crash** (obj_scarelancerevent in room_field3, both games): Susie was not in the party - the glow-tile
+   puzzle of room_field_puzzle2 set plot 38 before the party first entered room_field_getsusie, so Susie's rejoin scene was
+   skipped. Find out (the host's log) whether that order is reachable without F3 noclip; if it is, guard it (a story
+   prerequisite check, or sharing the plot only after the rejoin) - and the second encounter-7 fight in getsusie.
 2. Puzzles in their real rooms — chapter 1's eye-lever puzzle done (0.10, milestone 39); the other puzzles still
    use spawned objects in a test room (the chapter 3 quiz scene is unit-tested only), and the remaining puzzle kinds
    of chapters 3-5 (moving actors, conveyors) stay local.

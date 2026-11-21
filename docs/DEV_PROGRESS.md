@@ -998,6 +998,81 @@ Lancer scene (`room_castle_front`, entered through a door, with the scene's two 
 Not done: the other overworld bullet rooms' bullets (each game's own), chapters 2-5 room-entry scenes in their
 real rooms, boss fights (Spamton NEO, Queen), cutscene actor mirroring.
 
+## Playtest of 2026-11-21 (0.10.0-dev) and milestones 40-44 — 0.11.0-dev
+
+Source: 4 screenshots in `screenshots/` (left = the host's screen as a Discord stream, ~1 s behind; right = the
+guest's own screen) and the guest's own log (`%LOCALAPPDATA%\DeltaCoop\logs\sidecar_20261121_063433.out.log`, read
+only). The session ran **0.10.0-dev** (overlay "DeltaCoop 0.10.0-dev"). Roles: the host played Kris, the guest
+Ralsei (watching until Ralsei joined).
+
+| Time | Screenshot | What it shows | Verdict | Root cause | Milestone |
+|---|---|---|---|---|---|
+| 06:37 | `kHRShEDhnu` | host in the vessel creation, guest on "The host is starting the game - Waiting for the host's game" | **intended** (milestone 28: guests never use their own file menu; they wait for the host's world) - not a sync bug | — | — |
+| 06:48 | `cudUA6z99m` | castle outskirts: "still hearing song and sfx from previous room (guest)" | **confirmed** | the Lancer slide (room 43) stops its loop and frees the song in its own exit; the guest was moved by DeltaCoop's room follow while its slide still ran (log: "following P1 to room room_castle_outskirts", 17 s after its copy of the scene ended); room 44's music object starts a song only if none plays | 42 |
+| 07:01 | `23yhxjumoY` | store: host shows "See you again...", guest still "Welcome, travellers" with Buy/Sell/Talk/Exit | **confirmed** | since 0.10 (milestone 26) only the Kris player's store took keys; the others were frozen, nothing of the shopper's store reached them | 40 |
+| 07:01 | same | two overlapping F3 overlays on the host ("plot 40 out 0 ready 1" under the new one) | **confirmed** | the 0.7 debug HUD was still toggled by F3 in `mp_ui_step` | 41 |
+| 07:01 | log | "ERROR in step_end ... obj_mainchara ... at mp_lead_x" in the store room | **confirmed** (caught, logged) | the followers' leader code read the player object in a room that has none | 40 |
+| 07:02 | `zAjUdXYs5c` | **Code Error in both games**: obj_scarelancerevent, "Unable to find instance" | **confirmed crash** | the scene reads Susie's follower (`global.cinstance[1].x`); the party was Kris + Ralsei (overlay: party 1,3,0): Susie never rejoined. The log shows the host using the glow-tile puzzle of room_field_puzzle2 (06:59:40) BEFORE the party first entered room_field_getsusie (07:00:02); that puzzle sets plot 38 when solved, and the getsusie scene skips its "Susie rejoins" part at plot >= 37. In the 0.9 playtest the order was 57 -> 58 (Susie rejoins) -> 57. Whether this order is reachable without F3 noclip is **not known** (the host's log is needed) - **not fixed** | — |
+| 07:00 | log | encounter 7 fought twice in room_field_getsusie (battles 5 and 6, the second "without its enemy") | possible issue, not investigated (the room may hold two such enemies; the host's log is needed) | — | — |
+| — | report | battle popups go out of step when the host or a guest presses X | **confirmed** (reproduced with old code: the other game kept typing page 0 for 40+ frames) | the writer's X skip ("skipme") makes a "%" page move on by itself; typing battle text was not shared | 44 |
+| — | request | other players' hearts | requested change | they used this game's current heart sprite and the soul palette | 43 |
+
+### Milestone 40 — stores are mirrored
+The shopper's presses go through the host (65 SHOP-IN) and are replayed into every other game's store at the
+shopper's pace; a mirrored store is a sandbox (its money / item values are restored after every frame's Draw - all
+stores of chapters 1-5 buy and sell in Draw - and values from the host / the shopper update the sandbox); it leaves by
+its own goodbye (the room follow waits, at most 10 s). Also fixed: the leader code in store rooms.
+
+### Milestone 41 — one F3 overlay
+The 0.7 debug HUD, its F3 toggle and its global were removed; scr_mp_debug alone reads F3.
+
+### Milestone 42 — audio when DeltaCoop moves a game
+snd_loop loops are remembered with their room; DeltaCoop's room follow stops the left room's loops and a song that is
+not the host's; the host announces its song (67 MUSIC); a guest settled in the host's room with another song for 3 s
+takes the host's. Unknown songs are never touched; nothing global is stopped.
+
+### Milestone 43 — other players' hearts
+spr_heart in the represented character's colour (Kris blue, Susie pink, Ralsei green, Noelle yellow). Each player's
+OWN SOUL is unchanged - so Susie's own SOUL is purple on her screen (the soul palette) while the others see her heart
+pink; unify it if you prefer (one line).
+
+### Milestone 44 — battle popup X through the host
+In a battle (outside the command menu) X / C on typing text is never local: an X of any player asks the host
+(66 BT-SKIP op 0) for the pages it would skip; the host grants each page of each turn once (op 1) to everybody and
+itself; each game applies a grant when its writer shows that page. Z on waiting pages stays with the shared dialogue.
+
+### Version
+0.11.0-dev, protocol v11: the new game messages 65-67 (a 0.10 game would ignore them). The commit `Version 0.11.0-dev,
+protocol v11` also named the two BT-START / BT-GO bytes of milestone 36 as a reason - wrong: they were already in the
+0.10.0-dev package; corrected in the code comment, the test and docs/PROTOCOL.md. A 0.10 game cannot play with 0.11.
+
+### Milestone 45 — a stranded scene copy no longer holds a player (found by the full suite)
+deep@ch5 failed in the 0.11 full suite (it passed in all 4 earlier full runs): a regression of milestone 39. The
+chapter 5 castle-town scene became a party scene; the host warped on during it; the guest's copy waited for a page
+turn that never came and the room follow waited for the copy. Now the host closes the party's scene 2 s after its
+owner left the scene's room, and a copy of a finished scene (5 s) no longer blocks the room follow; leaving ends it.
+
+### Tests (2026-11-21, one PC; nothing between two PCs)
+
+| Test | Category | Result | Old code planted |
+|---|---|---|---|
+| GML unit, chapters 1-5 + chapter select (final code) | Game (unit) | ch1 893, ch2 888, ch3 870, ch4 862, ch5 862, select 28 — 0 failures | the new suites fail |
+| Headless: C# 45, sidecar self-tests 11, Python 44, lint, compile ch1-5 + launcher | Unit / build | all pass | `test_single_f3`: 2/2 fail on the old HUD |
+| `shop_mirror` / `shop_mirror_guest` / `shop_mirror_lag` | Verified locally / Simulated | 9/9 each | frozen store: 7/9; replay without sandbox: bought twice (500 -> 420) |
+| `shop` (0.10 scenario, check updated for the new requirement) | Verified locally | 9/9 | — |
+| `bt_skip_host` / `bt_skip_guest` / `bt_skip_guest_lag` | Verified locally / Simulated | 7/7, 7/7, 6/6 | the other game keeps typing page 0 for 40+ frames (in 2 of 3 old-code runs the check caught it in time) |
+| `audio_follow` / `audio_follow_lag` / `audio_keep` | Verified locally / Simulated | 6/6, 6/6, 5/5 | loop and old song continue: 4/6 |
+| `hearts_visual` (screenshots of both games in the enemy's turn) | Verified locally | 3/3, pictures checked | — |
+| Full suite `run_tests.py --suite full` (114 runs) | Verified locally / Simulated | **110/114** | — |
+| ...failed: `deep@ch5` | | regression of milestone 39 -> fixed in 45, then OK (and deep@ch3, 9 scene scenarios OK) | — |
+| ...failed: `battle_harsh` (20% loss, 100-200 ms) | Simulated | failed again 2/2; has failed in **every** full run since 2026-11-19 - pre-existing, open | — |
+| ...failed: `battle_lossy` (10% loss) | Simulated | current code: 3 of 5 runs failed, each on ONE different check (TP sum, Ralsei's press during Kris's turn); with milestone 44's gate removed: 1 of 2 failed (TP). Before this round: 2 of 6 full runs failed. **Intermittent, not attributed - open** | — |
+| ...failed: `dialog_harsh` | Simulated | 1 of 2 reruns OK; intermittent since 2026-11-19 | — |
+| Real two-PC | — | **Not tested** | — |
+
+Not done / open: the 07:02 crash (Susie missing; roadmap 2a), the second encounter-7 fight in getsusie (possible),
+battle_lossy / battle_harsh, Susie's own SOUL colour vs. the others' view of her heart (milestone 43).
+
 ## Development package 0.10.0-dev (2026-11-21)
 
 `python tools/build_package.py --out builds/package_dev_0.10.0` (after commit `9907579`, milestones 25-39):

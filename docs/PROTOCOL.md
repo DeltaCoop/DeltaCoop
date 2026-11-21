@@ -7,8 +7,9 @@ Three layers. All integers little-endian.
 v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages), v8 = 0.8.0-dev (doors by object + position, replay 50),
 v9 = 0.9.0-dev (game heartbeats and messages 51–59: a 0.8 game sends no heartbeat and would look frozen to a
 0.9 game), v10 = 0.10.0-dev (bullets by identity 59, numbered yellow shots 60, messages 61–64),
-v11 = 0.11.0-dev (messages 65–67, two bytes more in BT-START / BT-GO: a 0.10 game would not mirror stores,
-not take battle-text skips or the host's song, and would misread 31 / 32). Different versions refuse each other.
+v11 = 0.11.0-dev (messages 65–67: a 0.10 game would not mirror stores, not take battle-text skips or the host's
+song; the two bytes added to BT-START / BT-GO in milestone 36 were already in the 0.10.0-dev package). Different
+versions refuse each other.
 
 Datagram header (9 bytes): `'D' 'C'`, `u16 version`, `u8 type`, `u8 flags`, `u8 senderPid`, `u16 seq`.
 A packet with another version is dropped; the peer is told once (`Reject: VersionMismatch`) and the

@@ -105,6 +105,15 @@ eye-lever puzzle), `heroes` (hero objects in a battle). Two-game scenarios need 
 refuses to start below 1500 MB and stops its own games below 800 MB (it did both on 2026-11-21 while other
 programs were open; the affected runs were repeated).
 
+**0.11 (`tools/coop_scenarios11.py`).** `btpopup:PAGE|PAGE` opens a battle popup the way the game's own are made
+(an obj_writer at the battle box, every page ending with "%": it moves on by itself once fully shown);
+`sndloop:SOUND` runs the game's snd_loop; `music:FILE` starts a song like the game's music objects. Dump fields:
+`bw` (every writer in a battle: text key, page, fully shown, halt), `mnf`/`myf`, `mus` (our song file; "" none,
+"?" unknown) and `musi` (its sound instance), `loop` (the test's loop still plays). **Songs in test copies:** the
+test copies have no `mus` folder, so no song played in any scenario before 0.11; a scenario that checks music
+lists its songs (`music=["field_of_hopes.ogg", ...]`) and `coop_test.py` COPIES only those files (read from the
+game's mus folder) into the test copy - no links, so a recursive delete of a test copy cannot reach the game.
+
 **Floor puzzles.** `standon:OBJ[:VAR:VALUE]` puts the player's collision box on the centre of the first OBJ (with
 `spawnobj` a puzzle object can be placed in any room); `logvar:OBJ:VAR` logs its state for the checks.
 
