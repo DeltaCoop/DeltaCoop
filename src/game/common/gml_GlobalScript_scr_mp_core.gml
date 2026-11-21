@@ -14,7 +14,6 @@ function mp_init()
     global.mp_remotes      = ds_map_create();          // pid -> obj_mp_remote instance
     global.mp_friends      = [];
     global.mp_menu_open    = false;
-    global.mp_hud_visible  = false;
     global.mp_toast        = "";
     global.mp_toast_timer  = 0;
     global.mp_dbg          = (environment_get_variable("DELTACOOP_DEBUG") == "1");

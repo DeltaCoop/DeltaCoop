@@ -70,7 +70,6 @@ function mp_ui_row_change(r, dir)
 
 function mp_ui_step()
 {
-    if (keyboard_check_pressed(vk_f3)) global.mp_hud_visible = !global.mp_hud_visible;
     if (keyboard_check_pressed(vk_f2)) { global.mp_menu_open = !global.mp_menu_open; global.mp_ui_row = 0; }
     if (!variable_global_exists("mp_ui_row")) global.mp_ui_row = 0;
     if (global.mp_menu_open)
@@ -174,19 +173,9 @@ function mp_draw_gui()
         draw_set_halign(fa_left);
     }
 
-    if (global.mp_hud_visible)
-    {
-        var y0 = 6 * s;
-        draw_set_color(c_black); draw_set_alpha(0.7);
-        draw_rectangle(4 * s, 4 * s, 250 * s, 58 * s, false);
-        draw_set_alpha(1);
-        mp_ui_text(8 * s, y0, "DeltaCoop " + global.mp_version + (global.mp_linked ? "" : "  (no sidecar)"), k, c_lime);
-        mp_ui_text(8 * s, y0 + (12 * s), "P" + string(global.mp_local_id) + " " + mp_char_name(mp_my_char()) + "  room " + string(room) + "  remotes " + string(ds_map_size(global.mp_remotes)), k, c_white);
-        mp_ui_text(8 * s, y0 + (24 * s), "plot " + string(global.plot) + "  out " + string(array_length(global.mp_out)) + "  ready " + string(global.mp_world_ready), k, c_white);
-        mp_ui_text(8 * s, y0 + (36 * s), "phase " + string(l.phase) + " " + l.backend + "  " + l.status, k, c_ltgray);
-    }
-
-    mp_debug_draw_gui(s);                               // F3 (scr_mp_debug)
+    // F3 is only the debug overlay of scr_mp_debug (milestone 41: the 0.7 debug HUD, toggled by the same key and
+    // drawn under it, was removed - playtest 2026-11-21: two overlapping F3 overlays)
+    mp_debug_draw_gui(s);
     if (!global.mp_menu_open) { draw_set_color(c_white); exit; }
 
     var pw = 400 * s;
