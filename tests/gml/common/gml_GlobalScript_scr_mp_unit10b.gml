@@ -246,3 +246,105 @@ function mp_ut10b_remote_heart()
     // our own SOUL keeps its own rules (soul colour; Kris red)
     mp_ut_eq(mp_soul_color(1), c_red, "our own SOUL as Kris stays red (unchanged)");
 }
+
+// ---------------------------------------------------------------- milestone 44: battle text X through the host
+
+/// A battle popup that is still typing (ends with "%": no stop, it would move on by itself once fully shown).
+function mp_ut10b_popup()
+{
+    global.msg[0] = "* A long battle popup line that is still being typed out slowly.%";
+    global.msg[1] = "%%";
+    global.typer = 2; global.fc = 0;
+    global.flag[6] = 0;                               // (flag 6 makes text unskippable)
+    var w = instance_create_depth(30, 270, 0, obj_writer);   // as a battle's own popups are created
+    w.pos = 2;
+    mp_dlg_step();                                    // DeltaCoop names the writer (mp_key)
+    return w;
+}
+
+function mp_ut10b_bt_text()
+{
+    mp_bttext_init();
+    var keepf = variable_global_exists("fighting") ? global.fighting : 0;
+    global.fighting = 1;                              // in a battle (no command menu: no obj_battlecontroller)
+    var b = global.mp_bt;
+    b.id = 7; b.turn = 2;
+    // ---- the guest presses X while the popup types (case 2: guest presses X, host does not)
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    var w = mp_ut10b_popup();
+    mp_ut_ok(instance_exists(w) && variable_instance_exists(w, "mp_key"), "a typing battle popup is on screen");
+    if (instance_exists(w))
+    {
+        mp_ut_clear();
+        global.input_held[5] = 1; global.input_pressed[5] = 1;
+        mp_bt_text_input();
+        mp_ut_eq([global.input_held[5], global.input_pressed[5]], [0, 0], "the guest's X does not skip its own popup");
+        var m = mp_ut_msgs(66);
+        mp_ut_eq(array_length(m), 1, "it asks the host");
+        if (array_length(m) == 1)
+        {
+            var r = mp_ut_rd(m[0].b, [buffer_u8, buffer_u16, buffer_u16, buffer_string, buffer_u8]);
+            mp_ut_eq([m[0].target, r[0], r[1], r[2], r[3], r[4]], [255, 0, 7, 2, w.mp_key, w.msgno], "request: battle, turn, the page it would skip");
+        }
+        mp_ut_clear();
+        global.input_held[5] = 1;
+        mp_bt_text_input();
+        mp_ut_eq(array_length(mp_ut_msgs(66)), 0, "holding X does not ask again for the same page");
+        // a grant from a guest is not the host's
+        var g = mp_ut_pb();
+        buffer_write(g, buffer_u8, 1); buffer_write(g, buffer_u16, 7); buffer_write(g, buffer_u16, 2); buffer_write(g, buffer_string, w.mp_key); buffer_write(g, buffer_u8, w.msgno);
+        mp_bts_on(3, mp_ut_go(g));
+        global.input_held[5] = 0;
+        mp_bt_text_input();
+        mp_ut_eq(global.input_held[5], 0, "a grant from another guest is ignored");
+        // an older turn's grant for the same text does nothing
+        var go = mp_ut_pb();
+        buffer_write(go, buffer_u8, 1); buffer_write(go, buffer_u16, 7); buffer_write(go, buffer_u16, 1); buffer_write(go, buffer_string, w.mp_key); buffer_write(go, buffer_u8, w.msgno);
+        mp_bts_on(1, mp_ut_go(go)); buffer_delete(go);
+        mp_bt_text_input();
+        mp_ut_eq(global.input_held[5], 0, "a grant of an earlier turn does not skip this turn's popup");
+        // the host's grant (twice: delivered again) - applied once, as the game's own X
+        mp_bts_on(1, mp_ut_go(g)); mp_bts_on(1, mp_ut_go(g)); buffer_delete(g);
+        mp_bt_text_input();
+        mp_ut_eq(global.input_held[5], 1, "the host's grant: X for this page, applied by the game's own writer");
+        global.input_held[5] = 0;
+        mp_bt_text_input();
+        mp_ut_eq(global.input_held[5], 0, "...once (a repeated grant is not applied again)");
+        // ---- the host (case 1: host presses X, guest does not; and simultaneous requests)
+        mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+        mp_bttext_init();
+        mp_ut_clear();
+        var q = mp_ut_pb();
+        buffer_write(q, buffer_u8, 0); buffer_write(q, buffer_u16, 7); buffer_write(q, buffer_u16, 2); buffer_write(q, buffer_string, w.mp_key); buffer_write(q, buffer_u8, w.msgno);
+        mp_bts_on(2, mp_ut_go(q));                    // the guest asks...
+        global.input_held[5] = 1;
+        mp_bt_text_input();                           // ...and the host presses X in the same frame
+        mp_bts_on(2, mp_ut_go(q)); buffer_delete(q);  // ...and the guest's request arrives again
+        m = mp_ut_msgs(66);
+        mp_ut_eq(array_length(m), 1, "simultaneous / repeated requests: ONE grant");
+        if (array_length(m) == 1) { var rg = mp_ut_rd(m[0].b, [buffer_u8]); mp_ut_eq([m[0].target, rg[0]], [0, 1], "the grant goes to everybody"); }
+        mp_ut_eq(global.input_held[5], 1, "the host applies its own grant like everybody else");
+        // a request from somebody not in this battle
+        mp_ut10_party([1, 0, 0]);
+        mp_ut_session(1, 1, [[1, 1, true], [2, 2, true], [3, 3, true]]);
+        mp_bttext_init();
+        mp_ut_clear();
+        var q3 = mp_ut_pb();
+        buffer_write(q3, buffer_u8, 0); buffer_write(q3, buffer_u16, 7); buffer_write(q3, buffer_u16, 2); buffer_write(q3, buffer_string, w.mp_key); buffer_write(q3, buffer_u8, w.msgno);
+        mp_bts_on(3, mp_ut_go(q3)); buffer_delete(q3);
+        mp_ut_eq(array_length(mp_ut_msgs(66)), 0, "a player who is not in the fight cannot skip it");
+    }
+    // outside a battle: X is the game's own
+    global.fighting = 0;
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    global.input_held[5] = 1;
+    mp_bt_text_input();
+    mp_ut_eq(global.input_held[5], 1, "outside a battle the battle-text rule does nothing");
+    global.input_held[5] = 0;
+    with (obj_writer) instance_destroy();
+    with (obj_dialoguer) instance_destroy();
+    global.fighting = keepf; global.interact = 0;
+    b.id = 0; b.turn = 0;
+    mp_bttext_init();
+    mp_ut_clear();
+}

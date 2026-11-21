@@ -47,6 +47,7 @@ function mp_init()
     mp_shop_init();
     mp_debug_init();
     mp_team_init();
+    mp_bttext_init();
     mp_live_init();
     mp_save_init();
     mp_prop_init();

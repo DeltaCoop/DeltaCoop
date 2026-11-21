@@ -295,6 +295,7 @@ function mp_unit_run()
         ["chars: a hidden player shows no SOUL in bullet areas", mp_ut10b_hidden_soul],
         ["story: room-entry scenes are scenes", mp_ut10b_room_entry_scene],
         ["battle: other players' hearts are spr_heart in their colour", mp_ut10b_remote_heart],
+        ["battle: popup text X through the host", mp_ut10b_bt_text],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

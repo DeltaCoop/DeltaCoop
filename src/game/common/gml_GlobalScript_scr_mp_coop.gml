@@ -435,6 +435,7 @@ function mp_input_gate()
     mp_menu_gate();
     mp_ev_input();
     mp_bt_input();
+    mp_bt_text_gate();                      // battle text that is typing: X through the host (scr_mp_bttext)
     mp_dlg_input();
     mp_equip_input();
     mp_exit_input();

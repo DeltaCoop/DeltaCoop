@@ -161,6 +161,13 @@ function mp_test_dump(tag)
     var dep = asset_get_index("obj_darkeyepuzzle");
     if (dep >= 0 && instance_exists(dep)) with (dep) s += " eyes=" + string(eye[0]) + string(eye[1]) + string(eye[2]) + " econ=" + string(con) + " eblock=" + string(variable_instance_exists(id, "block") && instance_exists(block) ? 1 : 0);
     if (instance_exists(obj_battlecontroller)) { var hp_ = asset_get_index("obj_heroparent"); s += " heroes=" + string((hp_ >= 0) ? instance_number(hp_) : -1); }
+    // battle text (milestone 44): every writer - its text key, page, fully typed (1) or typing (0), waiting
+    if (instance_exists(obj_battlecontroller))
+    {
+        s += " bw=";
+        with (obj_writer) s += (variable_instance_exists(id, "mp_key") ? string_copy(mp_key, 1, 6) : "?") + ":" + string(msgno) + ":" + string((pos >= length) ? 1 : 0) + ":" + string(halt) + ",";
+        s += " mnf=" + string(global.mnfight) + " myf=" + string(global.myfight);
+    }
     var hid = 0; var vis = 0;
     with (obj_caterpillarchara) { if (visible && image_alpha > 0) vis++; else hid++; }
     s += " followers=" + string(vis) + "v/" + string(hid) + "h";
@@ -409,6 +416,15 @@ function mp_test_step()
             case "f3":
                 // f3 = the F3 key alone (the overlay); f3:Q / B / N / H / P / O = F3 + that key (the real key cannot be held by a script)
                 if (array_length(c) > 1) mp_debug_combo(c[1]); else global.mp_f3.overlay = !global.mp_f3.overlay;
+                break;
+            case "btpopup":
+                // btpopup:PAGE|PAGE - a battle popup as the game's own (obj_writer at the battle box): every page ends
+                // with "%" (no stop) - it moves on by itself once fully shown (milestone 44)
+                var bpp = string_split(c[1], "|");
+                for (var bpi = 0; bpi < array_length(bpp); bpi++) global.msg[bpi] = bpp[bpi] + "%";
+                global.msg[array_length(bpp)] = "%%";
+                global.typer = 4; global.fc = 0;
+                instance_create_depth(30, 270, 0, obj_writer);
                 break;
             case "getchar":
                 // getchar:N - the game's own scr_getchar(N), as a scene adding a party member runs it

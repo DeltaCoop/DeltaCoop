@@ -819,6 +819,7 @@ function mp_on_msg(from, type, buf, size)
         case 62: mp_omega_on_req(from, buf); break;
         case 63: mp_omega_on(from, buf); break;
         case 64: mp_team_on(from, buf); break;
+        case 66: mp_bts_on(from, buf); break;
     }
 }
 
