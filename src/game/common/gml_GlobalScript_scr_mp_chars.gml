@@ -331,6 +331,7 @@ function mp_lead_facing()
 /// walk over instead of retracing the old leader's path.
 function mp_lead_step()
 {
+    if (!instance_exists(obj_mainchara)) exit;            // a store room / pre-game: no player, no followers to lead
     var l = mp_lead_inst();
     if (l == global.mp_lead_last) exit;
     global.mp_lead_last = l;

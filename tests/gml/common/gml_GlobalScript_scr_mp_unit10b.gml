@@ -348,3 +348,96 @@ function mp_ut10b_bt_text()
     mp_bttext_init();
     mp_ut_clear();
 }
+
+// ---------------------------------------------------------------- milestone 40: stores mirrored, sandboxed
+
+function mp_ut10b_shop_relay()
+{
+    mp_shop_init();
+    // the shopper is the Kris player - here a guest (P2)
+    mp_ut_session(2, 2, [[1, 2, true], [2, 1, true]]);
+    mp_ut_clear();
+    global.input_pressed[4] = 1;
+    global.mp_shop_gap = 4;
+    mp_shop_send_presses();
+    var m = mp_ut_msgs(65);
+    mp_ut_eq(array_length(m), 1, "the shopper's press is sent");
+    if (array_length(m) == 1)
+    {
+        var r = mp_ut_rd(m[0].b, [buffer_u8, buffer_u16, buffer_u8, buffer_u16, buffer_u16]);
+        mp_ut_eq([m[0].target, r[0], r[1], r[2], r[3], r[4]], [255, 2, 1, 5, 16, room], "to the host: origin, number, frame gap, Z, room");
+    }
+    global.input_pressed[4] = 0;
+    mp_ut_clear();
+    mp_shop_send_presses();
+    mp_ut_eq(array_length(mp_ut_msgs(65)), 0, "no press, nothing sent");
+    // the host: takes the shopper's presses only, and sends them on to everybody
+    mp_ut_session(1, 1, [[1, 2, true], [2, 1, true], [3, 3, true]]);
+    mp_shop_init();
+    mp_ut_clear();
+    mp_ut_eq(mp_shop_take_in(2, { origin: 2, seq: 1, gap: 5, mask: 16, rm: room }), true, "host: the shopper's press is taken");
+    m = mp_ut_msgs(65);
+    mp_ut_eq(array_length(m) == 1 ? m[0].target : -1, 0, "...and sent on to everybody");
+    mp_ut_clear();
+    mp_ut_eq(mp_shop_take_in(3, { origin: 3, seq: 1, gap: 5, mask: 16, rm: room }), false, "host: another player's keys are not the store's");
+    mp_ut_eq(array_length(mp_ut_msgs(65)), 0, "...and not sent on");
+    mp_ut_eq(mp_shop_take_in(2, { origin: 2, seq: 1, gap: 5, mask: 16, rm: room }), false, "a repeated press is dropped");
+    // a guest that mirrors: from the host only, in order
+    mp_ut_session(3, 2, [[1, 2, true], [2, 1, true], [3, 3, true]]);
+    mp_shop_init();
+    mp_ut_eq(mp_shop_take_in(2, { origin: 2, seq: 1, gap: 5, mask: 16, rm: room }), false, "a guest takes presses from the host only");
+    mp_ut_eq(mp_shop_take_in(1, { origin: 2, seq: 2, gap: 3, mask: 16, rm: room }), true, "...from the host: taken");
+    mp_ut_eq(mp_shop_take_in(1, { origin: 2, seq: 1, gap: 3, mask: 8, rm: room }), false, "an older one (late) is dropped");
+    mp_shop_take_in(1, { origin: 2, seq: 3, gap: 2, mask: 2, rm: room + 1 });   // another store room's
+    // replay at the shopper's pace
+    global.mp_shop_gap = 0;
+    for (var i = 0; i < 10; i++) global.input_pressed[i] = 0;
+    mp_shop_replay(); mp_shop_replay();
+    mp_ut_eq(global.input_pressed[4], 0, "two frames: not yet (the shopper waited three)");
+    mp_shop_replay();
+    mp_ut_eq(global.input_pressed[4], 1, "third frame: the shopper's Z, replayed into our store");
+    global.input_pressed[4] = 0; global.input_held[4] = 0;
+    mp_shop_replay(); mp_shop_replay(); mp_shop_replay();
+    mp_ut_eq([global.input_pressed[1], array_length(global.mp_shop_q)], [0, 0], "another room's press is dropped, never replayed here");
+    for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
+    mp_shop_init();
+}
+
+function mp_ut10b_shop_sandbox()
+{
+    mp_shop_init();
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    var keep_gold = global.gold, keep_i0 = global.item[0];
+    global.gold = 100; global.item[0] = 0;
+    mp_sbx_begin();
+    // our mirrored store "buys" (its own code, in its Draw)
+    global.gold = 80; global.item[0] = 5;
+    mp_sbx_restore();
+    mp_ut_eq([global.gold, global.item[0]], [100, 0], "the mirrored store's purchase is undone after the frame's Draw");
+    // the shopper's real purchase arrives through the shared world
+    mp_world_apply(mp_ut_tid("gold"), 0, 0, 80, true);
+    mp_world_apply(mp_ut_tid("item"), 0, 0, 5, true);
+    global.gold = 60;                                 // ...and our store "buys" again in this frame
+    mp_sbx_restore();
+    mp_ut_eq([global.gold, global.item[0]], [80, 5], "the shared purchase stays; ours is undone (bought once)");
+    // nothing of the mirror reaches the host: the scan sees the shared values only
+    mp_ut_clear();
+    global.gold = 40;
+    mp_world_step_end();
+    var sent = 0;
+    var mm = mp_ut_msgs(1);
+    for (var i = 0; i < array_length(mm); i++) sent += 1;
+    mp_ut_eq([global.gold, sent], [80, 0], "the scan never sees the mirrored store's money (nothing sent)");
+    // the follow waits for our store's goodbye
+    global.mp_shop_q = [{ origin: 1, seq: 9, gap: 1, mask: 16, rm: room }];
+    mp_ut_eq(mp_shop_follow_wait(), true, "room follow waits while the shopper's presses for this store are queued");
+    global.mp_shop_left_t = current_time - 11000;
+    mp_ut_eq(mp_shop_follow_wait(), false, "...never longer than 10 s");
+    mp_sbx_end();
+    global.gold = 33;
+    mp_sbx_restore();
+    mp_ut_eq(global.gold, 33, "store closed: no sandbox any more");
+    global.gold = keep_gold; global.item[0] = keep_i0;
+    mp_shop_init();
+    mp_ut_clear();
+}

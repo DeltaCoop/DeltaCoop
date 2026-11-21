@@ -323,6 +323,7 @@ function mp_world_apply(tid, i, j, val, to_shadow)
         }
     }
     if (tid == global.mp_char_id) mp_world_party_changed();
+    mp_sbx_took(tid);                                  // a mirrored store keeps the shared value (scr_mp_shop)
 }
 
 function mp_world_current(tid, i, j)
@@ -595,6 +596,7 @@ function mp_world_on_snapshot(from, buf)
     }
     mp_world_reshadow();
     mp_world_party_changed();
+    mp_sbx_took_all();
     global.mp_world_ready = true;
     mp_log("world snapshot applied (plot " + string(global.plot) + ", host room " + string(hroom) + ")");
     mp_api_fire("snapshot_applied", from);
@@ -678,6 +680,7 @@ function mp_world_on_room(from, buf)
 function mp_follow_blocked()
 {
     if (mp_ev_busy()) return true;                 // a synchronized story event is still playing here
+    if (mp_shop_follow_wait()) return true;        // our mirrored store is still saying goodbye (scr_mp_shop)
     if (variable_global_exists("fighting") && global.fighting == 1) return true;
     if (instance_exists(obj_battlecontroller)) return true;
     return false;
@@ -728,6 +731,7 @@ function mp_world_follow_tick()
 
 function mp_world_step_end()
 {
+    mp_sbx_restore();                                  // a mirrored store's purchases never reach the scan
     if (!global.mp_world_ready)
     {
         // Client waiting for the host's world: ask until it arrives.
@@ -819,6 +823,7 @@ function mp_on_msg(from, type, buf, size)
         case 62: mp_omega_on_req(from, buf); break;
         case 63: mp_omega_on(from, buf); break;
         case 64: mp_team_on(from, buf); break;
+        case 65: mp_shop_on_in(from, buf); break;
         case 66: mp_bts_on(from, buf); break;
     }
 }

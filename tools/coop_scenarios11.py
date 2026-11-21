@@ -69,3 +69,51 @@ SCENARIOS["hearts_visual"] = dict(
     B=_BT_B + "until:mnfight:2;walk:r:12;wait:25;shot:hearts_guest;dump:H1;wait:900",
 )
 CHECKS["hearts_visual"] = lambda ck, A, B, C, ta, tb, tc: (ck("both games took the screenshot in the enemy's turn", "shot_hearts_host" in ta and "shot_hearts_guest" in tb))
+
+
+# ---------------------------------------------------------------- milestone 40: stores mirrored
+
+def _shop(kris_host):
+    """The Kris player shops in chapter 1's store (room_shop1): Buy, the first item, buys it, back, Exit (the
+    goodbye). The other game's store must show the same menus at every step, buy nothing itself, and leave by
+    its own goodbye. Flags 640-646 pace the two games (shared world)."""
+    K = (_A_K if kris_host else _B_K) + "set:gold:500;"
+    O = (_B_S if kris_host else _A_S)
+    # each step: the Kris player presses, waits, dumps, raises a flag; the other game dumps and answers with a
+    # flag of its own; only then the next press (so both dumps show the same step)
+    k = ("wait:60;warp:room_shop1;wait:180;dump:S0;until:flag:641:1;wait:20;dump:S0b;"
+         "press:z;wait:40;dump:S1;flag:642:1;until:flag:652:1;press:z;wait:40;dump:S2;flag:643:1;until:flag:653:1;"
+         "press:z;wait:90;dump:S3;flag:644:1;until:flag:654:1;press:x;wait:40;dump:S4;flag:645:1;until:flag:655:1;"
+         "press:d;wait:8;press:d;wait:8;press:d;wait:8;press:z;wait:40;dump:S5;flag:646:1;until:flag:656:1;"
+         "wait:60;press:z;wait:40;press:z;wait:40;press:z;until:notroom:room_shop1;wait:60;dump:S6;wait:900")
+    o = ("wait:60;warp:room_shop1;wait:180;dump:S0;press:d;wait:10;press:z;wait:30;dump:S0b;flag:641:1;"
+         "until:flag:642:1;wait:30;dump:S1;flag:652:1;until:flag:643:1;wait:30;dump:S2;flag:653:1;until:flag:644:1;wait:30;dump:S3;flag:654:1;"
+         "until:flag:645:1;wait:30;dump:S4;flag:655:1;until:flag:646:1;wait:30;dump:S5;flag:656:1;until:notroom:room_shop1;wait:60;dump:S6;wait:900")
+    return dict(seconds=150, A=(K + k) if kris_host else (O + o), B=(O + o) if kris_host else (K + k))
+
+
+SCENARIOS.update({"shop_mirror": _shop(True), "shop_mirror_guest": _shop(False)})
+SCENARIOS["shop_mirror_lag"] = dict(SCENARIOS["shop_mirror"], lag="100,100", loss=20, seconds=140)
+
+
+def _check_shop_mirror(ck, A, B, C, ta, tb, tc, kris="A"):
+    K, O = (A, B) if kris == "A" else (B, A)
+    to = tb if kris == "A" else ta
+    menus = [(_f(K.get(t), "smenu"), _f(O.get(t), "smenu")) for t in ("S1", "S2", "S3", "S4", "S5")]
+    print(f"  shop_mirror: menus Kris/other {menus}; money S3 {_f(K.get('S3'), 'gold')}/{_f(O.get('S3'), 'gold')} "
+          f"S6 {_f(K.get('S6'), 'gold')}/{_f(O.get('S6'), 'gold')}; rooms S6 {_f(K.get('S6'), 'room')}/{_f(O.get('S6'), 'room')}")
+    ck("both games are in the store", _f(K.get("S0"), "shop") == "1" and _f(O.get("S0"), "shop") == "1")
+    ck("the other player's own keys do nothing in its store (menu 0:0)", (_f(O.get("S0b"), "smenu") or "").startswith("0:0"))
+    ck("every step shows the same store menu and cursor in both games (Buy, item, purchase, back, goodbye)",
+       all(a is not None and a == b for a, b in menus))
+    ck("the Kris player went through the store (Buy menu was open)", menus[0][0] is not None and not menus[0][0].startswith("0:"))
+    g0, gk, go = _f(K.get("S0"), "gold"), _f(K.get("S6"), "gold"), _f(O.get("S6"), "gold")
+    # the first item of chapter 1's store costs 40: one purchase = 460 (a mirror that also bought: 420, measured
+    # with the sandbox removed, 2026-11-21)
+    ck("ONE purchase: 500 -> 460 in both games (not bought again by the mirrored store)", g0 == "500" and gk == "460" and go == "460")
+    ck("the mirrored store bought nothing itself (sandbox)", "mirroring P" in to)
+    ck("both left the store (the other game by the store's own goodbye)", _f(K.get("S6"), "room") not in (None, "room_shop1") and _f(O.get("S6"), "room") == _f(K.get("S6"), "room"))
+
+
+CHECKS.update({"shop_mirror": _check_shop_mirror, "shop_mirror_lag": _check_shop_mirror,
+               "shop_mirror_guest": lambda *a: _check_shop_mirror(*a, kris="B")})

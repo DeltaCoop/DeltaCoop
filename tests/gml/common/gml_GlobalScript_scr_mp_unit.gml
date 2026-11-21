@@ -296,6 +296,8 @@ function mp_unit_run()
         ["story: room-entry scenes are scenes", mp_ut10b_room_entry_scene],
         ["battle: other players' hearts are spr_heart in their colour", mp_ut10b_remote_heart],
         ["battle: popup text X through the host", mp_ut10b_bt_text],
+        ["stores: the shopper's presses through the host", mp_ut10b_shop_relay],
+        ["stores: a mirrored store is a sandbox", mp_ut10b_shop_sandbox],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

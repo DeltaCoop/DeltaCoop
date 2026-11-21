@@ -232,8 +232,13 @@ def _check_ready_fighters(ck, A, B, C, ta, tb, tc):
 def _check_shop(ck, A, B, C, ta, tb, tc):
     ck("both games show the store room (store open)", _f(A.get("S0"), "shop") == "1" and _f(B.get("S0"), "shop") == "1")
     ck("both name the Kris player (P1) as the shopper", _f(A.get("S0"), "shopper") == "1" and _f(B.get("S0"), "shopper") == "1")
-    ck("Susie's player's keys do nothing in their store (menu still 0:0)", (_f(B.get("S1b"), "smenu") or "").startswith("0:0"))
-    ck("...and the host's keys were not replayed into it either", (_f(B.get("S1"), "smenu") or "").startswith("0:0"))
+    # (since milestone 40 the store shows the host's replayed steps, so the menu number moves; the guest's own
+    # "down" would have put the main cursor on Sell - it stays on Buy: menuc[0] = 0)
+    ck("Susie's player's keys do nothing in their store (her 'down' did not move the cursor)", ((_f(B.get("S1b"), "smenu") or "x:x").split(":") + ["x"])[1] == "0")
+    # milestone 40 (playtest 2026-11-21) changed this on purpose: the host's (shopper's) presses ARE replayed into the
+    # other store now - every game shows the same store (its purchases undone: sandbox). Until 0.10 the check was
+    # "the host's keys were not replayed (menu still 0:0)", which was the frozen store the playtest reported.
+    ck("...and it shows the shopper's store (the same menu: mirrored, milestone 40)", _f(B.get("S1"), "smenu") is not None and _f(B.get("S1"), "smenu") == _f(A.get("S1"), "smenu"))
     ga, gb = _f(A.get("S1"), "gold"), _f(B.get("S1"), "gold")
     ck("the Kris player bought something (money < 500)", ga is not None and ga.lstrip("-").isdigit() and int(ga) < 500)
     ck("the purchase reached the other game through the shared world (same money)", ga == gb)
