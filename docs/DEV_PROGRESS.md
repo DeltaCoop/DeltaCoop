@@ -998,6 +998,16 @@ Lancer scene (`room_castle_front`, entered through a door, with the scene's two 
 Not done: the other overworld bullet rooms' bullets (each game's own), chapters 2-5 room-entry scenes in their
 real rooms, boss fights (Spamton NEO, Queen), cutscene actor mirroring.
 
+## Development package 0.10.0-dev (2026-11-21)
+
+`python tools/build_package.py --out builds/package_dev_0.10.0` (after commit `9907579`, milestones 25-39):
+`builds/package_dev_0.10.0/DeltaCoop.zip`, 74,855,106 bytes (74.9 MB), 433 files. Checked inside the zip: the
+game reports `0.10.0-dev`; the milestone 34-39 code is in (followers' `net_x`, `mp_getchar_dup`, `mp_bt_starting`,
+the door → scene rule, the ready-check order); no unit tests, tools or game files (the packager's scan found none).
+The scripted test driver is inside but inert without `DELTACOOP_TEST`, as before. `package_dev_0.9.0`,
+`package_dev_0.8.0`, the 0.7.1 release folder and the backups were not touched. Both players need this package
+(protocol v10 does not talk to 0.9). Not installed anywhere; not tested between two PCs.
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;
