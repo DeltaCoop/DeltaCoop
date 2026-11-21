@@ -1073,6 +1073,18 @@ owner left the scene's room, and a copy of a finished scene (5 s) no longer bloc
 Not done / open: the 07:02 crash (Susie missing; roadmap 2a), the second encounter-7 fight in getsusie (possible),
 battle_lossy / battle_harsh, Susie's own SOUL colour vs. the others' view of her heart (milestone 43).
 
+## Development package 0.11.0-dev (2026-11-21)
+
+`python tools/build_package.py --out builds/package_dev_0.11.0` (commit `5dd5752`, milestones 40-45):
+`builds/package_dev_0.11.0/DeltaCoop.zip`, 74,864,803 bytes (74.9 MB), 435 files, SHA-256 starts a2de9fa07d91c52f.
+Checked: the zip opens and extracts completely (435 files, no corrupt entry); the game reports `0.11.0-dev`; the packaged
+helper's self-test passes 11/11 including "protocol version is 11"; this round's code is inside (store relay and sandbox,
+battle-text skips, audio, remote hearts, stranded copies; the old F3 HUD is gone, one F3 reader); the sidecar, patcher,
+Install / Uninstall / Play wrappers are present; no unit tests, tools, scenarios or examples, no game files (the
+packager's scan). Not installed anywhere; not tested between two PCs. `package_dev_0.10.0` (your running sidecar is from
+it), `package_dev_0.9.0`, `package_dev_0.8.0`, the 0.7.1 release folder and the backups were not touched. Both players
+need this package (protocol v11 does not talk to 0.10).
+
 ## Development package 0.10.0-dev (2026-11-21)
 
 `python tools/build_package.py --out builds/package_dev_0.10.0` (after commit `9907579`, milestones 25-39):
