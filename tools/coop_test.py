@@ -93,6 +93,21 @@ def stage(tag, chapter, dr):
     return d
 
 
+def stage_music(d, dr, files):
+    """Songs for a scenario that checks music (milestone 42): the test copies have no mus folder, so no song plays
+    in them. COPIES of only the listed files (read from the game's mus folder, never written), into <copy>/mus.
+    No links: a recursive delete of a test copy can never reach the game's own files."""
+    if not files: return
+    # snd_init reads working_directory + "../mus/" when started from the launcher, "mus/" (the chapter folder)
+    # when a chapter is started directly, as the scenarios do
+    dsts = [os.path.join(d, "mus")] + [os.path.join(d, s, "mus") for s in os.listdir(d) if s.startswith("chapter") and s.endswith("_windows")]
+    for dst in dsts:
+        os.makedirs(dst, exist_ok=True)
+        for f in files:
+            src = os.path.join(dr, "mus", f)
+            if os.path.exists(src) and not os.path.exists(os.path.join(dst, f)): shutil.copy2(src, os.path.join(dst, f))
+
+
 # ---------------------------------------------------------------- test processes only
 # Everything below acts ONLY on processes whose executable lies under builds/dev (the patched test
 # copies) or is this repo's sidecar - never on the player's own DELTARUNE or anything else.
@@ -259,6 +274,7 @@ def main():
     for n, tag in enumerate(tags):
         gport, pport = GAME_PORT_BASE + n, PEER_PORT_BASE + n
         d = stage(tag, chapter, dr)
+        stage_music(d, dr, sc.get("music", []))
         save = os.path.join(LOCAL, f"DELTARUNE_coop{tag}")
         os.makedirs(save, exist_ok=True)
         log = os.path.join(save, f"deltacoop_{gport}.log")

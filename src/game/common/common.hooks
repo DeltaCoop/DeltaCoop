@@ -438,3 +438,18 @@ $1
 [with]
 if (battlemode == 1 && !mp_ah_hidden())
 [end]
+
+;; Music and looping sounds when DeltaCoop moves a game to another room (scr_mp_audio, milestone 42): songs are
+;; named by the file snd_init opened, looping sounds remembered with their room. Return values unchanged.
+[regex gml_GlobalScript_snd_init]
+\breturn _mystream;
+[with]
+mp_snd_init_note(_mystream, arg0);
+    return _mystream;
+[end]
+
+[regex gml_GlobalScript_snd_loop]
+\breturn audio_play_sound\(arg0, 50, 1\);
+[with]
+return mp_snd_loop_note(audio_play_sound(arg0, 50, 1));
+[end]

@@ -48,6 +48,7 @@ function mp_init()
     mp_debug_init();
     mp_team_init();
     mp_bttext_init();
+    mp_audio_init();
     mp_live_init();
     mp_save_init();
     mp_prop_init();
@@ -132,6 +133,7 @@ function mp_step_end()
     mp_ev_release_held();
     mp_omega_step();
     mp_team_send();
+    mp_audio_step();
     mp_spec_follow();
     mp_chars_step_end();
     mp_world_step_end();

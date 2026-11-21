@@ -298,6 +298,7 @@ function mp_unit_run()
         ["battle: popup text X through the host", mp_ut10b_bt_text],
         ["stores: the shopper's presses through the host", mp_ut10b_shop_relay],
         ["stores: a mirrored store is a sandbox", mp_ut10b_shop_sandbox],
+        ["audio: music and loops when DeltaCoop moves us", mp_ut10b_audio],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

@@ -722,6 +722,7 @@ function mp_world_follow_tick()
             global.mp_room_announce = false;
             global.mp_place = f;
             mp_api_fire("room_follow", f.rm);
+            mp_audio_leaving(f.rm);                    // the room's own exit did not run here (scr_mp_audio)
             room_goto(f.rm);
         }
     }
@@ -825,6 +826,7 @@ function mp_on_msg(from, type, buf, size)
         case 64: mp_team_on(from, buf); break;
         case 65: mp_shop_on_in(from, buf); break;
         case 66: mp_bts_on(from, buf); break;
+        case 67: mp_mus_on(from, buf); break;
     }
 }
 

@@ -149,6 +149,8 @@ function mp_test_dump(tag)
     with (obj_mp_remote)
         s += " remote[P" + string(pid) + "]=(" + string(round(net_x)) + "," + string(round(net_y)) + ") spr=" + ((net_sprite >= 0 && sprite_exists(net_sprite)) ? sprite_get_name(net_sprite) : "none")
            + " scale=" + string(net_xscale) + " depth=" + string(round(depth));
+    // audio (milestone 42): our song and whether the test's loop still plays
+    s += " mus=" + mp_mus_current() + " musi=" + string((variable_global_exists("currentsong") && is_array(global.currentsong)) ? global.currentsong[1] : -1) + " loop=" + string((variable_global_exists("mp_test_loop") && audio_is_playing(global.mp_test_loop)) ? 1 : 0);
     // scenes and the ready check (milestone 35), battles started from the world (milestone 36)
     var ceo = asset_get_index("obj_chaseenemy");
     var bbo = asset_get_index("obj_battleback");
@@ -425,6 +427,19 @@ function mp_test_step()
                 global.msg[array_length(bpp)] = "%%";
                 global.typer = 4; global.fc = 0;
                 instance_create_depth(30, 270, 0, obj_writer);
+                break;
+            case "sndloop":
+                // sndloop:SOUND - the game's own snd_loop (a looping sound effect, as scenes start them)
+                var slo = asset_get_index(c[1]);
+                if (slo >= 0) { global.mp_test_loop = snd_loop(slo); mp_log("TEST sndloop " + c[1]); }
+                break;
+            case "music":
+                // music:FILE - start a song the way the game's music objects do (snd_init + mus_loop_ext)
+                if (variable_global_exists("currentsong")) { snd_stop(global.currentsong[1]); snd_free(global.currentsong[0]); }
+                global.currentsong[0] = snd_init(c[1]);
+                global.currentsong[1] = mus_loop_ext(global.currentsong[0], 1, 1);
+                mp_log("TEST music " + c[1] + ": stream " + string(global.currentsong[0]) + " sound " + string(global.currentsong[1])
+                       + " array " + string(is_array(global.currentsong)) + " exists " + string(variable_global_exists("currentsong")) + " now " + mp_mus_current());
                 break;
             case "getchar":
                 // getchar:N - the game's own scr_getchar(N), as a scene adding a party member runs it

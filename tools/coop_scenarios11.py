@@ -117,3 +117,44 @@ def _check_shop_mirror(ck, A, B, C, ta, tb, tc, kris="A"):
 
 CHECKS.update({"shop_mirror": _check_shop_mirror, "shop_mirror_lag": _check_shop_mirror,
                "shop_mirror_guest": lambda *a: _check_shop_mirror(*a, kris="B")})
+
+
+# ---------------------------------------------------------------- milestone 42: music and loops when DeltaCoop moves a game
+
+SCENARIOS.update({
+    # The guest plays another song and a looping sound (as the Lancer slide left it); the host leaves; the
+    # guest is moved by the room follow (the room's own exit does not run): the loop stops, the guest ends with
+    # the host's song (playtest 06:48: the guest still heard the previous room's music and the slide).
+    "audio_follow": dict(
+        seconds=80, music=["lancer.ogg", "field_of_hopes.ogg"],
+        A=_A_K + "until:flag:660:1;wait:10;dump:M0;warp:room_field2;wait:150;dump:M1;wait:200;dump:M2;wait:900",
+        B=_B_S + "music:lancer.ogg;sndloop:snd_select;wait:30;dump:M0;flag:660:1;until:room:room_field2;wait:120;dump:M1;wait:200;dump:M2;wait:900",
+    ),
+    # Both play the host's song; the host moves to another room with the same music: the guest's song keeps
+    # playing - the same sound instance (no restart).
+    "audio_keep": dict(
+        seconds=80, music=["field_of_hopes.ogg"],
+        A=_A_K + "wait:60;dump:M0;flag:661:1;warp:room_field2;wait:150;dump:M1;wait:900",
+        B=_B_S + "until:flag:661:1;dump:M0;until:room:room_field2;wait:120;dump:M1;wait:900",
+    ),
+})
+SCENARIOS["audio_follow_lag"] = dict(SCENARIOS["audio_follow"], lag="100,100", loss=20)
+
+
+def _check_audio_follow(ck, A, B, C, ta, tb, tc):
+    print(f"  audio_follow: guest M0 mus={_f(B.get('M0'), 'mus')} loop={_f(B.get('M0'), 'loop')}; after the follow "
+          f"M1 mus={_f(B.get('M1'), 'mus')} loop={_f(B.get('M1'), 'loop')}, M2 {_f(B.get('M2'), 'mus')}; host {_f(A.get('M1'), 'mus')}/{_f(A.get('M2'), 'mus')}")
+    ck("before: the guest plays another song than the host, and a loop", _f(B.get("M0"), "mus") == "lancer.ogg" and _f(B.get("M0"), "loop") == "1")
+    ck("the guest was moved by the room follow", "following P1 to room room_field2" in tb)
+    ck("the left room's looping sound stopped", _f(B.get("M1"), "loop") == "0" and "audio: stopped 1 looping sound" in tb)
+    ck("the guest plays the host's song (not the old one)", _f(B.get("M2"), "mus") == _f(A.get("M2"), "mus") and _f(B.get("M2"), "mus") != "lancer.ogg")
+
+
+def _check_audio_keep(ck, A, B, C, ta, tb, tc):
+    print(f"  audio_keep: guest song {_f(B.get('M0'), 'mus')}#{_f(B.get('M0'), 'musi')} -> {_f(B.get('M1'), 'mus')}#{_f(B.get('M1'), 'musi')}; host {_f(A.get('M1'), 'mus')}")
+    ck("the guest plays the host's song before and after", _f(B.get("M0"), "mus") not in (None, "", "?") and _f(B.get("M0"), "mus") == _f(A.get("M0"), "mus") and _f(B.get("M1"), "mus") == _f(A.get("M1"), "mus"))
+    ck("the same sound instance: not restarted across rooms", _f(B.get("M0"), "musi") == _f(B.get("M1"), "musi"))
+    ck("the guest's song was not stopped", "audio: stopped our song" not in tb)
+
+
+CHECKS.update({"audio_follow": _check_audio_follow, "audio_follow_lag": _check_audio_follow, "audio_keep": _check_audio_keep})

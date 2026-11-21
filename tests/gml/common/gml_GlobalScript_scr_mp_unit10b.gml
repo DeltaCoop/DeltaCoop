@@ -441,3 +441,86 @@ function mp_ut10b_shop_sandbox()
     mp_shop_init();
     mp_ut_clear();
 }
+
+// ---------------------------------------------------------------- milestone 42: music and loops when DeltaCoop moves us
+
+/// A "song" for the test: a looping sound instance named like a stream from snd_init (no music file needed).
+function mp_ut10b_song(file)
+{
+    var s = asset_get_index("snd_select");
+    var inst = audio_play_sound(s, 1, true);
+    audio_sound_gain(inst, 0, 0);                     // silent
+    var stream = 900000 + irandom(9999);
+    mp_snd_init_note(stream, file);
+    global.currentsong[0] = stream; global.currentsong[1] = inst;
+    return inst;
+}
+
+function mp_ut10b_audio()
+{
+    mp_audio_init();
+    mp_shop_init();
+    var keep_song = [global.currentsong[0], global.currentsong[1]];
+    mp_ut_session(2, 2, [[1, 1, true], [2, 2, true]]);
+    // the host's song: from the host only, newer only
+    mp_ut_eq(mp_mus_take(2, 1, room, "a.ogg", 1, 1), false, "a guest's song is not the host's");
+    mp_ut_eq(mp_mus_take(1, 5, room, "castle.ogg", 1, 1), true, "the host's song is taken");
+    mp_ut_eq(mp_mus_take(1, 4, room, "old.ogg", 1, 1), false, "an older announcement (late) is dropped");
+    mp_ut_eq(global.mp_mus_host.file, "castle.ogg", "...the newest stays");
+    // our song is named by the file snd_init opened
+    var s1 = mp_ut10b_song("chase.ogg");
+    mp_ut_eq(mp_mus_current(), "chase.ogg", "our song: the file snd_init opened");
+    // a looping sound of this room (the slide), one of another room
+    var lo = snd_loop(asset_get_index("snd_select"));
+    audio_sound_gain(lo, 0, 0);
+    var lo2 = audio_play_sound(asset_get_index("snd_select"), 1, true);
+    audio_sound_gain(lo2, 0, 0);
+    array_push(global.mp_snd_loops, { inst: lo2, rm: room + 1 });
+    mp_ut_eq(array_length(global.mp_snd_loops), 2, "snd_loop is remembered with its room (hook)");
+    // DeltaCoop moves us (room follow): the room's own exit did not run
+    mp_audio_leaving(room + 1);
+    mp_ut_eq([audio_is_playing(lo), audio_is_playing(lo2)], [false, true], "the left room's loop is stopped, another room's is not");
+    mp_ut_eq(audio_is_playing(s1), false, "our song differs from the host's: stopped (the next room starts its own)");
+    // the host plays the same song: it keeps playing across rooms (no restart)
+    var s2 = mp_ut10b_song("castle.ogg");
+    mp_audio_leaving(room + 1);
+    mp_ut_eq(audio_is_playing(s2), true, "the host's own song keeps playing (no restart)");
+    // a song DeltaCoop cannot name is never stopped on its account
+    audio_stop_sound(s2);
+    var s3 = audio_play_sound(asset_get_index("snd_select"), 1, true); audio_sound_gain(s3, 0, 0);
+    global.currentsong[0] = -77; global.currentsong[1] = s3;
+    mp_ut_eq(mp_mus_current(), "?", "a song not opened with snd_init: unknown");
+    mp_audio_leaving(room + 1);
+    mp_ut_eq(audio_is_playing(s3), true, "...and not stopped");
+    audio_stop_sound(s3); audio_stop_sound(lo2);
+    // settled in the host's room, our song still differs for 3 s: the host's (here: none) wins
+    var s4 = mp_ut10b_song("chase.ogg");
+    mp_mus_take(1, 6, room, "", 1, 1);
+    global.mp_mus_off_t = -1;
+    mp_mus_guest_step();
+    mp_ut_eq(audio_is_playing(s4), true, "a difference is not corrected at once");
+    global.mp_mus_off_t = current_time - 3100;
+    mp_mus_guest_step();
+    mp_ut_eq(audio_is_playing(s4), false, "...after 3 s settled in the host's room: the host plays no song, ours stops");
+    // never during a scene copy
+    var s5 = mp_ut10b_song("chase.ogg");
+    global.mp_ev_local = true;
+    global.mp_mus_off_t = current_time - 5000;
+    mp_mus_guest_step();
+    mp_ut_eq(audio_is_playing(s5), true, "during a scene our song is the scene's");
+    global.mp_ev_local = false;
+    audio_stop_sound(s5);
+    // the host announces its song on change
+    mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    mp_audio_init();
+    var s6 = mp_ut10b_song("field.ogg");
+    mp_ut_clear();
+    mp_mus_host_step(); mp_mus_host_step();
+    var m = mp_ut_msgs(67);
+    mp_ut_eq(array_length(m), 1, "host: announced once per change");
+    if (array_length(m) == 1) { var r = mp_ut_rd(m[0].b, [buffer_u16, buffer_u16, buffer_string]); mp_ut_eq([m[0].target, r[1], r[2]], [0, room, "field.ogg"], "to everybody: room, song file"); }
+    audio_stop_sound(s6);
+    global.currentsong[0] = keep_song[0]; global.currentsong[1] = keep_song[1];
+    mp_audio_init();
+    mp_ut_clear();
+}
