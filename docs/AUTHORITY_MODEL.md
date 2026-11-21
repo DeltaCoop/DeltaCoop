@@ -43,7 +43,9 @@ their character and slot (they come back without a rejoin).
 | Equipment | each player for their own character (Kris player for unplayed ones) | — | item batches are host compare-and-swap |
 | **Saving** | host writes the file | a guest's SAVE is a request the host executes; everyone sees the save popup | duplicate requests within 2 s ignored |
 | **Puzzle props** | host | interaction applied locally (prediction) and sent; host applies and relays in its order | host state snapshot every 2 s / on change wins |
-| **Puzzle completion** | follows from prop state in every game; progression flags through the world state | — | host reconciliation of controller state |
+| **Puzzle completion** | follows from prop state in every game; progression flags through the world state; chapter 1's glow puzzle: only the host's controller wins a round (0.11.1) | replay the host's round win once | host reconciliation of controller state; late / repeated wins ignored |
+| **Who stands on a floor tile (0.11.1)** | one body per party member: the local player, the game's followers of characters nobody plays, puppets of players whose character is in the party | a hidden follower or a watching player never presses a tile | — |
+| **Story prerequisites (0.11.1)** | host: chapter 1, plot 37-44 without Susie is put back to plot 36 (her reunion plays again) | follow the host's plot | the scare scene waits while she is missing |
 | Battle start, seed, turn checkpoint | host | join with host's id + seed | catch-up log |
 | Battle commands | owner of the character (Kris player for unplayed) | inject owner's presses | auto-DEFEND for absent/unresponsive owner |
 | **Damage to a character** | reported by the game whose **own soul** was hit (the heart owner) as a delta event; the host validates and applies it to the authoritative HP | never apply damage to another player's character from a bullet in their game; apply the host's HP | sequence numbers: duplicates dropped, reliable ordered channel |

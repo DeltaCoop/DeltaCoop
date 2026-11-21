@@ -1073,6 +1073,66 @@ owner left the scene's room, and a copy of a finished scene (5 s) no longer bloc
 Not done / open: the 07:02 crash (Susie missing; roadmap 2a), the second encounter-7 fight in getsusie (possible),
 battle_lossy / battle_harsh, Susie's own SOUL colour vs. the others' view of her heart (milestone 43).
 
+## 0.11.1 — critical fix: the three-character glow puzzle and Susie's reunion (2026-11-21)
+
+Report (two-PC playtest of 0.10.0-dev, no F3 noclip): Kris and Ralsei solved the glow puzzle of
+`room_field_puzzle2` that needs three characters; Susie's reunion in `room_field_getsusie` was skipped and both games
+crashed at 07:02 in `obj_scarelancerevent` (it reads Susie's follower).
+
+**Root cause.** The puzzle (obj_glowtilepuzz) counts lit tiles that are "stepped" - any `obj_mainchara` or
+`obj_caterpillarchara` colliding with an `obj_glowtile` steps it (event_user 7); its last round needs three at once.
+It does not check identities. DeltaCoop hides the game's follower of a character a player plays with `image_alpha`
+(`mp_alpha_hide`) - the hidden follower keeps its collision and trails Kris. Since 0.9 the other players' puppets press
+tiles too (`mp_prop_feet_step`). In the host's game: Kris + the hidden Ralsei follower + the Ralsei player's puppet =
+three bodies (in the guest's game: the guest's Ralsei + the hidden Ralsei follower + Kris's puppet). Ralsei counted
+twice. Plot 38 then made getsusie skip the reunion (`plot >= 37`) and open its exit (`plot >= 38`). Also: each game's
+own puzzle could win a round, and a guest's plot advance is accepted by the host. Chapter 5's newer glow tile already
+ignores followers with `image_alpha == 0`; chapter 2-5 switches react to anybody's feet and need no characters.
+
+**Fix (shared logic, not room-specific).**
+- `mp_feet_counts(other)` in the collision events of chapter 1/3's `obj_glowtile` and chapter 1's `obj_blocktile`: a
+  body DeltaCoop hides (followers of played characters, a watching player) never presses a tile.
+- `mp_puppet_counts()`: a puppet presses tiles only for a character in the party (`mp_prop_feet_step`,
+  `mp_feet_remote_on`).
+- `mp_glow_round` (hook on the puzzle's win test): in a session only the host's puzzle wins a round; it sends message
+  52 act `win` (rounds won); the others win exactly that round once in their own controller (same lit tiles, shake,
+  plot); a guest's `win` is ignored by the host; older / repeated wins do nothing; a missed round takes the host's count.
+- `mp_susie_repair` (host, chapter 1, session only): plot 37-44 without Susie -> plot 36, every frame (so also after a
+  load and before any save) and at the Create of `obj_getsusieevent` / `obj_glowtilepuzz` - the game's own reunion
+  plays again and the puzzle must be solved again, with her. Susie is never added without her scene.
+  `mp_susie_scene_wait`: `obj_scarelancerevent` is not created while she is missing (plot < 45 keeps it for later).
+- The chapter is read from the game's own `global.chapter` (`mp_chapter_now`): `global.mp_chapter` said 1 in a
+  chapter 3 game (found by the new unit test).
+
+**Version.** 0.11.1, peer protocol v12 (a 0.11.0 game would still win rounds by its own count and disagree; the
+wire format of message 52 is unchanged).
+
+### Tests (2026-11-21, one PC; nothing between two PCs)
+
+| Test | Category | Result | Old code planted |
+|---|---|---|---|
+| GML unit: `scr_mp_unit111` (bodies, puppets, feet step, host-only rounds incl. late / repeated / out-of-order / missed wins, Susie repair incl. load / guest / other chapters / single player, the real getsusie Create) | Game (unit) | ch1 932, ch2 912, ch3 907, ch4 885, ch5 885, chapter select 28 - 0 failed | 15 assertions fail |
+| `glow_two` (the playtest: Kris + Ralsei, hidden Ralsei follower put on the third lit tile in both games) | Verified locally | 9/9 (also on the final code) | 3 checks fail: 3 bodies counted, the round won (the new Susie repair then put plot 38 back to 36) |
+| `glow_three` (control: Susie in the party as follower) / `glow_three_lag` (100 ms, 20% loss) | Verified locally / Simulated | 8/8, 8/8 | — |
+| `susie_reunion` (plot 38 without Susie, then room_field_getsusie: the reunion plays, Susie joins, plot 37 in both games) | Verified locally | 8/8 (first runs: 2 checks of the scenario itself were wrong and corrected - details in the commit) | — |
+| `puzzle_props` (ch1) | Verified locally | 2 of 3 runs 8/8; 1 run 3/8 (all guest->host relays failed in that run, not feet-specific) - intermittent | — |
+| `puzzle_ch2`, `puzzle_ch2_latch`, `puzzle_ch2_keyboard` (ch2), `puzzle_floorswitch` (ch4, ch5) | Verified locally | 6/6, 7/7, 7/7, 7/7, 7/7 | — |
+| `solo` (single player) | Verified locally | 9/9 | — |
+| Headless: C# 45, sidecar self-tests 11, Python 44, lint, compile ch1-5 + launcher | Unit / build | all pass | — |
+| Full suite | — | **not run** (emergency release) | — |
+| Real two-PC | — | **Not tested** | — |
+
+Not covered: a save already past getsusie without Susie (the repair lowers the plot; the players must walk back);
+the second encounter-7 fight; the `global.mp_chapter` issue outside this fix.
+
+## Development package 0.11.1 (2026-11-21)
+
+`builds/package_dev_0.11.1/DeltaCoop-0.11.1.zip` - 74,867,732 bytes, 435 files, SHA-256
+`d49e3eaa29bd064a399d21600d9bde54920e0dfaed67d2a96093e7ab72582a6c`, from commit 88dd457. Verified: extracts completely
+(zip test OK), `mp_version = "0.11.1"`, the packaged sidecar's self-test 11/11 (protocol 12), the 0.11.1 functions and
+hooks are inside, no tests / tools / game files. Both players install the same package. Not installed anywhere;
+0.11.0-dev and older packages untouched.
+
 ## Development package 0.11.0-dev (2026-11-21)
 
 `python tools/build_package.py --out builds/package_dev_0.11.0` (commit `5dd5752`, milestones 40-45):

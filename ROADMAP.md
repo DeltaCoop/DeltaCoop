@@ -48,6 +48,10 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Playtest of 2026-11-21 (0.11)** — one F3 overlay (the 0.7 debug HUD removed), music and looping sounds follow a
   room change DeltaCoop makes (the host's song, the left room's loops stopped), other players' hearts are spr_heart in
   their character colour, battle popup X decided by the host (milestones 40-44).
+- **0.11.1 (critical fix)** — chapter 1's three-character glow puzzle (room_field_puzzle2) can no longer be solved by
+  two players: a follower DeltaCoop hides (the player IS that character) no longer presses tiles, a puppet presses only
+  for a party member, and only the host's puzzle wins a round. A party without Susie at plot 37-44 is put back before
+  her reunion (the game's own scene plays again); the scare scene waits instead of crashing.
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
@@ -68,13 +72,14 @@ limited; **open** = not implemented. Nothing below is verified between two real 
   for such a copy, and the log names the held values (0.9); the branch difference itself is open.
 
 ## Open (next, in order)
-1. Two-machine Steam run of 0.11 (3 players if possible) — needs other people's PCs; the package
-   `builds/package_dev_0.11.0` is built for it (0.11 does not talk to 0.10: protocol v11). The F3 overlay's Steam fields
+1. Two-machine Steam run of 0.11.1 (3 players if possible) — needs other people's PCs; the package
+   `builds/package_dev_0.11.1/DeltaCoop-0.11.1.zip` is built for it (0.11.1 does not talk to 0.11.0: protocol v12). The F3 overlay's Steam fields
    (Steam ID, relay / direct) are only filled with the Steam backend.
-2a. **The 2026-11-21 crash** (obj_scarelancerevent in room_field3, both games): Susie was not in the party - the glow-tile
-   puzzle of room_field_puzzle2 set plot 38 before the party first entered room_field_getsusie, so Susie's rejoin scene was
-   skipped. Find out (the host's log) whether that order is reachable without F3 noclip; if it is, guard it (a story
-   prerequisite check, or sharing the plot only after the rejoin) - and the second encounter-7 fight in getsusie.
+2a. ~~The 2026-11-21 crash~~ — fixed in 0.11.1 (reachable without noclip, confirmed by the players: the hidden Ralsei
+   follower counted as a third body). Still open: the second encounter-7 fight in getsusie (not investigated); a save
+   already past room_field_getsusie without Susie must walk back there (the reunion then plays); `global.mp_chapter`
+   is read before the game sets `global.chapter` (it said 1 in a chapter 3 game - lobby chapter / autoload file name
+   may be affected; not investigated).
 2. Puzzles in their real rooms — chapter 1's eye-lever puzzle done (0.10, milestone 39); the other puzzles still
    use spawned objects in a test room (the chapter 3 quiz scene is unit-tested only), and the remaining puzzle kinds
    of chapters 3-5 (moving actors, conveyors) stay local.

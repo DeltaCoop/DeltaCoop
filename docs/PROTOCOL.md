@@ -2,14 +2,15 @@
 
 Three layers. All integers little-endian.
 
-## 1. Peer protocol v11 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
+## 1. Peer protocol v12 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
 
 v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages), v8 = 0.8.0-dev (doors by object + position, replay 50),
 v9 = 0.9.0-dev (game heartbeats and messages 51–59: a 0.8 game sends no heartbeat and would look frozen to a
 0.9 game), v10 = 0.10.0-dev (bullets by identity 59, numbered yellow shots 60, messages 61–64),
 v11 = 0.11.0-dev (messages 65–67: a 0.10 game would not mirror stores, not take battle-text skips or the host's
-song; the two bytes added to BT-START / BT-GO in milestone 36 were already in the 0.10.0-dev package). Different
-versions refuse each other.
+song; the two bytes added to BT-START / BT-GO in milestone 36 were already in the 0.10.0-dev package),
+v12 = 0.11.1 (message 52 gains the action "win": only the host's glow puzzle wins a round; a 0.11.0 game would still
+win rounds by its own count). Different versions refuse each other.
 
 Datagram header (9 bytes): `'D' 'C'`, `u16 version`, `u8 type`, `u8 flags`, `u8 senderPid`, `u16 seq`.
 A packet with another version is dropped; the peer is told once (`Reject: VersionMismatch`) and the
@@ -123,7 +124,7 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 49 | SYNC-REQ | player→host | `u8 op (1 spawn, 2 destroy), str key, str json` |
 | 50 | REPLAY | player→all | `str object, u16 room, f32 x, f32 y` — a short world interaction (dust pile) to run on the same object |
 | 51 | HEARTBEAT | any→all (unreliable, 2/s) | `u32 frames` — the game itself is running (any message counts) |
-| 52 | PROP-ACT | player→host, host→others | `u8 origin, str propKey ("obj#n"), str action ("event0", "push", "feet" = a latch was stepped on, "kbd" = the host typed this keyboard tile's letter), u8 direction, u16 room` |
+| 52 | PROP-ACT | player→host, host→others | `u8 origin, str propKey ("obj#n"), str action ("event0", "push", "feet" = a latch was stepped on, "kbd" = the host typed this keyboard tile's letter, "win" = host only (0.11.1): the host's glow puzzle won a round, the byte = rounds won), u8 direction, u16 room` |
 | 53 | PROP-STATE | host→all | `u16 room, str json [[propKey, [values…]], …]` — on change and every 2 s |
 | 54 | SAVE-MENU | actor→all | `u8 open, u8 cursor (0 SAVE, 1 other, 2 saved), u16 room, str name, f64 level, f64 time, u16 shownRoom` |
 | 55 | SAVE-REQ | guest→host | `u16 seq, u16 room` |
