@@ -227,3 +227,22 @@ function mp_ut10b_room_entry_scene()
     mp_ut_eq(global.mp_ev_cand, -1, "the menu's own text (5 -> 1) is not a party scene");
     global.mp_ev_cand = -1; global.interact = 0; global.mp_ev_prev_interact = 0;
 }
+
+// ---------------------------------------------------------------- milestone 43: other players' hearts
+
+function mp_ut10b_remote_heart()
+{
+    var sh = asset_get_index("spr_heart");
+    mp_ut_ok(sh >= 0, "this chapter has spr_heart");
+    var cols = [];
+    for (var ch = 1; ch <= 4; ch++)
+    {
+        var r = mp_remote_heart(ch, -1);
+        mp_ut_eq(r.spr, sh, "character " + string(ch) + ": the default heart sprite");
+        mp_ut_eq(r.col, mp_char_color(ch), "character " + string(ch) + ": its character colour");
+        array_push(cols, r.col);
+    }
+    mp_ut_ok(cols[0] != cols[1] && cols[0] != cols[2] && cols[1] != cols[2] && cols[2] != cols[3] && cols[0] != cols[3], "four different colours");
+    // our own SOUL keeps its own rules (soul colour; Kris red)
+    mp_ut_eq(mp_soul_color(1), c_red, "our own SOUL as Kris stays red (unchanged)");
+}

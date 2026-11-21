@@ -294,6 +294,7 @@ function mp_unit_run()
         ["party: a character joins once", mp_ut10b_getchar],
         ["chars: a hidden player shows no SOUL in bullet areas", mp_ut10b_hidden_soul],
         ["story: room-entry scenes are scenes", mp_ut10b_room_entry_scene],
+        ["battle: other players' hearts are spr_heart in their colour", mp_ut10b_remote_heart],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

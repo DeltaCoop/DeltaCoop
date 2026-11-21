@@ -827,6 +827,16 @@ function mp_bt_on_soul(from, buf)
 }
 
 /// Room draw (obj_mp_net, on top): our soul in our colour, the others' souls dimmed.
+/// How another player's SOUL is drawn: the game's default heart (spr_heart; `fallback` - our own obj_heart's
+/// sprite - only if a build had none) recoloured with the represented character's colour (the colour of their
+/// name and HUD row: Kris blue, Susie pink, Ralsei green, Noelle yellow). Our own SOUL is not drawn by this.
+function mp_remote_heart(ch, fallback)
+{
+    if (!variable_global_exists("mp_spr_heart")) global.mp_spr_heart = asset_get_index("spr_heart");
+    var spr = (global.mp_spr_heart >= 0 && sprite_exists(global.mp_spr_heart)) ? global.mp_spr_heart : fallback;
+    return { spr: spr, col: mp_char_color(ch) };
+}
+
 function mp_bt_draw_souls()
 {
     if (!mp_bt_coop() || !instance_exists(obj_heart) || global.mnfight != 2) exit;
@@ -847,8 +857,11 @@ function mp_bt_draw_souls()
         var pos = is_undefined(e) ? undefined : mp_soul_pos(e, current_time);    // interpolated (scr_mp_bt09)
         if (!is_undefined(pos) && !is_undefined(mem) && mem.online)
         {
-            gpu_set_fog(true, mp_soul_color(s.ch), 0, 0);
-            draw_sprite_ext(spr, 0, vx + pos[0], vy + pos[1], h.image_xscale, h.image_yscale, 0, c_white, a);
+            // the game's own heart (spr_heart) in that player's character colour (milestone 43) - not whatever our
+            // obj_heart wears (a yellow SOUL's shooter, a special form)
+            var rh = mp_remote_heart(s.ch, spr);
+            gpu_set_fog(true, rh.col, 0, 0);
+            draw_sprite_ext(rh.spr, 0, vx + pos[0], vy + pos[1], h.image_xscale, h.image_yscale, 0, c_white, a);
             gpu_set_fog(false, c_black, 0, 0);
         }
         k = ds_map_find_next(global.mp_bt_souls, k);
