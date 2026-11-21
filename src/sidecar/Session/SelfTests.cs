@@ -56,7 +56,7 @@ public static class SelfTests
         Check(again == names, "order depends on Steam's enumeration order: " + again);
     }
 
-    // The 0.8 game messages changed (exit doors, interaction replay): the protocol number must too.
+    // Every release whose game messages change gets a new protocol number (0.11: messages 65-67 -> v11).
     private static void VersionMix()
     {
         Check(DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion == 11, "protocol version is " + DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion);
@@ -76,7 +76,7 @@ public static class SelfTests
             ("fifth player is refused (lobby full)", Full),
             ("10 simulated minutes, good WAN: no desync of lobby or messages", Soak),
             ("friend list order: playing this game, online, offline; by name", FriendList),
-            ("protocol version is 8 (0.8 game messages differ from 0.7.1)", VersionMix),
+            ("protocol version is 11 (0.11 game messages 65-67 differ from 0.10)", VersionMix),
         };
         Console.WriteLine("=== DeltaCoop session self-tests ===");
         int failed = 0;
