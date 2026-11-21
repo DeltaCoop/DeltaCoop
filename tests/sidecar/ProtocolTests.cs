@@ -58,7 +58,7 @@ public static class ProtocolTests
     {
         var p = Packet.Write(MsgType.Ping, 3, 0x0102, w => w.U32(77), flags: 5);
         Assert.Eq(p.Length, Wire.HeaderSize + 4, "size");
-        Assert.Eq(Convert.ToHexString(p.AsSpan(0, Wire.HeaderSize)).ToLowerInvariant(), "4443" + "0a00" + "05" + "05" + "03" + "0201", "magic DC, version 10, type, flags, sender, seq");
+        Assert.Eq(Convert.ToHexString(p.AsSpan(0, Wire.HeaderSize)).ToLowerInvariant(), "4443" + "0b00" + "05" + "05" + "03" + "0201", "magic DC, version 11, type, flags, sender, seq");
         Assert.True(Packet.TryReadHeader(p, out var h, out var ver, out var off), "parses");
         Assert.Eq(h, new Header(MsgType.Ping, 5, 3, 0x0102), "header");
         Assert.Eq(ver, Wire.ProtocolVersion, "version");
@@ -81,7 +81,7 @@ public static class ProtocolTests
     [Test]
     public static void ProtocolVersionIsNine()
     {
-        Assert.Eq(Wire.ProtocolVersion, (ushort)10, "0.10 games read bullet snapshots by identity (59) and numbered yellow shots (60): a 0.9 game would misread them (v9)");
+        Assert.Eq(Wire.ProtocolVersion, (ushort)11, "0.11 games mirror stores (65), skip battle text through the host (66), share the host's song (67) and read two more bytes in BT-START / BT-GO: a 0.10 game would not (v10)");
         Assert.Eq(Wire.HeaderSize, 9, "header size");
     }
 

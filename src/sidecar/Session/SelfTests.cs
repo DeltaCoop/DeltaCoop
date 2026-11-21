@@ -59,7 +59,7 @@ public static class SelfTests
     // The 0.8 game messages changed (exit doors, interaction replay): the protocol number must too.
     private static void VersionMix()
     {
-        Check(DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion == 10, "protocol version is " + DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion);
+        Check(DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion == 11, "protocol version is " + DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion);
     }
 
     public static int RunAll()

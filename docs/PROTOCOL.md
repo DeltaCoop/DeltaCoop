@@ -2,11 +2,13 @@
 
 Three layers. All integers little-endian.
 
-## 1. Peer protocol v9 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
+## 1. Peer protocol v11 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
 
 v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages), v8 = 0.8.0-dev (doors by object + position, replay 50),
 v9 = 0.9.0-dev (game heartbeats and messages 51–59: a 0.8 game sends no heartbeat and would look frozen to a
-0.9 game). Different versions refuse each other.
+0.9 game), v10 = 0.10.0-dev (bullets by identity 59, numbered yellow shots 60, messages 61–64),
+v11 = 0.11.0-dev (messages 65–67, two bytes more in BT-START / BT-GO: a 0.10 game would not mirror stores,
+not take battle-text skips or the host's song, and would misread 31 / 32). Different versions refuse each other.
 
 Datagram header (9 bytes): `'D' 'C'`, `u16 version`, `u8 type`, `u8 flags`, `u8 senderPid`, `u16 seq`.
 A packet with another version is dropped; the peer is told once (`Reject: VersionMismatch`) and the
@@ -133,6 +135,9 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 62 | OMEGA-REQ | player→host | (empty) — F3 + O: ask the host for an Omega-Warp |
 | 63 | OMEGA | host→all (after a world snapshot) | `u16 seq, u16 room, f32 x, f32 y, u8 dark, u8 facing, u8 kris_pid` — everybody to Kris (applied once per seq, when free) |
 | 64 | TEAM | host→all (unreliable, ~15 Hz) | `u16 room, u16 seq, u8 scene, u8 n, n × { u8 char, f32 x, f32 y, s16 sprite, f32 image, f32 xscale, u8 shown }` — the host's followers of characters nobody plays (0.10) |
+| 65 | SHOP-IN | shopper→host→all | `u8 origin, u16 number, u8 frame gap, u16 keys (bit = input index), u16 room` — the shopper's presses in a store room, replayed into every other game's store (milestone 40; the host takes them only from the shopper and sends them on) |
+| 66 | BT-SKIP | player→host (op 0), host→all (op 1) | `u8 op, u16 battle, u16 turn, string writer key, u8 page` — battle text that is typing: a request to skip a page / the host's grant (once per page and turn; milestone 44) |
+| 67 | MUSIC | host→all | `u16 number, u16 room, string song file ("" none, "?" unknown), f32 volume, f32 pitch` — the host's song, on change and every 5 s (milestone 42) |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename
