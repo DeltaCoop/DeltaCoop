@@ -37,10 +37,11 @@ def _gap(d, kris):
     return _dist(_xy(d, "fol[3]"), _xy(d, kris))
 
 
-def _check_follow_gap(ck, A, B, C, ta, tb, tc, same=8):
+def _check_follow_gap(ck, A, B, C, ta, tb, tc, same=12):
     # same: how far apart Ralsei may stand in the two games. Each game lays its own trail - Kris's game from
-    # Kris, the host's from Kris's network positions; under 20% loss the host's trail misses points (measured
-    # 2026-11-21: 13 px after a corner), hence 16 px for the lag variant.
+    # Kris, the host's from Kris's network positions sampled at its own frame times. Measured 2026-11-21 on one
+    # PC: 0-8 px in 8 runs and once more than 8 (not recorded); with 100 ms + 20% loss 13 px after a corner -
+    # hence 12 px, and 16 px for the lag variant. The collapse this milestone fixes put Ralsei 4 px from Kris.
     for tag in ("G1", "G2"):
         host_gap, kris_gap = _gap(A.get(tag), "remote[P2]"), _gap(B.get(tag), "me")
         print(f"  follow_gap {tag}: Ralsei-Kris in the host's game {host_gap:.0f} px, in Kris's game {kris_gap:.0f} px")

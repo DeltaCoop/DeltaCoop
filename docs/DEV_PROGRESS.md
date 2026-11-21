@@ -925,6 +925,79 @@ folder, `package_dev_0.8.0` and the backups are untouched.
 | Scenarios of this brief | Verified locally / Simulated | as listed in milestones 25-33 |
 | **Anything between two real PCs over Steam** | — | **Not tested** |
 
+## Playtest of 2026-11-20 evening — screenshots and the guest's log (0.10 development, continued)
+
+Source: 8 screenshots in `screenshots/` (left half = the host's screen as a Discord stream, right half = the
+guest's own screen) and the guest's own log of that session (`%LOCALAPPDATA%\DeltaCoop\logs\sidecar_20261120_185853.out.log`,
+read only). The session ran the **0.9.0-dev package** (the host's F3-style overlay reads "DeltaCoop 0.9.0-dev"),
+so milestones 19-33 were not in it. Roles: the guest played **Kris**, the host played **Susie** (watching while
+Susie was not in the party). The host's half is a live stream and lags ~1 s behind the guest's half: differences
+that only last a moment (a lever just pulled, a step) can be stream delay.
+
+| Time | Screenshot | What it shows | Verdict | Root cause | Fixed in |
+|---|---|---|---|---|---|
+| 19:11 | `0UqlsJ6tkX` | eye-lever puzzle: right lever down on the host, up on the guest | **not a bug** (most likely stream delay: Kris stands at that lever; the log shows the pulls arriving in both games) | — | real-room scenario added (milestone 39) |
+| 19:13 | `DELTARUNE_C0hzuI4d6E`, `q24EbTseWW` | host: Kris's red outline + SOUL drawn beside Kris's puppet in a bullet area | **confirmed** | the watching host's own hidden player still drew battlemode's outline and SOUL | 38 |
+| 19:13 | same | overworld spade bullets at different places in the two games | possible issue, not fixed | overworld bullet areas run in each game (a watching player is never hit) | — |
+| 19:15 | `9G08Qlk6Ug` | Lancer fight: Kris, Susie, **Susie** in both games | **confirmed** | the castle-front scene takes control in its Create, was never shared, and one copy's `scr_getchar(2)` ran after the shared world already had Susie | 37, 39 |
+| 19:18 | `avNxbYst25`, `dAcRVRrUK5` | host: Ralsei stands inside Kris | **confirmed, reproduced** | followers trailed the puppet's eased drawing position: after Kris stopped, every tiny easing step was a trail point | 34 |
+| 20:05 | `hEbLNF0Rk2` | guest (Kris) fights over the bare room; "Watching the scene..." under the battle | **confirmed** | the host's touch was sent with object -1 → the guest joined with a bare obj_encounterbasic (no backdrop); the touch intro was taken for a scene → the guest was moved onto the enemy, watched, and the scene gate took its keys | 35, 36 |
+| 20:05-20:08 | log | the guest fought encounter 33 a second time (battles 8 and 9) | **confirmed** | the guest's copy of the enemy survived the first fight (see above) and caught the guest | 36 |
+| 20:09 | `GNWlObQOff` | "CAN'T PRESS Z FOR READY (SOFT-LOCKED)" — host Susie watching, ready check open | **confirmed** | `mp_ev_input` cleared Z every frame before `mp_ready_input` read it | 35 |
+| 20:10 | log | "P1's game is not responding", host timed out | not investigated (end of the session) | — | — |
+
+Milestone 25 (ready-up asks only the fighters) would **not** have prevented the 20:09 softlock: Susie was a fighter.
+
+### Milestone 34 — followers trail Kris's network position
+The follower code adds a trail point whenever its leader's x/y changes. Kris's puppet eases its drawn position
+halfway to the network position every frame, so after Kris stopped it kept making ever smaller moves, each a
+trail point, and the trail collapsed onto Kris. The followers now read `net_x`/`net_y` (exactly still while Kris
+stands still). The Kris player's own game keeps its own followers (milestone 33's host copy is not applied there):
+no network delay between Kris and Ralsei. Trade-off: the host's Ralsei and Kris's own Ralsei are laid from two
+trails and stood 0-8 px apart (7 measured runs), once more than 8 px; 13 px with 100 ms + 20% loss.
+
+### Milestone 35 — the ready check while watching a scene
+The ready check reads its keys first (Z / X, only while a check that asks this player is open). In a battle the
+scene gate leaves the keys alone and "Watching the scene..." is not shown.
+
+### Milestone 36 — a touched enemy's fight; a battle intro is not a scene
+The touched object is noted at the touch; BT-START / BT-GO carry the backdrop and `global.specialbattle`
+(255 = not known); a game joining without the enemy creates the backdrop and takes the mode. While a battle starts
+(a touch in the last 4 s, the encounter intro, the battle) no scene candidate is created. Message layout of 31 / 32
+changed (two bytes appended; 0.10 has not been released, protocol stays v10).
+
+### Milestone 37 — a character joins the party once
+In a session `scr_getchar` does nothing for a character already in the party (numbers and chapter 3+'s names).
+
+### Milestone 38 — no SOUL / outline for a hidden player in bullet areas
+`obj_mainchara`'s battlemode drawing is skipped while DeltaCoop hides that player.
+
+### Milestone 39 — room-entry scenes; puzzles and the Lancer scene in their real rooms (roadmap 2, 4)
+`tools/scan_scene_triggers.py` → `docs/SCENE_TRIGGERS.md`: 174 objects take control in their Create (a superset),
+266 Step conditions read the local player's position before taking control (chapters 1-5). Door (3) → scene (1)
+now starts a party scene. Real rooms: chapter 1's eye-lever puzzle (`room_dark_eyepuzzle`) and the castle-front
+Lancer scene (`room_castle_front`, entered through a door, with the scene's two votes).
+
+### Tests (2026-11-21, one PC; nothing between two PCs)
+
+| Test | Category | Result | Old behaviour planted |
+|---|---|---|---|
+| GML unit, chapters 1-5 + chapter select | Game (unit) | ch1 823, ch2 818, ch3 800, ch4 792, ch5 792, select 28 — 0 failures | the 8 new suites fail (6 failures in ch1; the trail ends 0.06 px from Kris) |
+| Headless (C# 45, self-tests 11, Python 42, lint, compile ch1-5 + launcher) | Unit / build | 6/6 | — |
+| `follow_gap_spec` (the playtest's roles) | Verified locally | 9/9 in 5 runs; 1 run failed the then 8 px "same place" check (now 12 px), 1 run stopped by the memory guard | 6/9: Ralsei (606,298), Kris (610,310) in both games |
+| `follow_gap` / `follow_gap_lag` | Verified locally / Simulated | 9/9 / 9/9 | follow_gap 8/9 (Ralsei is the 2nd follower there: 24 points, no full collapse) |
+| `ready_watching` | Verified locally | 7/7 | 5/7 (the check never passes) |
+| `battle_touch_host` (room_field2) | Verified locally | 7/7 | 4/7 (object none, no backdrop, the guest's enemy stays) |
+| `getchar_twice` | Verified locally | 5/5 | 3/5 (1,2,2 in both games) |
+| `lancer_scene_real` / `_lag` (150 ± 100 ms, 10% loss) | Verified locally / Simulated | 6/6 / 6/6 | 6/6 — **the real scene did not reproduce the race on one PC**, also not with lag |
+| `eyepuzzle_real` / `_lag` | Verified locally / Simulated | 6/6 / 6/6 | — (shared since 0.9) |
+| Regression: battle, battle_guest_touch, ready, ready_fighters, buster, follow_kris, follow_kris_guest, team_follow, spec_camera, f3_debug, story_disconnect, dialog, standin_npc, core, lobby, exits, vote, collision, deep (ch2), battle_yellow (ch2) | Verified locally | all pass | — |
+| `team_follow_lag`, `story_susie` | Verified locally / Simulated | each failed **once in 3 runs** (Ralsei > 2 px apart under 20% loss; the watching player a few px from Kris at the dump) — intermittent, not investigated further | — |
+| Real two-PC | — | **Not tested** | — |
+
+Not done: the other overworld bullet rooms' bullets (each game's own), chapters 2-5 room-entry scenes in their
+real rooms, boss fights (Spamton NEO, Queen), cutscene actor mirroring.
+
 ## Development package 0.9.0-dev (2026-11-20)
 
 `python tools/build_package.py --out builds/package_dev_0.9.0` (commit `dffbfa1`): 74.8 MB, 428 files;

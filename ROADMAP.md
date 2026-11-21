@@ -38,14 +38,21 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **The watching camera follows Kris smoothly** (Kris's interpolated puppet; snaps only on teleports / doors, 0.10).
 - **F3 debug** — overlay (FPS/TPS, room, position, session, RTT, Steam ID and links from the helper; N/A when not available), hitboxes, labels, noclip, warp to Kris, host-authoritative Omega-Warp (0.10).
 - **Team characters nobody plays follow the host's copy** (Susie, Ralsei, Noelle as followers: the host's positions and animation, interpolated; scenes keep their own actors, 0.10).
+- **Playtest of 2026-11-20 evening (screenshots + the guest's log)** — followers trail Kris's network position
+  (Ralsei no longer collapses into Kris; Kris's own game keeps its followers), the ready check works while watching a
+  scene, a touched enemy's fight is joined through that enemy (backdrop, no second fight; a battle intro is not a
+  scene), a character joins the party once, no SOUL/outline for a hidden player in bullet areas (0.10, milestones 34-38).
+- **Room-entry scenes are shared** (door → scene start), with a static list of every chapter's scene triggers
+  (`docs/SCENE_TRIGGERS.md`); chapter 1's eye-lever puzzle and castle-front Lancer scene run in their real rooms (0.10, milestone 39).
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
   scenario runner with simulated latency/loss and real freezes, safe test ports (0.8, 0.9).
 
 ## Partial
-- **Two real machines over Steam** — v0.6 ~15 min stable; 0.8.0 dev package played 2026-11-18 and 2026-11-20
-  (bugs found there are fixed and verified locally); **0.9 and 0.10 not yet run between machines**.
+- **Two real machines over Steam** — v0.6 ~15 min stable; 0.8.0 dev package played 2026-11-18 and 2026-11-20,
+  0.9.0-dev played 2026-11-20 evening (~70 min, the host's game stopped responding at the end); the bugs found there
+  are fixed and verified locally; **0.10 not yet run between machines**.
 - **Chapters 2–5** — every hook compiles, smoke and `deep` scenarios pass (shared battle with own commands,
   bars, souls); those chapters' bosses (Spamton NEO, Queen, chapters 3-5) are not tested; chapters 3-5 puzzles beyond
   the floor switches (moving actors, conveyors, stealth rooms) stay local.
@@ -56,14 +63,17 @@ limited; **open** = not implemented. Nothing below is verified between two real 
   for such a copy, and the log names the held values (0.9); the branch difference itself is open.
 
 ## Open (next, in order)
-1. Two-machine Steam run of 0.10 (3 players if possible) — needs other people's PCs; a package must be built for it
-   (0.10 does not talk to 0.9: protocol v10). The F3 overlay's Steam fields (Steam ID, relay / direct) are only
+1. Two-machine Steam run of 0.10 (3 players if possible) — needs other people's PCs; the package
+   `builds/package_dev_0.10.0` is built for it (0.10 does not talk to 0.9: protocol v10). The F3 overlay's Steam fields (Steam ID, relay / direct) are only
    filled with the Steam backend.
-2. Puzzles in their real rooms (the scenarios spawn puzzle objects in a test room; the chapter 3 quiz scene
-   is unit-tested only) and the remaining puzzle kinds of chapters 3-5 (moving actors, conveyors).
+2. Puzzles in their real rooms — chapter 1's eye-lever puzzle done (0.10, milestone 39); the other puzzles still
+   use spawned objects in a test room (the chapter 3 quiz scene is unit-tested only), and the remaining puzzle kinds
+   of chapters 3-5 (moving actors, conveyors) stay local.
 3. Boss fights: Spamton NEO with the yellow SOUL, the Queen, then chapters 3-5's special battle modes.
-4. Scene copies: scenes whose logic reads the local player (position triggers, speed) - a systematic pass;
-   chapter 1's lobby chase (the playtest's event 10), closet and Thrash scenes read Kris since 0.9+.
+4. Scene copies: scenes whose logic reads the local player — the list exists (`tools/scan_scene_triggers.py`,
+   `docs/SCENE_TRIGGERS.md`: 174 room-entry objects, 266 position triggers); room-entry scenes are shared since
+   milestone 39. Open: walk the position table chapter by chapter, and real-room runs of chapters 2-5's scenes.
+   Chapter 1's lobby chase, closet and Thrash scenes read Kris since 0.9+.
 5. Cutscene actor mirroring (or a "watch the scene" camera for players whose game does not run it).
 6. Local co-op driver (several input devices on one PC), using the same ownership table - after the online game is reliable in every chapter.
 7. Host migration (after the online game is reliable in every chapter).

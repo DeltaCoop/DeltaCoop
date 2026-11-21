@@ -95,6 +95,16 @@ the guest its own file in slot 0 before a launcher run.
 window has no size). Dump fields: `rdm` (players a ready check asks), `rdme`, `shop`/`shopper`/`smenu`,
 `gui`/`win`/`pic` (the picture on the GUI layer), `lblN` (where player N's name was drawn this frame).
 
+**Real rooms (0.10 continued, `tools/coop_scenarios10b.py`).** `doorwarp:ROOM:ENTRANCE` enters a room the way a
+door does (interact 3, the entrance's marker) - room-entry scenes take control in their Create;
+`faceobjn:OBJ:X:u|d` stands below (u, facing up) or above (d) the instance of OBJ nearest to x = X so the player's
+own check covers it (levers of a puzzle in its real room); `getchar:N` runs the game's own `scr_getchar(N)`.
+Dump fields: `chase` (chase enemies in the room), `bb` (battle backdrop up), `ev` (scene phase, our copy runs,
+watching), `rd` (ready check open, we confirmed), `it` (global.interact), `eyes`/`econ`/`eblock` (chapter 1's
+eye-lever puzzle), `heroes` (hero objects in a battle). Two-game scenarios need ~1.5-2 GB free RAM: `run_one.py`
+refuses to start below 1500 MB and stops its own games below 800 MB (it did both on 2026-11-21 while other
+programs were open; the affected runs were repeated).
+
 **Floor puzzles.** `standon:OBJ[:VAR:VALUE]` puts the player's collision box on the centre of the first OBJ (with
 `spawnobj` a puzzle object can be placed in any room); `logvar:OBJ:VAR` logs its state for the checks.
 
