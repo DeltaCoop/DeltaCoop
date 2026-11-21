@@ -135,6 +135,11 @@ function mp_test_dump(tag)
        + " pic=" + string(round(gr[0])) + "," + string(round(gr[1])) + "," + string(round(gr[2])) + "x" + string(round(gr[3]));
     with (obj_mp_remote) if (variable_instance_exists(id, "mp_lbl_f") && global.mp_frames - mp_lbl_f < 3) s += " lbl" + string(pid) + "=" + string(round(mp_lbl_x)) + "," + string(round(mp_lbl_y));
     if (variable_global_exists("char")) s += " party=" + string(global.char[0]) + "," + string(global.char[1]) + "," + string(global.char[2]);
+    // 0.11.1: the glow puzzle (rounds won / active / lit tiles stepped) and the getsusie scene's state
+    var gpo = asset_get_index("obj_glowtilepuzz");
+    if (gpo >= 0 && instance_exists(gpo)) with (gpo) { var gst = 0; for (var q = 0; q < tiletotal; q++) if (tileid[q].stepped == 1) gst++; s += " glow=" + string(wonamt) + "/" + string(active) + "/" + string(gst); }
+    var gso = asset_get_index("obj_getsusieevent");
+    if (gso >= 0 && instance_exists(gso)) with (gso) s += " gsu=" + string(con);
     if (instance_exists(obj_mainchara))
         s += " me=(" + string(round(obj_mainchara.x)) + "," + string(round(obj_mainchara.y)) + ") spr=" + sprite_get_name(obj_mainchara.sprite_index)
            + " scale=" + string(obj_mainchara.image_xscale)
@@ -510,6 +515,29 @@ function mp_test_step()
                 // heartcolor:N - the battle SOUL's colour (0 red, 1 yellow: shoots with Z), as the game's scr_heartcolor
                 var hcf = asset_get_index("scr_heartcolor");
                 if (hcf >= 0) script_execute(hcf, real(c[1]));
+                break;
+            case "glowround":
+                // glowround:N - the glow puzzle runs its round N+1 now (N rounds won): its lit tiles, timer from 0
+                var gro = asset_get_index("obj_glowtilepuzz");
+                if (gro >= 0) with (gro) { wonamt = real(c[1]); active = 1; failtimer = 0; image_index = 0; sprite_index = 244; event_user(2); }
+                break;
+            case "glowon":
+            case "glowfol":
+                // glowon:K - our player on the K-th lit glow tile; glowfol:K:CH - the game's follower of character
+                // CH (also a hidden one) on it (it stays while its leader stands still)
+                var glo = asset_get_index("obj_glowtilepuzz");
+                var glt = noone;
+                if (glo >= 0 && instance_exists(glo)) with (glo) { var gk = 0; for (var q = 0; q < tiletotal; q++) if (tileid[q].active == 1) { if (gk == real(c[1])) glt = tileid[q]; gk++; } }
+                var glb = noone;
+                if (c[0] == "glowon") glb = instance_exists(obj_mainchara) ? obj_mainchara.id : noone;
+                else with (obj_caterpillarchara) if (variable_instance_exists(id, "mp_char") && mp_char == real(c[2])) glb = id;
+                if (glt != noone && glb != noone)
+                {
+                    glb.x = (glt.bbox_left + glt.bbox_right) / 2 - ((glb.bbox_left + glb.bbox_right) / 2 - glb.x);
+                    glb.y = (glt.bbox_top + glt.bbox_bottom) / 2 - ((glb.bbox_top + glb.bbox_bottom) / 2 - glb.y);
+                    mp_log("TEST " + c[0] + " " + object_get_name(glb.object_index) + " on tile " + string(glt));
+                }
+                else mp_log("TEST " + c[0] + ": no lit tile " + c[1] + " or no body");
                 break;
             case "standon":
                 // standon:OBJ[:VAR:VALUE] - put the player's collision box on the centre of the first OBJ

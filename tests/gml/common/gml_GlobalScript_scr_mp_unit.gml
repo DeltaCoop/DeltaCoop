@@ -301,6 +301,10 @@ function mp_unit_run()
         ["audio: music and loops when DeltaCoop moves us", mp_ut10b_audio],
         ["story: a stranded scene copy does not hold us", mp_ut10b_stranded],
         ["story: the owner left the scene's room", mp_ut10b_owner_left],
+        ["0.11.1: one body per party member on floor tiles", mp_ut111_bodies],
+        ["0.11.1: the others' feet press tiles only for party members", mp_ut111_feet_step],
+        ["0.11.1: only the host's glow puzzle wins a round", mp_ut111_round],
+        ["0.11.1: Susie's reunion is never skipped", mp_ut111_susie],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

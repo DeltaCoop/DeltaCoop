@@ -453,3 +453,55 @@ mp_snd_init_note(_mystream, arg0);
 [with]
 return mp_snd_loop_note(audio_play_sound(arg0, 50, 1));
 [end]
+
+;; 0.11.1: one body per party member on floor tiles. Chapter 1's glow tiles and block tiles are pressed by
+;; obj_mainchara and the game's followers; a body DeltaCoop hides (the follower of a character a player
+;; plays, a watching player) counted too - two players solved the three-character glow puzzle of
+;; room_field_puzzle2 without Susie (mp_feet_counts, scr_mp_prop). `other` is the colliding body.
+[optional regex gml_Object_obj_glowtile_Collision_obj_mainchara]
+event_user\(7\);
+[with]
+if (mp_feet_counts(other)) event_user(7);
+[end]
+
+[optional regex gml_Object_obj_glowtile_Collision_obj_caterpillarchara]
+event_user\(7\);
+[with]
+if (mp_feet_counts(other)) event_user(7);
+[end]
+
+[optional regex gml_Object_obj_blocktile_Collision_obj_mainchara]
+event_user\(7\);
+[with]
+if (mp_feet_counts(other)) event_user(7);
+[end]
+
+[optional regex gml_Object_obj_blocktile_Collision_obj_caterpillarchara]
+event_user\(7\);
+[with]
+if (mp_feet_counts(other)) event_user(7);
+[end]
+
+;; ...and only the host's glow puzzle wins a round; the others replay the host's win (mp_glow_round).
+[optional regex gml_Object_obj_glowtilepuzz_Step_0]
+if \(curtotal == funtotal && funbuffer < -1\)
+[with]
+if (mp_glow_round(curtotal == funtotal && funbuffer < -1))
+[end]
+
+;; 0.11.1: chapter 1, Susie's reunion. A party without Susie at plot 37-44 is put back before her reunion
+;; before the objects that read the plot are created (mp_susie_repair, scr_mp_story); the scare scene that
+;; reads her follower waits without her instead of crashing (mp_susie_scene_wait).
+[chapters 1]
+[optional prepend gml_Object_obj_getsusieevent_Create_0]
+if (instance_exists(obj_mp_net)) mp_susie_repair("room_field_getsusie");
+[end]
+
+[optional prepend gml_Object_obj_glowtilepuzz_Create_0]
+if (instance_exists(obj_mp_net)) mp_susie_repair("glow puzzle");
+[end]
+
+[optional prepend gml_Object_obj_scarelancerevent_Create_0]
+if (instance_exists(obj_mp_net) && mp_susie_scene_wait()) { instance_destroy(); exit; }
+[end]
+[chapters all]

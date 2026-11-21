@@ -140,6 +140,7 @@ function mp_prop_on_act(from, buf)
     {
         if (from != origin) exit;                        // a guest only reports its own actions
         if (act == "kbd") exit;                          // letters are typed by the host's game only
+        if (act == "win") exit;                          // rounds are won by the host's puzzle only (mp_glow_round)
         if (rm == room) mp_prop_apply(key, act, f, origin);
         mp_prop_send_act(origin, key, act, f, -2, origin);
         global.mp_prop_state_sig = "";                   // the state changes: tell everybody soon
@@ -157,6 +158,7 @@ function mp_prop_apply(key, act, f, origin)
     if (is_undefined(k)) exit;
     if (act == "feet" && k.latch != "") { mp_prop_force_feet(inst, k); exit; }
     if (act == "kbd") { mp_kbd_apply(inst); exit; }
+    if (act == "win") { inst.mp_win_to = variable_instance_exists(inst, "mp_win_to") ? max(inst.mp_win_to, f) : f; exit; }
     if (k.act != act) exit;
     mp_log("prop: P" + string(origin) + " " + act + " " + key + " - same here");
     global.mp_prop_applying = true;
@@ -281,7 +283,7 @@ function mp_prop_feet_step()
         if (o < 0 || !instance_exists(o)) continue;
         with (obj_mp_remote)
         {
-            if (net_visible == 0 || first) continue;
+            if (!mp_puppet_counts()) continue;
             var hit = collision_rectangle(x + bl, y + bt, x + br, y + bb, o, false, true);
             if (hit != noone) with (hit) event_user(7);
         }
@@ -438,7 +440,7 @@ function mp_feet_remote_on(inst)
     var hit = false;
     with (obj_mp_remote)
     {
-        if (net_visible == 0 || first) continue;
+        if (!mp_puppet_counts()) continue;
         if (collision_rectangle(x + bl, y + bt, x + br, y + bb, inst, false, false) != noone) { hit = true; break; }
     }
     return hit;
@@ -476,4 +478,58 @@ function mp_kbd_apply(tile)
     with (ctrl) { addString = tile.myString; lastPressedTile = tile; event_user(0); }
     global.mp_prop_applying = false;
     mp_log("prop: host typed " + string(tile.myString));
+}
+
+
+// ---------------------------------------------------------------- 0.11.1: one body per party member
+
+/// Does this body (obj_mainchara or one of the game's followers) stand for a party member on a floor tile?
+/// DeltaCoop hides (mp_alpha_hide) the game's follower of a character a player plays - that player IS the
+/// character, here as obj_mainchara or as their puppet - and a watching player's own obj_mainchara. A hidden
+/// body kept its collision, and chapter 1's glow tiles (and block tiles) counted it: in the host's game Kris +
+/// the hidden Ralsei follower + the Ralsei player's puppet made THREE bodies, so two players solved the
+/// three-character puzzle of room_field_puzzle2 without Susie, her reunion in room_field_getsusie was skipped
+/// and both games crashed later (playtest 2026-11-21, 07:02). A hidden body never presses a tile.
+/// Alone (no session nothing is ever hidden): always true - vanilla.
+function mp_feet_counts(inst)
+{
+    try { return !(instance_exists(inst) && variable_instance_exists(inst, "mp_ah") && inst.mp_ah); }
+    catch (e) { mp_error("mp_feet_counts", e); return true; }
+}
+
+/// obj_mp_remote scope: does this puppet stand for a party member here? Shown, placed, and its player's
+/// character is in the party (a watching player is never a stand-in for a missing character).
+function mp_puppet_counts()
+{
+    if (net_visible == 0 || first) return false;
+    return mp_char_present(mp_char_of(pid));
+}
+
+/// obj_glowtilepuzz scope (common.hooks: its Step's "every lit tile is stepped on" test). In a session only
+/// the HOST's puzzle decides that a round is won - the bodies on the tiles are not exactly the same in every
+/// game (the others are puppets, a little late). The host tells everybody (game message 52, act "win", f =
+/// rounds won after this one); every other game then wins that round in its own controller: the same lit
+/// tiles next, the same sounds, the shake and the plot. A guest's own count never wins a round.
+/// Alone: the game's own test.
+function mp_glow_round(won_here)
+{
+    try
+    {
+        if (!mp_active()) return won_here;
+        var key = mp_prop_key(id);
+        if (mp_is_host())
+        {
+            if (won_here && key != "")
+            {
+                mp_prop_send_act(global.mp_local_id, key, "win", clamp(wonamt + 1, 0, 255), 0, -1);
+                mp_log("prop: " + key + " round " + string(wonamt + 1) + " of " + string(wonmax) + " won");
+            }
+            return won_here;
+        }
+        if (!variable_instance_exists(id, "mp_win_to") || mp_win_to <= wonamt) return false;
+        wonamt = mp_win_to - 1;                         // a round we missed: the host's count wins
+        mp_log("prop: " + key + " round " + string(mp_win_to) + " won by the host's puzzle - same here");
+        return true;
+    }
+    catch (e) { mp_error("mp_glow_round", e); return won_here; }
 }

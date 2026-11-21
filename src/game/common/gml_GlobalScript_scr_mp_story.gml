@@ -667,3 +667,58 @@ function mp_ev_leave_stranded()
     global.mp_ev_quiet = 0;
     mp_log("story: left our copy of a scene the party has finished - the party is in another room");
 }
+
+
+// ---------------------------------------------------------------- 0.11.1: Susie's reunion (chapter 1)
+
+/// Chapter 1: Susie must be in the party from her reunion in room_field_getsusie (plot 37) until the scare
+/// scene after it ends (plot 45). The getsusie scene skips itself at plot >= 37 and opens the way on at 38 (the
+/// glow puzzle of room_field_puzzle2), and the scare scene reads Susie's follower. A party without Susie in
+/// that stretch (playtest 2026-11-21: the puzzle was solved without her, see mp_feet_counts) crashed both
+/// games at 07:02. True: in a session, chapter 1, plot 37-44, Susie not in the party.
+function mp_susie_missing()
+{
+    if (!mp_active() || mp_chapter_now() != 1) return false;
+    if (!variable_global_exists("plot") || global.plot < 37 || global.plot >= 45) return false;
+    return !mp_char_present(2);
+}
+
+/// The chapter this game runs NOW: the game's own global.chapter (global.mp_chapter is read at DeltaCoop's
+/// init, before the chapter's game code sets global.chapter - it said 1 in a chapter 3 game, 0.11.1 tests).
+function mp_chapter_now()
+{
+    if (variable_global_exists("chapter") && is_real(global.chapter)) return global.chapter;
+    return global.mp_chapter;
+}
+
+/// HOST: such a party is put back to plot 36 - before her reunion: room_field_getsusie plays it again (the
+/// game's own scene adds Susie, scr_getchar), and the glow puzzle must be solved again, with her. Susie is
+/// never added without the scene. Runs every frame (also right after a load, and before every save the host
+/// makes) and at the Create of the objects that read the plot (common.hooks), so no room is entered with it.
+/// Not during a scene or a battle. Single player: never (mp_susie_missing is false without a session).
+function mp_susie_repair(why)
+{
+    try
+    {
+        if (!mp_is_host() || !mp_susie_missing()) exit;
+        if (mp_ev_busy() || mp_in_battle()) exit;
+        var was = global.plot;
+        global.plot = 36;
+        mp_log("story: Susie is not in the party at plot " + string(was) + " (" + why + ") - back to plot 36, her reunion in room_field_getsusie plays again");
+        mp_toast_show("Susie is not in the party - her reunion is ahead (the field where she waits)");
+    }
+    catch (e) { mp_error("mp_susie_repair", e); }
+}
+
+/// obj_scarelancerevent Create (common.hooks): the scene needs Susie. Without her it waits (is not created
+/// now; plot < 45 keeps it for later) instead of crashing. True: do not create it.
+function mp_susie_scene_wait()
+{
+    try
+    {
+        if (!mp_susie_missing()) return false;
+        mp_log("story: the scare scene waits - Susie is not in the party");
+        return true;
+    }
+    catch (e) { mp_error("mp_susie_scene_wait", e); return false; }
+}

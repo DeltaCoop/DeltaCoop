@@ -7,7 +7,7 @@
 
 function mp_init()
 {
-    global.mp_version      = "0.11.0-dev";
+    global.mp_version      = "0.11.1";
     global.mp_api_version  = 3;
     global.mp_chapter      = variable_global_exists("chapter") ? global.chapter : 1;
     global.mp_local_id     = 0;
@@ -128,6 +128,7 @@ function mp_step_end()
     if (!mp_active()) exit;
     mp_live_step();
     mp_spec_step();
+    mp_susie_repair("step");
     mp_overworld_gameover();
     mp_ev_step();
     mp_ev_release_held();

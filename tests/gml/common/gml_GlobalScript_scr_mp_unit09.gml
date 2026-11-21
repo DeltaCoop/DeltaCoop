@@ -489,9 +489,14 @@ function mp_ut09_feet_meeting()
     var cx = (t.bbox_left + t.bbox_right) / 2, cy = (t.bbox_top + t.bbox_bottom) / 2;
     var ox = (m.bbox_left + m.bbox_right) / 2 - m.x, oy = (m.bbox_top + m.bbox_bottom) / 2 - m.y;
     mp_ut_session(1, 1, [[1, 1, true], [2, 2, true]]);
+    var keep_party = [global.char[0], global.char[1], global.char[2]];
+    global.char[0] = 1; global.char[1] = 2; global.char[2] = 0;       // Kris, Susie (the player of P2)
     with (t) mp_ut_ok(!mp_feet_meeting(x, y), "nobody on it");
     var p = mp_ut09_puppet(2, cx - ox, cy - oy);
     with (t) mp_ut_ok(mp_feet_meeting(x, y), "another player stands on it: pressed here too");
+    global.char[1] = 0;
+    with (t) mp_ut_ok(!mp_feet_meeting(x, y), "0.11.1: not a player whose character is not in the party (watching)");
+    global.char[1] = 2;
     p.net_visible = 0;
     with (t) mp_ut_ok(!mp_feet_meeting(x, y), "not a player who is not in this room (puppet hidden)");
     p.net_visible = 1; p.first = true;
@@ -500,6 +505,7 @@ function mp_ut09_feet_meeting()
     with (t) mp_ut_ok(!mp_feet_meeting(x, y), "not when they stand elsewhere");
     p.x -= 400; p.y -= 400;
     with (t) mp_ut_ok(mp_feet_meeting(x, y), "(back on it)");
+    global.char[0] = keep_party[0]; global.char[1] = keep_party[1]; global.char[2] = keep_party[2];
     global.mp_lobby.started = false;
     mp_ut_eq(mp_active(), false, "(no session now)");
     with (t) mp_ut_ok(!mp_feet_meeting(x, y), "outside a session only the local player counts (vanilla)");
