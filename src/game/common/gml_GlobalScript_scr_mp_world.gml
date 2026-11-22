@@ -828,6 +828,10 @@ function mp_on_msg(from, type, buf, size)
         case 65: mp_shop_on_in(from, buf); break;
         case 66: mp_bts_on(from, buf); break;
         case 67: mp_mus_on(from, buf); break;
+        case 68: mp_btk_on(from, buf); break;
+        case 69: mp_bta_on(from, buf); break;
+        case 70: mp_en_on_state(from, buf); break;
+        case 71: mp_btk_on_state(from, buf); break;
     }
 }
 

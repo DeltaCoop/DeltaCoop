@@ -145,6 +145,7 @@ function mp_ut10b_battle_enemy()
     var b = mp_ut_pb();
     buffer_write(b, buffer_s16, 12); buffer_write(b, buffer_u16, room); buffer_write(b, buffer_s32, noone); buffer_write(b, buffer_s16, -1);
     buffer_write(b, buffer_u8, 255); buffer_write(b, buffer_u8, 255);
+    buffer_write(b, buffer_string, "");                       // protocol v13: the enemy key ("" = none)
     mp_bt_on_start(2, mp_ut_go(b)); buffer_delete(b);
     mp_ut_eq([global.mp_bt_henc, global.mp_bt_hback, global.mp_bt_hspecial], [12, 255, 255], "BT-START with unknown backdrop / mode");
     global.mp_bt_hcur = 0; global.mp_bt_go = undefined; global.mp_bt_touch_frame = -1000;

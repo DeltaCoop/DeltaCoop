@@ -36,6 +36,7 @@ function mp_bt_init()
     global.mp_bt_go = undefined;            // pending { id, enc, seed, rm, inst, t } to join
     global.mp_bt_touch_inst = noone;
     global.mp_bt_touch_obj = -1;            // the touched enemy's object, noted at the touch (its event destroys it)
+    global.mp_bt_touch_key = "";            // ...and its key, the same in every game (scr_mp_enemy, 0.12)
     global.mp_bt_touch_frame = -1000;
     global.mp_bt_hback = 255;               // host: the battle's backdrop (1 / 0, 255 = not known)
     global.mp_bt_hspecial = 255;            // host: the battle's global.specialbattle (255 = not known)
@@ -47,6 +48,7 @@ function mp_bt_init()
     global.mp_bt_hinst = noone;
     global.mp_bt_hobj = -1;
     global.mp_bt_hroom = -1;
+    global.mp_bt_hkey = "";                 // host: the enemy key the current battle started from ("" = none)
     global.mp_bt_log = [];                  // host: [{ from, type, data }] for catch-up
     global.mp_bt_souls = ds_map_create();   // pid -> { x, y, t, ch, vis }
     // 0.10 (tasks 7, 9): a guest never starts a fight by itself; every game starts on the host's GO and
@@ -172,6 +174,7 @@ function mp_bt_touch_do(inst)
 {
     global.mp_bt_touch_inst = inst;
     global.mp_bt_touch_obj = instance_exists(inst) ? inst.object_index : -1;
+    global.mp_bt_touch_key = mp_en_key(inst);
     global.mp_bt_touch_frame = global.mp_frames;
     if (!mp_active() || mp_is_host() || global.mp_bt_remote_start || global.mp_bt.active) return false;
     if (!global.mp_world_ready) return false;
@@ -185,7 +188,7 @@ function mp_bt_touch_do(inst)
     {
         global.mp_bt_req_inst = inst;
         global.mp_bt_req_t = current_time;
-        var enc = variable_instance_exists(inst, "myencounter") ? inst.myencounter : -1;
+        var enc = mp_en_encounter(inst);
         mp_log("battle: asking the host to start encounter " + string(enc) + " (touched " + object_get_name(inst.object_index) + ")");
         var m = mp_msg_begin(31);
         buffer_write(m, buffer_s16, enc);
@@ -194,6 +197,7 @@ function mp_bt_touch_do(inst)
         buffer_write(m, buffer_s16, inst.object_index);
         buffer_write(m, buffer_u8, 255);                 // backdrop / battle mode: not known before the fight begins
         buffer_write(m, buffer_u8, 255);
+        buffer_write(m, buffer_string, global.mp_bt_touch_key);
         mp_msg_send(1, 255);
     }
     return true;
@@ -272,11 +276,11 @@ function mp_bt_step()
         // event"; they started a bare obj_encounterbasic - no backdrop - and kept their copy of the enemy, which
         // then caught Kris's player and started the same fight a second time).
         var si = mp_bt_start_info();
-        var inst = si.inst, obj = si.obj, back = si.back, special = si.special;
+        var inst = si.inst, obj = si.obj, back = si.back, special = si.special, key = si.key;
         if (!global.mp_bt_remote_start)
         {
-            mp_log("battle started here (encounter " + string(b.enc) + ")");
-            if (mp_is_host()) mp_bt_host_start(global.mp_local_id, b.enc, room, inst, obj, back, special);
+            mp_log("battle started here (encounter " + string(b.enc) + ((key != "") ? ", enemy " + key : "") + ")");
+            if (mp_is_host()) mp_bt_host_start(global.mp_local_id, b.enc, room, inst, obj, back, special, key, true);
             else
             {
                 var m = mp_msg_begin(31);
@@ -286,6 +290,7 @@ function mp_bt_step()
                 buffer_write(m, buffer_s16, obj);
                 buffer_write(m, buffer_u8, back);
                 buffer_write(m, buffer_u8, special);
+                buffer_write(m, buffer_string, key);
                 mp_msg_send(1, 255);
             }
         }
@@ -325,10 +330,14 @@ function mp_bt_step()
         else if (current_time - g.t > 15000 || g.rm != room) { mp_log("could not join battle " + string(g.id)); global.mp_bt_go = undefined; }
         else if (instance_exists(obj_mainchara) && global.interact == 0 && !mp_dlg_mirror_active())
         {
-            mp_log("joining the party's battle (encounter " + string(g.enc) + ")");
+            mp_log("joining the party's battle (encounter " + string(g.enc) + ((g.key != "") ? ", enemy " + g.key : "") + ")");
             global.mp_bt_remote_start = true;
-            if (g.inst != noone && instance_exists(g.inst) && g.inst.object_index == g.obj)
-                with (g.inst) event_user(0);                 // the same enemy, its own "touched" event
+            // the same enemy: OUR copy with the same key (0.12 - instance ids of enemies created at run time
+            // differ between the games); the instance id only for a battle that has no key
+            var ei = mp_en_find(g.key);
+            if (ei == noone && g.key == "" && g.inst != noone && instance_exists(g.inst) && g.inst.object_index == g.obj) ei = g.inst;
+            if (ei != noone && mp_en_is(ei)) mp_en_join(ei, g);          // its own "touched" event (or the plain encounter); our copy gone
+            else if (ei != noone) with (ei) event_user(0);               // another kind of enemy (as before 0.12)
             else mp_bt_join_plain(g);
         }
         else if (global.interact == 5 && (global.mp_frames mod 60) == 0) mp_toast_show("The party is in a battle - close the menu to join");
@@ -417,7 +426,7 @@ function mp_bt_wait_begin()
 function mp_bt_start_info()
 {
     var recent = (global.mp_frames - global.mp_bt_touch_frame < 90);
-    return { inst: recent ? global.mp_bt_touch_inst : noone, obj: recent ? global.mp_bt_touch_obj : -1,
+    return { inst: recent ? global.mp_bt_touch_inst : noone, obj: recent ? global.mp_bt_touch_obj : -1, key: recent ? global.mp_bt_touch_key : "",
              back: mp_bt_has_backdrop() ? 1 : 0,
              special: variable_global_exists("specialbattle") ? clamp(global.specialbattle, 0, 254) : 255 };
 }
@@ -462,11 +471,20 @@ function mp_bt_adopt(g)
     mp_log("battle " + string(g.id) + " seed " + string(g.seed));
 }
 
-/// Host: a game began a battle. The first one defines it; later ones get the same.
-function mp_bt_host_start(from, enc, rm, inst, obj, back = 255, special = 255)
+/// Host: a game began a battle. The first one defines it; later ones get the same. A battle from an enemy that
+/// already started one in this room visit (a late or repeated request, a copy that survived in another game)
+/// is refused (0.12) - unless it is our own game's battle, which is already running (`here`).
+function mp_bt_host_start(from, enc, rm, inst, obj, back = 255, special = 255, key = "", here = false)
 {
+    if (global.mp_bt_hcur == 0 && !here && !mp_en_may_start(rm, key))
+    {
+        mp_log("host: refused P" + string(from) + "'s battle from enemy " + key + " (encounter " + string(enc) + ") - that enemy already started a battle here");
+        exit;
+    }
     if (global.mp_bt_hcur == 0)
     {
+        mp_en_mark_done(rm, key);
+        global.mp_bt_hkey = key;
         global.mp_bt_hback = back;
         global.mp_bt_hspecial = special;
         global.mp_bt_hnext = (global.mp_bt_hnext mod 60000) + 1;
@@ -479,7 +497,7 @@ function mp_bt_host_start(from, enc, rm, inst, obj, back = 255, special = 255)
         global.mp_bt_hstart_t = current_time;
         global.mp_bt_log = [];
         mp_log("host: battle " + string(global.mp_bt_hcur) + " (encounter " + string(enc) + ", started by P" + string(from)
-               + ", enemy " + ((obj >= 0 && object_exists(obj)) ? object_get_name(obj) : "none") + ")");
+               + ", enemy " + ((obj >= 0 && object_exists(obj)) ? object_get_name(obj) : "none") + ((key != "") ? " " + key : "") + ")");
         mp_bt_send_go(0);
         mp_bt_on_go_local();
     }
@@ -497,13 +515,14 @@ function mp_bt_send_go(target)
     buffer_write(m, buffer_s16, global.mp_bt_hobj);
     buffer_write(m, buffer_u8, global.mp_bt_hback);
     buffer_write(m, buffer_u8, global.mp_bt_hspecial);
+    buffer_write(m, buffer_string, global.mp_bt_hkey);
     mp_msg_send(1, target);
 }
 
 function mp_bt_on_go_local()
 {
     var g = { id: global.mp_bt_hcur, enc: global.mp_bt_henc, seed: global.mp_bt_hseed, rm: global.mp_bt_hroom, inst: global.mp_bt_hinst, obj: global.mp_bt_hobj,
-              back: global.mp_bt_hback, special: global.mp_bt_hspecial, t: current_time };
+              back: global.mp_bt_hback, special: global.mp_bt_hspecial, key: global.mp_bt_hkey, t: current_time };
     mp_bt_got_go(g);
 }
 
@@ -519,6 +538,7 @@ function mp_bt_on_go(from, buf)
     g.obj = buffer_read(buf, buffer_s16);
     g.back = buffer_read(buf, buffer_u8);
     g.special = buffer_read(buf, buffer_u8);
+    g.key = buffer_read(buf, buffer_string);
     g.t = current_time;
     mp_bt_got_go(g);
 }
@@ -539,7 +559,8 @@ function mp_bt_on_start(from, buf)
     var obj = buffer_read(buf, buffer_s16);
     var back = buffer_read(buf, buffer_u8);
     var special = buffer_read(buf, buffer_u8);
-    mp_bt_host_start(from, enc, rm, inst, obj, back, special);
+    var key = buffer_read(buf, buffer_string);
+    mp_bt_host_start(from, enc, rm, inst, obj, back, special, key);
 }
 
 function mp_bt_on_joined(from, buf)
@@ -861,8 +882,8 @@ function mp_bt_draw_souls()
         var pos = is_undefined(e) ? undefined : mp_soul_pos(e, current_time);    // interpolated (scr_mp_bt09)
         if (!is_undefined(pos) && !is_undefined(mem) && mem.online)
         {
-            // the game's own heart (spr_heart) in that player's character colour (milestone 43) - not whatever our
-            // obj_heart wears (a yellow SOUL's shooter, a special form)
+            // the game's own SOUL sprite in that player's SOUL colour (0.12; Kris red) - not whatever our obj_heart
+            // wears (a yellow SOUL's shooter, a special form). Positions are their obj_heart's x / y (origin 0,0).
             var rh = mp_remote_heart(s.ch, spr);
             gpu_set_fog(true, rh.col, 0, 0);
             draw_sprite_ext(rh.spr, 0, vx + pos[0], vy + pos[1], h.image_xscale, h.image_yscale, 0, c_white, a);

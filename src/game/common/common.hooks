@@ -505,3 +505,63 @@ if (instance_exists(obj_mp_net)) mp_susie_repair("glow puzzle");
 if (instance_exists(obj_mp_net) && mp_susie_scene_wait()) { instance_destroy(); exit; }
 [end]
 [chapters all]
+
+;; 0.12: overworld enemies under the host (scr_mp_enemy). The host's chase enemies go after the nearest player in
+;; the party (not only the host's own player); a guest in the host's room does not run its copies' own movement -
+;; they stand where the host's enemies are (mp_en_puppet). Alone: unchanged (mp_en_tx / mp_en_ty = obj_mainchara).
+[chapters 1]
+[optional prepend gml_Object_obj_chaseenemy_Step_0]
+if (mp_en_puppet()) { scr_depth(); exit; }
+[end]
+
+[optional prepend gml_Object_obj_chaseenemy_Step_2]
+if (mp_en_puppet()) exit;
+[end]
+
+[optional regex gml_Object_obj_chaseenemy_Step_0]
+\b(obj_mainchara|30)\.x\b
+[with]
+mp_en_tx()
+[end]
+
+[optional regex gml_Object_obj_chaseenemy_Step_0]
+\b(obj_mainchara|30)\.y\b
+[with]
+mp_en_ty()
+[end]
+
+;; Chapter 1's Ponman (room_field_checkers*): it wakes, looks at and chases the nearest player in the party; it
+;; catches a player in its own Step (no "touched" event) - that touch goes through mp_bt_touch like every other
+;; enemy's (a guest asks the host; the host notes the enemy's key for the battle).
+[optional prepend gml_Object_obj_ponman_appear_Step_0]
+if (mp_en_puppet()) { eyex = lengthdir_x(eye_radius, eye_angle); eyey = lengthdir_y(eye_radius, eye_angle); scr_depth(); exit; }
+[end]
+
+[optional regex gml_Object_obj_ponman_appear_Step_0]
+\b(obj_mainchara|30)\.x\b
+[with]
+mp_en_tx()
+[end]
+
+[optional regex gml_Object_obj_ponman_appear_Step_0]
+\b(obj_mainchara|30)\.y\b
+[with]
+mp_en_ty()
+[end]
+
+[optional regex gml_Object_obj_ponman_appear_Step_0]
+if \(collision_rectangle\(bbox_left, bbox_top, bbox_right, bbox_bottom, (obj_mainchara|30), false, true\)\)
+[with]
+if (collision_rectangle(bbox_left, bbox_top, bbox_right, bbox_bottom, $1, false, true) && !mp_bt_touch(id))
+[end]
+[chapters all]
+
+;; ...and a chase enemy freezes only while it is outside the view of every player in the party (mp_en_offscreen):
+;; the host's camera alone froze an enemy right next to a guest.
+[chapters 1]
+[optional regex gml_Object_obj_chaseenemy_Step_0]
+if \(scr_outside_camera\(200\) && offscreen_frozen == 1\)
+[with]
+if (mp_en_offscreen(200) && offscreen_frozen == 1)
+[end]
+[chapters all]
