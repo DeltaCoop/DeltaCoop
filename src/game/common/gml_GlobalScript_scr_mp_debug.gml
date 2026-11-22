@@ -108,6 +108,12 @@ function mp_debug_combo(k)
 
 // ---------------------------------------------------------------- noclip
 
+/// Is this game's F3 noclip on (and moving the player now)?
+function mp_noclip_on()
+{
+    return variable_global_exists("mp_f3") && global.mp_f3.noclip;
+}
+
 /// The local player walks through walls: the game gets no direction keys (so its own movement and wall checks
 /// do nothing) and we move the player ourselves. Only while the player is free to walk (no text, scene, menu,
 /// battle). The position is still this game's own player's - sent to the others as always.

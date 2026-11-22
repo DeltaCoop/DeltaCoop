@@ -63,8 +63,10 @@ function mp_door_touch_do(door)
     }
     if (global.mp_ex.phase == 0 || global.mp_ex.door != door) global.mp_ex_want = door;
     // the exit is waiting for the others: do not walk on through it (door triggers sit at
-    // the edge of the room - walking on leaves the map)
-    with (obj_mainchara) { x = xprevious; y = yprevious; }
+    // the edge of the room - walking on leaves the map). Not while this game's F3 noclip is on: the hold put the
+    // player back every frame, an invisible wall at every exit trigger (0.12, playtest 2026-11-22, 02:36). The
+    // exit is still proposed; only the hold-back is skipped (a local debug aid - the party's GO still decides).
+    if (!mp_noclip_on()) with (obj_mainchara) { x = xprevious; y = yprevious; }
 }
 
 /// A door as the other games can find it: { id, obj, x, y }.
