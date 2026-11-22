@@ -34,6 +34,7 @@ function mp_coop_init()
     global.mp_interact_inst = noone;
     global.mp_prefs_dirty = 0;
     global.mp_raw_z = false;
+    global.mp_raw_c = false;
 }
 
 // ---------------------------------------------------------------- personal settings
@@ -416,6 +417,7 @@ function mp_input_gate()
     // this player's own Z, before any gate: character mechanics that belong to this
     // player (Rude Buster timing) read it even while text is on screen
     global.mp_raw_z = global.input_pressed[4] || global.input_pressed[7];
+    global.mp_raw_c = global.input_pressed[6] || global.input_pressed[9];      // the ACT key (scr_mp_btturn)
     if (global.mp_menu_open)
     {
         // the F2 panel has the keyboard; the game sees nothing
@@ -435,10 +437,12 @@ function mp_input_gate()
     mp_menu_gate();
     mp_ev_input();
     mp_bt_input();
+    mp_btturn_gate();                       // the enemies' talk: Z through the host (scr_mp_btturn, 0.12)
     mp_bt_text_gate();                      // battle text that is typing: X through the host (scr_mp_bttext)
     mp_dlg_input();
     mp_equip_input();
     mp_exit_input();
+    mp_btturn_gate_last();                  // C during an ACT: the actor's, replayed at the same ACT frame (0.12)
 }
 
 /// Called from the game's own code (common.hooks): a DeltaCoop failure is logged and the

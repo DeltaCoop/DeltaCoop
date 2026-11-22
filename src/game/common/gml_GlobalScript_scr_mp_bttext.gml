@@ -56,7 +56,10 @@ function mp_bt_text_input()
     var b = global.mp_bt;
     var want = global.input_pressed[5] || global.input_held[5] || global.input_pressed[8] || global.input_held[8];
     global.input_pressed[5] = 0; global.input_held[5] = 0; global.input_pressed[8] = 0; global.input_held[8] = 0;
-    global.input_pressed[6] = 0; global.input_held[6] = 0; global.input_pressed[9] = 0; global.input_held[9] = 0;
+    // C (auto text) too - except during an ACT (myfight 3): C is the ACT's key there (chapter 1's Bloxer "Press [C]
+    // to choose" keeps its text up while the player picks: taking C away soft-locked it, playtest 2026-11-22
+    // 02:56); the actor's C is replayed into every game by scr_mp_btturn
+    if (global.myfight != 3) { global.input_pressed[6] = 0; global.input_held[6] = 0; global.input_pressed[9] = 0; global.input_held[9] = 0; }
     var w = mp_bts_typing();
     if (want)
         for (var i = 0; i < array_length(w); i++)

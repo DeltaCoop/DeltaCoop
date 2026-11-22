@@ -69,7 +69,9 @@ function mp_bt_fresh()
         seen: ds_map_create(), parts: ds_map_create(),
         bolts: ds_map_create(), bust: ds_map_create(), sync: undefined,
         t0: 0, tadd: 0, topen: false, host_turn: 0, last_mhp: "", deadframes: 0, gameover: false, soul_timer: 0, autot: 0,
-        joined: false
+        joined: false,
+        // 0.12 (scr_mp_btturn): the talk -> attack release of each turn, ACT frames
+        atk_rel: -1, atk_host_rel: -1, atk_skip: -1, atk_ask: -1, atk_wait_t: 0, last_mn_bta: -99, actf: 0, act_send_at: -1
     };
 }
 
@@ -244,6 +246,8 @@ function mp_bt_step_begin()
     if (!is_undefined(b.sync) && b.sync.turn == b.turn && my == 0 && !mp_is_host())
     {
         var sy = b.sync;
+    // the host decides when the enemies' talk ends and the attack begins; the generator per phase (0.12)
+    if (mp_bt_coop()) mp_bta_step(my, mn);
         for (var i = 0; i < 3; i++)
         {
             if (global.monster[i] && global.monsterhp[i] != sy.hp[i]) { mp_log("battle checkpoint: enemy " + string(i) + " hp " + string(global.monsterhp[i]) + " -> " + string(sy.hp[i])); global.monsterhp[i] = sy.hp[i]; }
