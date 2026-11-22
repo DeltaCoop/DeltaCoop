@@ -59,7 +59,7 @@ public static class SelfTests
     // Every release whose game messages change gets a new protocol number (0.11: messages 65-67 -> v11).
     private static void VersionMix()
     {
-        Check(DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion == 12, "protocol version is " + DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion);
+        Check(DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion == 13, "protocol version is " + DeltaCoop.Sidecar.Protocol.Wire.ProtocolVersion);
     }
 
     public static int RunAll()
@@ -76,7 +76,7 @@ public static class SelfTests
             ("fifth player is refused (lobby full)", Full),
             ("10 simulated minutes, good WAN: no desync of lobby or messages", Soak),
             ("friend list order: playing this game, online, offline; by name", FriendList),
-            ("protocol version is 12 (0.11.1: glow-puzzle rounds are won by the host only - differs from 0.11.0)", VersionMix),
+            ("protocol version is 13 (0.12.0-dev: host-released attacks, host enemies, enemy keys in battle messages - differs from 0.11.1)", VersionMix),
         };
         Console.WriteLine("=== DeltaCoop session self-tests ===");
         int failed = 0;
