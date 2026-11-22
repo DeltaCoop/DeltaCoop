@@ -94,6 +94,28 @@ function mp_votes_enabled()
     return mp_active() && (global.mp_lobby.options & 1) != 0;
 }
 
+/// 0.12 (playtest 2026-11-22): may player `pid` vote? Only a player whose character is in the party now
+/// (global.char - the host's shared world, so every game gives the same answer). A watching player (no
+/// character, or a character not in the story yet) does not vote; the threshold counts only eligible players.
+/// Nobody eligible (cannot happen while Kris is in the party, but a party could be empty in a mod): the host votes.
+function mp_vote_eligible(pid)
+{
+    var mem = mp_member(pid);
+    if (is_undefined(mem)) return false;
+    if (mem.char != 0 && mp_bt_slot_of(mem.char) >= 0) return true;
+    return pid == 1 && mp_vote_eligible_count() == 0;
+}
+
+/// How many present players may vote (their character is in the party).
+function mp_vote_eligible_count()
+{
+    var n = 0;
+    var m = global.mp_lobby.members;
+    for (var i = 0; i < array_length(m); i++)
+        if (mp_present(m[i].pid) && m[i].char != 0 && mp_bt_slot_of(m[i].char) >= 0) n++;
+    return n;
+}
+
 /// How many pages a writer really has: global.msg is never cleared, so the pages after
 /// the one that ends the message ("%") are leftovers of older dialogues.
 function mp_writer_pages(w)
@@ -171,7 +193,8 @@ function mp_dlg_input()
         {
             var c = mp_dlg_cur_choice();
             // (re)cast: pressing Z again re-sends the same vote (it may have been lost)
-            if (c >= 0) mp_vote_cast(vkey, c);
+            if (!mp_vote_eligible(global.mp_local_id)) mp_toast_show("Only players in the party vote - you are watching");
+            else if (c >= 0) mp_vote_cast(vkey, c);
         }
         global.input_pressed[4] = 0; global.input_pressed[7] = 0;
         global.input_pressed[5] = 0; global.input_pressed[8] = 0;
@@ -664,6 +687,8 @@ function mp_vote_on_cast(from, buf)
 function mp_vote_host_add(pid, key, c)
 {
     if (c < 0 || c > 3) exit;
+    // only players whose character is in the party (0.12) - whatever the message says
+    if (!mp_vote_eligible(pid)) { mp_log("vote: P" + string(pid) + " ignored - their character is not in the party"); exit; }
     // the same question can come again later (same text); only the last 2 s count as "late"
     var ct = ds_map_find_value(global.mp_vote_closed, key);
     if (!is_undefined(ct) && current_time - ct < 2000) exit;
@@ -688,6 +713,9 @@ function mp_vote_host_step()
         for (var i = 0; i < array_length(m); i++)
         {
             if (!mp_present(m[i].pid)) continue;            // offline or frozen: not waited for
+            // not in the party (any more): neither waited for nor counted - eligibility is read every frame, so a
+            // character leaving or joining the party recounts the open vote (0.12)
+            if (!mp_vote_eligible(m[i].pid)) { if (ds_map_exists(v, m[i].pid)) ds_map_delete(v, m[i].pid); continue; }
             var c = ds_map_find_value(v, m[i].pid);
             if (is_undefined(c)) { missing++; continue; }
             counts[c] += 1;
@@ -790,6 +818,7 @@ function mp_vote_draw_gui(s)
     draw_set_halign(fa_center);
     var title = "Party vote - choose, then [Z]";
     if (global.mp_vote_mine >= 0) title = mp_vote_counted() ? "Vote cast - waiting for the others" : "Sending your vote...";
+    if (!mp_vote_eligible(global.mp_local_id)) title = "Party vote - you are watching (not in the party)";
     mp_ui_text(x0 + (w * 0.5), y0 + (2 * s), title, k, c_yellow);
     draw_set_halign(fa_left);
     var yy = y0 + (2 * s) + (lh * 1.2);
@@ -811,7 +840,7 @@ function mp_vote_draw_gui(s)
     var m = global.mp_lobby.members;
     for (var i = 0; i < array_length(m); i++)
     {
-        if (!mp_present(m[i].pid)) continue;
+        if (!mp_present(m[i].pid) || !mp_vote_eligible(m[i].pid)) continue;
         var voted = false;
         if (v.key == vkey) for (var j = 0; j < array_length(v.voters); j++) if (v.voters[j] == m[i].pid) voted = true;
         if (!voted) waiting += ((waiting == "") ? "" : ", ") + mp_char_name(m[i].char);
