@@ -246,12 +246,12 @@ function mp_bt_step_begin()
     if (mp_bt_catching_up() && mn == 2) global.inv = max(global.inv, 5);
     // a player whose character is not in the story has no soul in this battle
     if (mp_spectating() && mn == 2) { global.inv = max(global.inv, 5); with (obj_heart) visible = false; }
+    // the host decides when the enemies' talk ends and the attack begins; the generator per phase (0.12)
+    if (mp_bt_coop()) mp_bta_step(my, mn);
     // host checkpoint for this turn
     if (!is_undefined(b.sync) && b.sync.turn == b.turn && my == 0 && !mp_is_host())
     {
         var sy = b.sync;
-    // the host decides when the enemies' talk ends and the attack begins; the generator per phase (0.12)
-    if (mp_bt_coop()) mp_bta_step(my, mn);
         for (var i = 0; i < 3; i++)
         {
             if (global.monster[i] && global.monsterhp[i] != sy.hp[i]) { mp_log("battle checkpoint: enemy " + string(i) + " hp " + string(global.monsterhp[i]) + " -> " + string(sy.hp[i])); global.monsterhp[i] = sy.hp[i]; }
