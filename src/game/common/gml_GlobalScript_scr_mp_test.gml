@@ -140,6 +140,18 @@ function mp_test_dump(tag)
     if (gpo >= 0 && instance_exists(gpo)) with (gpo) { var gst = 0; for (var q = 0; q < tiletotal; q++) if (tileid[q].stepped == 1) gst++; s += " glow=" + string(wonamt) + "/" + string(active) + "/" + string(gst); }
     var gso = asset_get_index("obj_getsusieevent");
     if (gso >= 0 && instance_exists(gso)) with (gso) s += " gsu=" + string(con);
+    // 0.12: overworld enemies (key@x,y), the battle turn's release, the Bloxer's part puzzle
+    var enl = mp_en_list();
+    s += " en=" + string(array_length(enl)) + ":";
+    for (var q = 0; q < array_length(enl); q++) s += enl[q].mp_ekey + "@" + string(round(enl[q].x)) + "," + string(round(enl[q].y)) + "|";
+    s += " enf=" + string(mp_en_following() ? 1 : 0) + " ent=";
+    var etk = ds_map_find_first(global.mp_en_tgt);
+    while (!is_undefined(etk)) { var etv = ds_map_find_value(global.mp_en_tgt, etk); s += etk + "@" + string(round(etv.x)) + "," + string(round(etv.y)) + "|"; etk = ds_map_find_next(global.mp_en_tgt, etk); }
+    if (variable_global_exists("mp_bt")) s += " btturn=" + string(global.mp_bt.turn) + " atkrel=" + string(global.mp_bt.atk_rel) + " actf=" + string(global.mp_bt.actf);
+    var blo = asset_get_index("obj_bloxer_enemy");
+    if (blo >= 0 && instance_exists(blo)) with (blo) s += " blox" + string(myself) + "=" + (variable_instance_exists(id, "swaptime") ? string(swaptime) : "-") + "/" + (variable_instance_exists(id, "selecttotal") ? string(selecttotal) : "-")
+        + "/" + (variable_instance_exists(id, "selectpart") && is_array(selectpart) ? string_replace_all(string(selectpart), " ", "") : "-") + "/" + (variable_instance_exists(id, "part") && is_array(part) ? string(part[1]) + string(part[2]) + string(part[3]) : "-")
+        + "/" + (variable_instance_exists(id, "floatsin") ? string(floatsin) : "-");
     if (instance_exists(obj_mainchara))
         s += " me=(" + string(round(obj_mainchara.x)) + "," + string(round(obj_mainchara.y)) + ") spr=" + sprite_get_name(obj_mainchara.sprite_index)
            + " scale=" + string(obj_mainchara.image_xscale)

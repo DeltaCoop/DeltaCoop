@@ -74,6 +74,8 @@ function mp_ut_fresh()
     mp_save_init();
     mp_prop_init();
     mp_bt09_init();
+    mp_btturn_init();
+    mp_enemy_init();
     global.mp_lead_frame = -1; global.mp_lead_cache = noone; global.mp_lead_last = noone;
     for (var i = 0; i < 10; i++) { global.input_pressed[i] = 0; global.input_held[i] = 0; }
     if (variable_global_exists("interact")) global.interact = 0;
@@ -305,6 +307,19 @@ function mp_unit_run()
         ["0.11.1: the others' feet press tiles only for party members", mp_ut111_feet_step],
         ["0.11.1: only the host's glow puzzle wins a round", mp_ut111_round],
         ["0.11.1: Susie's reunion is never skipped", mp_ut111_susie],
+        ["0.12: the host releases the enemies' attack", mp_ut12_attack_release],
+        ["0.12: a guest's talk waits for the host's release", mp_ut12_attack_guest],
+        ["0.12: Z in the talk phase goes through the host", mp_ut12_attack_skip],
+        ["0.12: an attack started by the game's own code", mp_ut12_attack_own_code],
+        ["0.12: the turn's random numbers", mp_ut12_rng],
+        ["0.12: C during an ACT is the actor's", mp_ut12_act_key],
+        ["0.12: no ready check before battles", mp_ut12_no_ready],
+        ["0.12: only players in the party vote", mp_ut12_votes],
+        ["0.12: noclip is not held back at exits", mp_ut12_noclip_door],
+        ["0.12: SOULs are the game's own heart", mp_ut12_hearts],
+        ["0.12: enemy keys", mp_ut12_enemy_keys],
+        ["0.12: a guest shows the host's enemies", mp_ut12_enemy_state],
+        ["0.12: the host's enemies and one battle per enemy", mp_ut12_enemy_host],
     ];
     for (var i = 0; i < array_length(suites); i++)
     {

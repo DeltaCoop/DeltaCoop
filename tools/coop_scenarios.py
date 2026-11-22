@@ -551,6 +551,11 @@ from coop_scenarios111 import SCENARIOS as _S111, CHECKS as _C111
 NEW_SCENARIOS.update(_S111)
 SCENARIO_CHECKS.update(_C111)
 
+# 0.12.0-dev (playtest 2026-11-22: enemies, battle turns, ready check, votes, noclip, hearts)
+from coop_scenarios12 import SCENARIOS as _S12, CHECKS as _C12
+NEW_SCENARIOS.update(_S12)
+SCENARIO_CHECKS.update(_C12)
+
 
 # ---------------------------------------------------------------- network stress (simulated)
 # <name>_lossy = the same scenario and checks with 10% packet loss and 60-120 ms latency.
