@@ -48,6 +48,9 @@ function mp_init()
     mp_debug_init();
     mp_team_init();
     mp_bttext_init();
+    mp_btturn_init();
+    mp_enemy_init();
+    mp_heart_init();
     mp_audio_init();
     mp_live_init();
     mp_save_init();

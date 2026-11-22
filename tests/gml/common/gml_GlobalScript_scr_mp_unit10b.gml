@@ -233,16 +233,20 @@ function mp_ut10b_room_entry_scene()
 
 function mp_ut10b_remote_heart()
 {
-    var sh = asset_get_index("spr_heart");
-    mp_ut_ok(sh >= 0, "this chapter has spr_heart");
+    // milestone 43 drew the others' SOULs as spr_heart in the NAME colour (Kris blue). 0.12 (playtest 2026-11-22):
+    // the game's own SOUL sprite (obj_heart's) in the SOUL colour - Kris red, the original sprite untouched.
+    var base = object_get_sprite(obj_heart);
+    mp_ut_ok(base >= 0 && sprite_exists(base), "obj_heart has its own sprite in this chapter");
     var cols = [];
     for (var ch = 1; ch <= 4; ch++)
     {
         var r = mp_remote_heart(ch, -1);
-        mp_ut_eq(r.spr, sh, "character " + string(ch) + ": the default heart sprite");
-        mp_ut_eq(r.col, mp_char_color(ch), "character " + string(ch) + ": its character colour");
+        mp_ut_eq(r.base, base, "character " + string(ch) + ": drawn from the game's own SOUL sprite (not spr_heart)");
+        mp_ut_eq(r.col, mp_soul_color(ch), "character " + string(ch) + ": its SOUL colour");
         array_push(cols, r.col);
     }
+    mp_ut_eq(mp_remote_heart(1, -1).spr, base, "Kris: the original red heart, not recoloured");
+    mp_ut_eq(mp_remote_heart(1, -1).col, c_red, "Kris's SOUL is red on the others' screens (was: blue)");
     mp_ut_ok(cols[0] != cols[1] && cols[0] != cols[2] && cols[1] != cols[2] && cols[2] != cols[3] && cols[0] != cols[3], "four different colours");
     // our own SOUL keeps its own rules (soul colour; Kris red)
     mp_ut_eq(mp_soul_color(1), c_red, "our own SOUL as Kris stays red (unchanged)");

@@ -852,14 +852,16 @@ function mp_bt_on_soul(from, buf)
 }
 
 /// Room draw (obj_mp_net, on top): our soul in our colour, the others' souls dimmed.
-/// How another player's SOUL is drawn: the game's default heart (spr_heart; `fallback` - our own obj_heart's
-/// sprite - only if a build had none) recoloured with the represented character's colour (the colour of their
-/// name and HUD row: Kris blue, Susie pink, Ralsei green, Noelle yellow). Our own SOUL is not drawn by this.
+/// How another player's SOUL is drawn (0.12): the game's own SOUL sprite (obj_heart's, spr_dodgeheart - the
+/// heart and its black outline; `fallback` only if a build had none) with its red recoloured in the character's
+/// SOUL colour (scr_mp_heart: Kris the original red, Susie purple, Ralsei green, Noelle yellow). Until 0.11 it
+/// was spr_heart fogged in the NAME colour - Kris's SOUL was blue (playtest 2026-11-22). `spr` is the sprite to
+/// draw as it is (no fog); `col` the soul colour it carries. Our own SOUL is not drawn by this.
 function mp_remote_heart(ch, fallback)
 {
-    if (!variable_global_exists("mp_spr_heart")) global.mp_spr_heart = asset_get_index("spr_heart");
-    var spr = (global.mp_spr_heart >= 0 && sprite_exists(global.mp_spr_heart)) ? global.mp_spr_heart : fallback;
-    return { spr: spr, col: mp_char_color(ch) };
+    var base = mp_heart_base();
+    if (base < 0) base = fallback;
+    return { spr: mp_heart_sprite(base, ch), base: base, col: mp_heart_color(ch) };
 }
 
 function mp_bt_draw_souls()
@@ -885,19 +887,18 @@ function mp_bt_draw_souls()
             // the game's own SOUL sprite in that player's SOUL colour (0.12; Kris red) - not whatever our obj_heart
             // wears (a yellow SOUL's shooter, a special form). Positions are their obj_heart's x / y (origin 0,0).
             var rh = mp_remote_heart(s.ch, spr);
-            gpu_set_fog(true, rh.col, 0, 0);
             draw_sprite_ext(rh.spr, 0, vx + pos[0], vy + pos[1], h.image_xscale, h.image_yscale, 0, c_white, a);
-            gpu_set_fog(false, c_black, 0, 0);
         }
         k = ds_map_find_next(global.mp_bt_souls, k);
     }
-    // our own soul in our character's colour (Kris keeps the original red)
+    // our own soul in our character's colour (Kris keeps the original red): the SAME sprite and frame as the
+    // game's heart with only its red recoloured, drawn exactly over it (0.12 - the fogged copy also painted the
+    // black outline: a thicker, rounder heart)
     var me = mp_my_char();
     if (plain && me != 1 && h.visible)
     {
-        gpu_set_fog(true, mp_soul_color(me), 0, 0);
-        draw_sprite_ext(spr, h.image_index, h.x, h.y, h.image_xscale, h.image_yscale, h.image_angle, c_white, h.image_alpha);
-        gpu_set_fog(false, c_black, 0, 0);
+        var mine = mp_heart_sprite(spr, me);
+        if (mine != spr) draw_sprite_ext(mine, h.image_index, h.x, h.y, h.image_xscale, h.image_yscale, h.image_angle, c_white, h.image_alpha);
     }
 }
 
