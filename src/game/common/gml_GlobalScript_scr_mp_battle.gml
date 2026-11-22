@@ -988,20 +988,14 @@ function mp_bt_on_replay(from, buf, size)
 }
 
 
-/// obj_encounterbasic Step (hook): with the host's "ready check before scripted battles"
-/// on, a battle that did not start from touching an enemy waits (party frozen, markers in
-/// place) until every online player confirmed they are ready.
+/// obj_encounterbasic Step (hook): the arena waits for the host's battle (GO) and its BEGIN (0.10) - nothing
+/// else. 0.12 (playtest 2026-11-22): the ready check before scripted battles ("A big battle is starting",
+/// every fighter pressing Z) is gone - the players whose characters are in the party fight, as the game's own
+/// party does (mp_bt_participant: the host's party decides, the same answer in every game); the BEGIN already
+/// waits for every present fighter's game to join (mp_bt_begin_step) and never longer than 4 s.
 function mp_bt_hold_do()
 {
-    if (mp_bt_wait_begin()) return true;                       // the host's battle state first (0.10)
-    if (!mp_active() || (global.mp_lobby.options & 2) == 0 || !mp_exit_gated()) return false;
-    var g = global.mp_bt_go;
-    var touched = (global.mp_frames - global.mp_bt_touch_frame < 120);
-    if (!is_undefined(g) && g.inst != noone) touched = true;
-    if (touched) return false;
-    var key = "battle:" + string(global.encounterno) + ":" + string(room);
-    if (mp_is_host()) mp_ready_begin(key, "A big battle is starting", mp_bt_participant);
-    return !mp_ready_done(key);
+    return mp_bt_wait_begin();
 }
 
 /// Host: does player `pid` take part in the battle that is starting? Decided from the HOST's party

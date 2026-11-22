@@ -23,7 +23,6 @@ function mp_ui_rows()
         ["Multiplayer HUD opacity", 0, "hud_alpha"],
         ["AFK after", 0, "afk_seconds"],
         ["Story choices: party vote", 1, 2],
-        ["Ready check before scripted battles", 1, 4],
         ["Kris equips unplayed characters", 1, 1]
     ];
 }
@@ -41,7 +40,7 @@ function mp_ui_row_value(r)
 }
 
 /// The lobby's permission/option byte as the sidecar wants it (bit0 Kris manages
-/// unplayed characters, bit1 story votes, bit2 ready check before scripted battles).
+/// unplayed characters, bit1 story votes; bit2 - the old ready check before scripted battles - is unused since 0.12).
 function mp_lobby_perm()
 {
     var l = global.mp_lobby;

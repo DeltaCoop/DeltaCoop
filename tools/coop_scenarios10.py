@@ -21,14 +21,15 @@ def _lbl(d, pid):
 
 
 SCENARIOS = {
-    # Task 1: a scripted battle's ready check waits only for the fighters. Susie (B) is not in the party:
-    # B is online and never confirms; the battle starts once Kris (A) and Ralsei (C) are ready.
+    # Task 1 (0.10): the fighters of a scripted battle are the players whose characters are in the party. Susie (B)
+    # is not in the party. Until 0.11 a ready check asked only the fighters; 0.12 removed the ready check (playtest
+    # 2026-11-22): the battle starts for Kris (A) and Ralsei (C) with nobody pressing anything, and the BEGIN waits
+    # only for the fighters' games (B is not a fighter).
     "ready_fighters": dict(
         seconds=90, players=["A", "B", "C"],
-        A=P_A + "party:1:3:0;wait:60;setopt:5;wait:60;battle:4;until:rdactive;wait:30;dump:R0;press:z;wait:20;dump:R1;"
-                "until:battle;wait:30;dump:R3;wait:900",
-        B=P_B + "until:rdactive;wait:30;dump:R0;press:z;wait:20;dump:R2;until:battle;wait:30;dump:R3;wait:900",
-        C=P_C + "until:rdactive;wait:120;dump:R2;press:z;until:battle;wait:30;dump:R3;wait:900",
+        A=P_A + "party:1:3:0;wait:60;setopt:5;wait:60;battle:4;wait:20;dump:R0;until:battle;wait:30;dump:R3;wait:900",
+        B=P_B + "wait:240;dump:R2;wait:900",
+        C=P_C + "until:battle;wait:30;dump:R3;wait:900",
     ),
     # Task 2: chapter 1's store room (obj_shop1). The Kris player (A, host) buys; Susie's player (B) presses
     # keys in their own copy of the store - it stays frozen, nothing of A's is replayed into it, and the
@@ -221,12 +222,11 @@ def _check_lobby_newgame(ck, A, B, C, ta, tb, tc):
 
 
 def _check_ready_fighters(ck, A, B, C, ta, tb, tc):
-    ck("the check lists only the fighters (Kris, Ralsei) in every game",
-       all(_f(x.get(k), "rdm") == "1,3" for x, k in ((A, "R0"), (B, "R0"), (C, "R2"))))
-    ck("Susie's player (not in the fight) pressing Z is not a confirmation", _f(B.get("R2"), "rdme") == "0")
-    ck("with Ralsei's player not ready the battle has not started", "myfight=" not in (A.get("R1") or "myfight=") and "myfight=" not in (C.get("R2") or "myfight="))
-    ck("Susie's player never confirmed, yet the battle started in all three games", all("myfight=" in (x.get("R3") or "") for x in (A, B, C)))
-    ck("host log: ready check passed", "ready check passed" in ta)
+    # 0.12: no ready check; the fighters (Kris A, Ralsei C) are in the battle without pressing anything
+    ck("no ready check is opened (0.12)", "ready check opened" not in ta and all((_f(x.get(k), "rd") or "0").startswith("0") for x, k in ((A, "R0"), (B, "R2"))))
+    ck("Kris's and Ralsei's games are in the battle, nobody pressed anything", all("myfight=" in (x.get("R3") or "") for x in (A, C)))
+    ck("the host's BEGIN waited only for the fighters (Susie's player is not one)", "BEGIN (every fighter is in)" in ta)
+    ck("Susie's player's game is still running and was never asked", B.get("R2") is not None and "ready check" not in tb)
 
 
 def _check_shop(ck, A, B, C, ta, tb, tc):

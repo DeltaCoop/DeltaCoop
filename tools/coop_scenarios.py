@@ -447,12 +447,14 @@ NEW_SCENARIOS.update({
         B=P_B + "until:proposal;neardoor;wait:420;dump:Y1;until:proposal;wait:20;neardoor;wait:200;dump:Y2;wait:1100;dump:Y3",
         C=P_C + "blackout:1;wait:900;blackout:0;wait:700;dump:Y3",
     ),
-    # Ready check before a scripted battle (host option): the battle waits for everyone.
+    # 0.12 (playtest 2026-11-22): no ready check before a scripted battle any more - it starts in every game
+    # without anybody pressing Z, also with the old lobby option bit still set (setopt:5). Until 0.11 this
+    # scenario tested the ready check itself (the battle waited for everyone); that check was removed on request.
     "ready": dict(
         seconds=80, players=["A", "B", "C"],
-        A=P_A + "setopt:5;wait:60;battle:4;until:rdactive;wait:30;dump:R0;press:z;wait:30;dump:R1;until:battle;wait:30;dump:R3;wait:900",
-        B=P_B + "until:rdactive;wait:20;press:z;until:battle;wait:30;dump:R3;wait:900",
-        C=P_C + "until:rdactive;wait:150;dump:R2;press:z;until:battle;wait:30;dump:R3;wait:900",
+        A=P_A + "setopt:5;wait:60;battle:4;wait:20;dump:R0;until:battle;wait:30;dump:R3;wait:900",
+        B=P_B + "until:battle;wait:30;dump:R3;wait:900",
+        C=P_C + "until:battle;wait:30;dump:R3;wait:900",
     ),
 })
 
@@ -477,10 +479,10 @@ def check_exits2(ck, A, B, C, ta, tb, tc):
 
 
 def check_ready(ck, A, B, C, ta, tb, tc):
-    ck("scripted battle opened a ready check on all three", all(_f(x.get(k), "rd") not in (None, "0:") for x, k in ((A, "R0"), (C, "R2"))))
-    ck("with one player not ready the battle has not started", "myfight=" not in (A.get("R1") or "myfight=") and "myfight=" not in (C.get("R2") or "myfight="))
-    ck("after everyone was ready the battle started in all three games", all("myfight=" in (x.get("R3") or "") for x in (A, B, C)))
-    ck("host log: ready check passed", "ready check passed" in ta)
+    ck("no ready check is opened for the scripted battle (0.12)", "ready check opened" not in ta and (_f(A.get("R0"), "rd") or "0").startswith("0"))
+    ck("nobody pressed anything: the battle started in all three games", all("myfight=" in (x.get("R3") or "") for x in (A, B, C)))
+    ck("host log: the arena opened once every fighter's game joined", "BEGIN (every fighter is in)" in ta)
+    ck("no game waited for a confirmation", "ready check passed" not in ta + tb + tc)
 
 
 SCENARIO_CHECKS.update({"dialog2": check_dialog2, "exits2": check_exits2, "ready": check_ready})

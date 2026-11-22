@@ -123,7 +123,7 @@ function mpl_scan_saves(chapter)
 }
 
 /// perm: bit0 Kris equips characters nobody plays, bit1 party votes on story choices,
-/// bit2 ready check before scripted battles.
+/// bit2 (unused since 0.12: battles start without a ready check - the party's own characters fight).
 function mpl_send_config(chapter, slot, perm)
 {
     if (global.mpl_saves_chapter != chapter) mpl_scan_saves(chapter);
@@ -319,7 +319,6 @@ function mpl_build_items()
             array_push(it, { kind: "chapter", text: "Chapter", value: 0 });
             array_push(it, { kind: "save", text: "Save", value: 0 });
             array_push(it, { kind: "perm", text: "Party votes on story choices", value: 2 });
-            array_push(it, { kind: "perm", text: "Ready check before big battles", value: 4 });
             array_push(it, { kind: "perm", text: "Kris equips unplayed characters", value: 1 });
         }
         for (var c = 1; c <= 4; c++) array_push(it, { kind: "char", text: mpl_char_name(c), value: c });
@@ -516,7 +515,7 @@ function mpl_draw_canvas()
         draw_set_color(c_gray);
         draw_text(410, 270, "CHAPTER " + string(l.chapter));
         draw_text(410, 286, string_copy(l.label, 1, 22));
-        draw_text(410, 302, "Votes: " + ((l.perm & 2) ? "on" : "off") + "  Boss ready: " + ((l.perm & 4) ? "on" : "off"));
+        draw_text(410, 302, "Votes: " + ((l.perm & 2) ? "on" : "off"));
     }
 
     for (var i = 0; i < array_length(it); i++)

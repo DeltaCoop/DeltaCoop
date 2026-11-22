@@ -1584,7 +1584,11 @@ function mp_ut_sdk_scenes()
 function mp_ut_ui()
 {
     var rows = mp_ui_rows();
-    mp_ut_eq(array_length(rows), 9, "settings rows");
+    // 0.12: 8 rows - the "Ready check before scripted battles" row was removed with the ready check itself
+    mp_ut_eq(array_length(rows), 8, "settings rows");
+    var rdrow = false;
+    for (var i = 0; i < array_length(rows); i++) if (string_pos("Ready check", rows[i][0]) > 0) rdrow = true;
+    mp_ut_eq(rdrow, false, "no ready-check option any more (0.12)");
     mp_ut_eq([mp_ui_row_value(rows[0]), mp_ui_row_value(rows[1]), mp_ui_row_value(rows[5])], ["45%", "ON", "60 s"], "row values");
     mp_ui_row_change(rows[0], 1);
     mp_ut_eq([global.mp_prefs.soul_alpha, global.mp_prefs_dirty], [0.5, 45], "a step up, saved later");
