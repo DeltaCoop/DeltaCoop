@@ -24,4 +24,3 @@ Installation guide: [docs/INSTALL.md](https://github.com/DeltaCoop/DeltaCoop/blo
 
 Requirements: Windows 10/11 (64-bit), DELTARUNE on Steam, about 2 GB free.
 
-`SHA256SUMS.txt` lists the SHA-256 of the exe.

@@ -14,4 +14,3 @@ Installation guide: [docs/INSTALL.md](https://github.com/DeltaCoop/DeltaCoop/blo
 
 - (fill in)
 
-`SHA256SUMS.txt` lists the SHA-256 of the exe.

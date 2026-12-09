@@ -13,4 +13,4 @@ DeltaCoop is **experimental**: expect bugs and back up your saves. **Everyone in
 
 - (fill in)
 
-`SHA256SUMS.txt` lists the SHA-256 of the package. The package contains no DELTARUNE files.
+The package contains no DELTARUNE files.

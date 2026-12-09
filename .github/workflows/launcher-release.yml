@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Version from the tag must match Cargo.toml
+      - name: Check the tag's version and the update key variable
         shell: bash
         run: |
           TAG="$GITHUB_REF_NAME"; VER="${TAG#launcher-v}"

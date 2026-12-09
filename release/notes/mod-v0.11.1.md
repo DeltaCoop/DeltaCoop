@@ -24,5 +24,5 @@ What works (details in [ROADMAP.md](https://github.com/DeltaCoop/DeltaCoop/blob/
 0.11.1 fixes a crash in chapter 1's three-character glow puzzle (it could be solved by two players) and makes
 sure Susie's reunion is never skipped.
 
-Tested with DELTARUNE Steam build 24484059. `SHA256SUMS.txt` lists the SHA-256 of the package. The package
+Tested with DELTARUNE Steam build 24484059. The package
 contains no DELTARUNE files.
