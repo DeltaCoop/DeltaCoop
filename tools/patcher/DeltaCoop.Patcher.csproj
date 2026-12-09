@@ -8,8 +8,10 @@
     <AssemblyName>DeltaCoopPatcher</AssemblyName>
     <RootNamespace>DeltaCoop.Patcher</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <!-- Reference the tool's own library; resolve its deps from this folder at runtime. -->
-    <UmtDir>C:\projects\DeltaCoop\UndertaleModTool</UmtDir>
+    <!-- Reference the tool's own library; resolve its deps from this folder at runtime.
+         Default: <repo>\UndertaleModTool (UndertaleModTool 0.9.2.0; the GitHub workflows download it,
+         pinned by SHA-256). Override with -p:UmtDir=... -->
+    <UmtDir Condition="'$(UmtDir)' == ''">$(MSBuildThisFileDirectory)..\..\UndertaleModTool</UmtDir>
   </PropertyGroup>
 
   <ItemGroup>

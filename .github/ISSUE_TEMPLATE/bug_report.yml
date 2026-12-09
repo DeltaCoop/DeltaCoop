@@ -1,0 +1,61 @@
+name: Bug report
+description: Something went wrong in the game, the multiplayer session, or the launcher.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! DeltaCoop is experimental, so bug reports really help.
+        **Please don't attach DELTARUNE's game files.** Logs and screenshots are welcome.
+  - type: input
+    id: deltacoop
+    attributes:
+      label: DeltaCoop version
+      description: Shown in the F3 overlay in the game, and on the launcher's INSTALL screen.
+      placeholder: "0.11.1"
+    validations:
+      required: true
+  - type: input
+    id: launcher
+    attributes:
+      label: Launcher version
+      description: Shown at the bottom of CONFIG and in the title bar. Write "none" if you installed manually.
+      placeholder: "0.4.0"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - In the game (multiplayer session)
+        - In the game (lobby / chapter select)
+        - In the launcher
+        - Installing / updating
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Chapter, room or story point if you know them.
+    validations:
+      required: true
+  - type: textarea
+    id: session
+    attributes:
+      label: Session
+      description: Number of players, who was host, which characters, Steam or LAN / IP, and whether everyone had the same version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: |
+        Launcher → CONFIG → Open logs (`%LOCALAPPDATA%\DeltaCoop\Launcher\logs`). The `sidecar_*.out.log` file also contains the game's DeltaCoop log.
+        Drag files here. Logs from both the host and the guests help most.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I did not attach any DELTARUNE game files (data.win, music, sprites, code dumps).
+          required: true

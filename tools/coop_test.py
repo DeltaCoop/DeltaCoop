@@ -231,10 +231,13 @@ from coop_scenarios import NEW_SCENARIOS, SCENARIO_CHECKS
 SCENARIOS.update(NEW_SCENARIOS)
 
 
-def make_test_save(inst, chapter, plot=42, gold=321):
-    """A disposable save in an instance's own dev save area (never the real one)."""
+def make_test_save(inst, chapter, plot=36, gold=321):
+    """A disposable save in an instance's own dev save area (never the real one). Plot 36 (was 42): a real story
+    state with Susie away (Kris and Ralsei) - the lobby test needs Susie out of the party (the guest who plays her
+    watches). Plot 42 without Susie is the invalid state 0.11.1 repairs (plot back to 36) since then."""
+    party = "party:1:3:0;" if chapter == 1 and plot == 36 else ""
     env = dict(os.environ, DELTACOOP_PORT="27099", DELTACOOP_DEBUG="1",
-               DELTACOOP_TEST=f"wait:60;warp:room_krisroom;wait:30;set:plot:{plot};set:gold:{gold};save:0;wait:20;quit")
+               DELTACOOP_TEST=f"wait:60;warp:room_krisroom;wait:30;{party}set:plot:{plot};set:gold:{gold};save:0;wait:20;quit")
     g = start_game(inst, chapter, False, env)
     try: g.wait(timeout=40)
     except subprocess.TimeoutExpired: g.kill()
@@ -414,8 +417,8 @@ foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [S
         ck("lobby: guest could not take Kris, got Susie, is ready", "P1:1" in (LA.get("LA") or "") and "P2:2r" in (LA.get("LA") or ""))
         ck("lobby: guest sees the same lobby", "chapter=1" in (LB.get("LB") or "") and "P2:2r" in (LB.get("LB") or ""))
         ck("both launched the chapter and the session is active", field(A.get("C1"), "active") == "1" and field(B.get("C1"), "active") == "1")
-        ck("host auto-loaded the chosen save (plot 42, gold 321)", field(A.get("C1"), "plot") == "42" and field(A.get("C1"), "gold") == "321")
-        ck("guest got the host's save in memory (plot 42, gold 321)", field(B.get("C1"), "plot") == "42" and field(B.get("C1"), "gold") == "321")
+        ck("host auto-loaded the chosen save (plot 36, gold 321)", field(A.get("C1"), "plot") == "36" and field(A.get("C1"), "gold") == "321")
+        ck("guest got the host's save in memory (plot 36, gold 321)", field(B.get("C1"), "plot") == "36" and field(B.get("C1"), "gold") == "321")
         ck("guest is in the host's room; Susie is not in this save's party, so the guest watches",
            field(B.get("C1"), "room") == "room_krisroom" and field(B.get("C1"), "party") == "1,0,0" and field(B.get("C1"), "spec") == "1")
         gsave = os.path.join(LOCAL, "DELTARUNE_coopB")

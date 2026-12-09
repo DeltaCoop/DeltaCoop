@@ -307,15 +307,19 @@ function mp_en_guest_step()
         var t = ds_map_find_value(global.mp_en_tgt, e.mp_ekey);
         if (is_undefined(t))
         {
-            // the host has no such enemy (any more): ours must not start a fight - after a grace for copies
-            // created at the room's start before the host's first state listed them
-            if (current_time - e.mp_eborn > 1500 && !mp_in_battle())
+            // the host has no such enemy (any more): ours must not start a fight. Not at once: a copy created at the
+            // room's start may not be listed yet, and when the host's own player touched it, its enemy is gone a
+            // few frames BEFORE the battle's GO arrives (the encounter starts after the touch effect) - our copy
+            // is needed to join through it. Removed after 2 s missing, never while a battle is starting or on.
+            if (!variable_instance_exists(e, "mp_emiss")) e.mp_emiss = current_time;
+            if (current_time - e.mp_eborn > 1500 && current_time - e.mp_emiss > 2000 && !mp_bt_starting() && is_undefined(global.mp_bt_go))
             {
                 mp_log("enemies: " + e.mp_ekey + " is gone in the host's game - removed here");
                 with (e) instance_destroy();
             }
             continue;
         }
+        if (variable_instance_exists(e, "mp_emiss")) e.mp_emiss = current_time;
         with (e)
         {
             speed = 0; hspeed = 0; vspeed = 0;

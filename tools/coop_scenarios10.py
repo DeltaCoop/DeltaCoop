@@ -49,7 +49,7 @@ SCENARIOS = {
         B=_B_S + "walk:l:6;wait:150;pos:40:310;wait:150;dump:W2;wait:900",      # far left of the host's view, no exit there
     ),
     # Task 10: save selection. Full flow through the chapter select's lobby. The host has a file in slot 0
-    # (plot 42, gold 321) but chooses NEW GAME in the lobby; the guest has its OWN file in slot 0 (plot 77,
+    # (plot 36, gold 321) but chooses NEW GAME in the lobby; the guest has its OWN file in slot 0 (plot 77,
     # gold 999). In the chapter both games come to the file menu: the host tries to continue its file
     # (refused - the lobby chose New Game); the guest's menu is frozen behind a panel, its keys and the
     # host's do nothing there, its file is never loaded. Then the host's game gets a player (stand-in for the

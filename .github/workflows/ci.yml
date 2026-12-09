@@ -1,0 +1,62 @@
+# Checks for pull requests and pushes. Nothing here needs DELTARUNE: the game-driven scenario tests
+# (tools/coop_test.py, tools/run_tests.py) only run on a PC with the game and are not part of CI.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launcher:
+    name: Launcher (Rust)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            launcher/core
+            launcher/app
+      - name: Backend tests
+        working-directory: launcher/core
+        run: cargo test --locked
+      - name: Build the UI (debug)
+        working-directory: launcher/app
+        run: cargo build --locked
+
+  mod:
+    name: Mod (GML checks, C# and Python tests, package build)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/mod-deps
+      - name: GML static checks
+        run: python tools/gml_lint.py --with-tests
+      - name: Python unit tests
+        run: python -W ignore -m unittest discover -s tests/python
+      - name: Sidecar unit tests (C#)
+        shell: bash
+        run: |
+          dotnet build -c Release tests/sidecar
+          tests/sidecar/bin/Release/net10.0/DeltaCoopSidecarTests.exe
+      - name: Package build (no game files; the script fails if any are found)
+        run: python tools/build_package.py --out out/pkg

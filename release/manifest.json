@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "stable": {
+    "mod": {
+      "version": "0.11.1",
+      "url": "https://github.com/DeltaCoop/DeltaCoop/releases/download/mod-v0.11.1/DeltaCoop-0.11.1-package.zip",
+      "size": 74867732,
+      "sha256": "d49e3eaa29bd064a399d21600d9bde54920e0dfaed67d2a96093e7ab72582a6c",
+      "changelog": "DeltaCoop 0.11.1 (experimental). The newest version played between two PCs over Steam (2026-11-22); battles can still go out of step. Everyone in one game needs 0.11.1 (protocol v12).\nFixes: chapter 1's three-character glow puzzle could be solved by two players (crash); Susie's reunion is never skipped.\n",
+      "date": "2026-11-21",
+      "min_launcher": "0.4.0",
+      "game_build": "24484059"
+    },
+    "launcher": {
+      "version": "0.4.0",
+      "url": "https://github.com/DeltaCoop/DeltaCoop/releases/download/launcher-v0.4.0/DeltaCoopLauncher.exe",
+      "size": 14931968,
+      "sha256": "62509c6fc9ef2edc25db6f6b5e8b64b004cd4811f0e973823de379c8f963171e",
+      "changelog": "Launcher 0.4.0: installs DeltaCoop from GitHub with signed version lists, INSTALL in three steps, version selector with older versions and betas, offline mode, new icon.\n",
+      "date": "2026-12-09",
+      "min_launcher": null,
+      "game_build": null
+    },
+    "history": []
+  },
+  "dev": {
+    "mod": null,
+    "launcher": null,
+    "history": []
+  }
+}

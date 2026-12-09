@@ -1,0 +1,15 @@
+[package]
+name = "dcl-core"
+version = "0.4.0"
+edition = "2021"
+description = "DeltaCoop Launcher backend: detection, managed copy, patching, launch, signed updates (no UI)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+winreg = "0.52"
+sha2 = "0.10"
+ureq = "2"
+ed25519-dalek = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_Security_Cryptography"] }

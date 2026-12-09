@@ -1,0 +1,86 @@
+# Builds the DeltaCoop mod package for a tag `mod-v<version>` and attaches it to a DRAFT release.
+#   mod-v0.13.0          stable   (the version in scr_mp_core.gml must be exactly 0.13.0)
+#   mod-v0.13.0-beta.1   beta     (marked as a pre-release)
+# A mod release is never marked as the repository's "Latest" release: Latest is reserved for the
+# launcher, so the README's download link always gives players the launcher.
+# Nothing is published: a maintainer reviews the draft, adds the package to the signed manifest
+# (release/manifest.json, signed offline - see docs/RELEASING.md) and publishes it by hand.
+name: Mod release
+
+on:
+  push:
+    tags: ['mod-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag must match the mod
+        shell: bash
+        run: |
+          TAG="$GITHUB_REF_NAME"; VER="${TAG#mod-v}"
+          MOD=$(grep -m1 -oP 'global\.mp_version\s*=\s*"\K[^"]+' src/game/common/gml_GlobalScript_scr_mp_core.gml)
+          if [ "$VER" != "$MOD" ]; then
+            echo "::error::tag $TAG says $VER, but src/game/common/gml_GlobalScript_scr_mp_core.gml says $MOD"; exit 1
+          fi
+          case "$VER" in *-*) PRE=true ;; *) PRE=false ;; esac
+          { echo "VERSION=$VER"; echo "PRERELEASE=$PRE"; } >> "$GITHUB_ENV"
+          echo "DeltaCoop $VER (pre-release: $PRE)"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: ./.github/actions/mod-deps
+
+      - name: Checks (no game needed)
+        shell: bash
+        run: |
+          python tools/gml_lint.py --with-tests
+          python -W ignore -m unittest discover -s tests/python
+
+      - name: Build the package (tools/build_package.py)
+        shell: bash
+        run: |
+          python tools/build_package.py --out out/pkg
+          mkdir -p out/release
+          cp out/pkg/DeltaCoop.zip "out/release/DeltaCoop-$VERSION-package.zip"
+          cd out/release && sha256sum "DeltaCoop-$VERSION-package.zip" > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeltaCoop-${{ env.VERSION }}-package
+          path: out/release/*
+          if-no-files-found: error
+
+      - name: Create the draft release (never Latest)
+        shell: bash
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::A release for $TAG already exists; nothing was changed. The built files are in this run's artifacts."
+            exit 0
+          fi
+          NOTES="release/notes/$TAG.md"
+          if [ ! -f "$NOTES" ]; then NOTES=release/notes/mod-default.md; fi
+          sed "s/{VERSION}/$VERSION/g" "$NOTES" > out/notes.md
+          ARGS=(--draft --latest=false --verify-tag --title "DeltaCoop $VERSION (mod package)" --notes-file out/notes.md)
+          if [ "$PRERELEASE" = true ]; then ARGS+=(--prerelease); fi
+          gh release create "$TAG" "${ARGS[@]}" "out/release/DeltaCoop-$VERSION-package.zip" out/release/SHA256SUMS.txt
+          echo "::notice::Draft created. Next: add it to release/manifest.json, sign offline, commit, then publish the draft (keep 'Set as the latest release' OFF)."

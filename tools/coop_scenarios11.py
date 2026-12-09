@@ -13,6 +13,11 @@ CHECKS = {}
 
 _BT_A = _A_K.replace("party:1:2:3;", "party:1:2:0;") + "arr:charauto:2:0;wait:30;battle:4;until:charturn:0;wait:40;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
 _BT_B = _B_S + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;press:z;wait:10;press:z;until:attack;wait:12;mash:z:60;"
+# The skip scenarios DEFEND (0.12): with FIGHT both players mashed Z for their bars, and the mashing went on into the
+# enemies' talk - since 0.12 a Z there is a skip request to the host and ends the talk (and with it every bubble
+# writer, the test's popup too) in both games, as Z ends the talk in the game. Left from FIGHT is DEFEND.
+_BTD_A = _A_K.replace("party:1:2:3;", "party:1:2:0;") + "arr:charauto:2:0;wait:30;battle:4;until:charturn:0;wait:40;press:l;wait:8;press:z;"
+_BTD_B = _B_S + "arr:charauto:2:0;until:battle;until:charturn:1;wait:30;press:l;wait:8;press:z;"
 # a long popup in both games at the start of the enemy's turn (the encounter's own bubble is too short to show it)
 _POP = "until:mnfight:1;wait:12;btpopup:* This is a long battle popup line that types itself out slowly, letter by letter.|* A second line that follows by itself.;"
 _WATCH = _POP + "wait:3;dump:X3;wait:2;dump:X5;wait:2;dump:X7;wait:30;dump:X9;until:mnfight:2;wait:20;dump:XE;wait:900"
@@ -20,8 +25,8 @@ _PRESS = _POP + "wait:1;hold:x:6;wait:2;dump:X3;wait:3;dump:P5;wait:3;dump:P8;wa
 SCENARIOS.update({
     # The enemy's popup at the start of its turn types for ~10 frames. One player presses X right away; the
     # OTHER game must show the same page fully at once too (it would still be typing on its own).
-    "bt_skip_host": dict(seconds=110, A=_BT_A + _PRESS, B=_BT_B + _WATCH),
-    "bt_skip_guest": dict(seconds=110, A=_BT_A + _WATCH, B=_BT_B + _PRESS),
+    "bt_skip_host": dict(seconds=110, A=_BTD_A + _PRESS, B=_BTD_B + _WATCH),
+    "bt_skip_guest": dict(seconds=110, A=_BTD_A + _WATCH, B=_BTD_B + _PRESS),
 })
 SCENARIOS["bt_skip_guest_lag"] = dict(SCENARIOS["bt_skip_guest"], lag="100,100", loss=20)
 

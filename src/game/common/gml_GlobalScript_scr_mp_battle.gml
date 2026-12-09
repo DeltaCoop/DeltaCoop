@@ -279,7 +279,7 @@ function mp_bt_step()
         var inst = si.inst, obj = si.obj, back = si.back, special = si.special, key = si.key;
         if (!global.mp_bt_remote_start)
         {
-            mp_log("battle started here (encounter " + string(b.enc) + ((key != "") ? ", enemy " + key : "") + ")");
+            mp_log("battle started here (encounter " + string(b.enc) + ")" + ((key != "") ? " - enemy " + key : ""));
             if (mp_is_host()) mp_bt_host_start(global.mp_local_id, b.enc, room, inst, obj, back, special, key, true);
             else
             {
@@ -330,7 +330,7 @@ function mp_bt_step()
         else if (current_time - g.t > 15000 || g.rm != room) { mp_log("could not join battle " + string(g.id)); global.mp_bt_go = undefined; }
         else if (instance_exists(obj_mainchara) && global.interact == 0 && !mp_dlg_mirror_active())
         {
-            mp_log("joining the party's battle (encounter " + string(g.enc) + ((g.key != "") ? ", enemy " + g.key : "") + ")");
+            mp_log("joining the party's battle (encounter " + string(g.enc) + ")" + ((g.key != "") ? " - enemy " + g.key : ""));
             global.mp_bt_remote_start = true;
             // the same enemy: OUR copy with the same key (0.12 - instance ids of enemies created at run time
             // differ between the games); the instance id only for a battle that has no key
@@ -497,7 +497,7 @@ function mp_bt_host_start(from, enc, rm, inst, obj, back = 255, special = 255, k
         global.mp_bt_hstart_t = current_time;
         global.mp_bt_log = [];
         mp_log("host: battle " + string(global.mp_bt_hcur) + " (encounter " + string(enc) + ", started by P" + string(from)
-               + ", enemy " + ((obj >= 0 && object_exists(obj)) ? object_get_name(obj) : "none") + ((key != "") ? " " + key : "") + ")");
+               + ", enemy " + ((obj >= 0 && object_exists(obj)) ? object_get_name(obj) : "none") + ")" + ((key != "") ? " - key " + key : ""));
         mp_bt_send_go(0);
         mp_bt_on_go_local();
     }
@@ -967,7 +967,7 @@ function mp_bt_on_sync(from, buf)
 function mp_bt_log_msg(from, type, buf, size)
 {
     if (!mp_is_host() || global.mp_bt_hcur == 0) exit;
-    if (type != 21 && type != 22 && type != 23 && type != 26 && type != 35 && type != 61) exit;
+    if (type != 21 && type != 22 && type != 23 && type != 26 && type != 35 && type != 61 && type != 69) exit;
     var len = size - 3;
     if (len <= 0) exit;
     array_push(global.mp_bt_log, { from: from, type: type, data: buffer_base64_encode(buf, 3, len) });

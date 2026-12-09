@@ -1,0 +1,27 @@
+# Safety net: "Latest" on GitHub must always be a stable LAUNCHER release, because the README links to
+# releases/latest/download/DeltaCoopLauncher.exe. If a mod release (or anything else) is published as
+# Latest by mistake, the newest stable launcher release is marked Latest again.
+name: Keep the launcher as Latest
+
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Re-mark the newest stable launcher release as Latest
+        shell: bash
+        run: |
+          LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          case "$LATEST" in launcher-v*) echo "Latest is $LATEST: fine."; exit 0 ;; esac
+          WANT=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft==false and .prerelease==false and (.tag_name|startswith("launcher-v")))] | sort_by(.published_at) | last | .id // empty')
+          if [ -z "$WANT" ]; then echo "::warning::Latest is '$LATEST' and there is no published stable launcher release yet."; exit 0; fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$WANT" -f make_latest=true --jq '"Latest is now " + .tag_name'

@@ -52,6 +52,12 @@ limited; **open** = not implemented. Nothing below is verified between two real 
   two players: a follower DeltaCoop hides (the player IS that character) no longer presses tiles, a puppet presses only
   for a party member, and only the host's puzzle wins a round. A party without Susie at plot 37-44 is put back before
   her reunion (the game's own scene plays again); the scare scene waits instead of crashing.
+- **0.12.0-dev (playtest 2026-11-22)** — chapter 1's overworld enemies under the host (one key per enemy in every
+  game, positions from the host, the nearest party player chased, one battle per enemy: the two duplicate fights of
+  the playtest), the enemies' talk and the attack start released by the host per turn, the turn's random numbers
+  re-seeded per phase, C during an ACT belongs to Kris's player (Bloxer soft-lock) with the actor's enemy state, no
+  ready check before battles, votes only for players in the party, noclip not held at exit triggers, SOULs drawn
+  as the game's own heart (Kris red). Details and test results: `docs/PLAYTEST_2026-11-22.md`, `docs/DEV_PROGRESS.md`.
 - **Presence** — status, HUD (not over the game's interface), markers, personal visual settings (v0.7, 0.9).
 - **Installer and package** with backups, manifest, uninstall; mod API (now 3) + SDK with synced objects.
 - **Test infrastructure** — unit tests for every layer (C#, GML in the real runtime, Python), multi-instance
@@ -65,16 +71,21 @@ limited; **open** = not implemented. Nothing below is verified between two real 
 - **Chapters 2–5** — every hook compiles, smoke and `deep` scenarios pass (shared battle with own commands,
   bars, souls); those chapters' bosses (Spamton NEO, Queen, chapters 3-5) are not tested; chapters 3-5 puzzles beyond
   the floor switches (moving actors, conveyors, stealth rooms) stay local.
-- **Ready checks** — before battles started through `obj_encounterbasic`; no per-scene table of "major story scenes".
+- **Ready checks** — removed before battles in 0.12 (on request: the party's characters fight without confirming);
+  the mechanism remains for the SDK; no per-scene table of "major story scenes".
 - **Cutscenes** — text, choices and their start shared; NPC/actor movement only in each game's own copy.
 - **Scene copies** — each game runs its own copy; state updates are held during a copy (to avoid doing things
   twice), which can make a copy take another branch (playtest 2026-11-20, event 10). The lead no longer waits
   for such a copy, and the log names the held values (0.9); the branch difference itself is open.
 
 ## Open (next, in order)
-1. Two-machine Steam run of 0.11.1 (3 players if possible) — needs other people's PCs; the package
-   `builds/package_dev_0.11.1/DeltaCoop-0.11.1.zip` is built for it (0.11.1 does not talk to 0.11.0: protocol v12). The F3 overlay's Steam fields
+1. Two-machine Steam run of 0.12.0-dev (3 players if possible) — needs other people's PCs; the package
+   `builds/package_dev_0.12.0/DeltaCoop-0.12.0-dev.zip` is built for it (0.12 does not talk to 0.11.1: protocol v13). The F3 overlay's Steam fields
    (Steam ID, relay / direct) are only filled with the Steam backend.
+2b. From the playtest of 2026-11-22: the host's game stopped responding during the Bloxer ACT (02:56:54) - no host
+   log, not reproduced; chapters 2-5's overworld enemies (obj_overworldenemy_parent) get the enemy key only, their
+   movement is still each game's own; a guest away from the host's room runs its own enemies; ACT keys other than
+   C (arrows / Z inside an ACT minigame) are not routed.
 2a. ~~The 2026-11-21 crash~~ — fixed in 0.11.1 (reachable without noclip, confirmed by the players: the hidden Ralsei
    follower counted as a third body). Still open: the second encounter-7 fight in getsusie (not investigated); a save
    already past room_field_getsusie without Susie must walk back there (the reunion then plays); `global.mp_chapter`

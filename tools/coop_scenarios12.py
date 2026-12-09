@@ -87,9 +87,9 @@ def _check_enemy_getsusie(ck, A, B, C, ta, tb, tc):
     e0 = (_f(A.get("E0"), "en") or "", _f(B.get("E0"), "en") or "")
     print(f"  enemy_getsusie: E0 en host/guest {e0}; after: {(_f(A.get('E2'), 'en'), _f(B.get('E2'), 'en'))}")
     ck("both games have the scene's Hathy under the same key", all("obj_chaseenemy:250,240" in x for x in e0))
-    ck("one battle from it in the host's game, with its key", len(re.findall(r"host: battle \d+ \(", ta)) == 1 and "obj_chaseenemy:250,240)" in ta)
+    ck("one battle from it in the host's game, with its key", len(re.findall(r"host: battle \d+ \(", ta)) == 1 and "key obj_chaseenemy:250,240" in ta)
     ck("the host joined through ITS OWN copy (same key), not without its enemy",
-       "joining the party's battle (encounter 7, enemy obj_chaseenemy:250,240)" in ta and "without its enemy" not in ta)
+       "joining the party's battle (encounter 7) - enemy obj_chaseenemy:250,240" in ta and "without its enemy" not in ta)
     ck("both games fought it", A.get("EB") is not None and B.get("EB") is not None and "myfight=" in (A.get("EB") or "") + (B.get("EB") or ""))
     ck("after the fight no copy of it is left in either game", all((_f(x.get("E1"), "en") or "x").startswith("0:") for x in (A, B)))
     ck("the host walking onto its place starts nothing (was: encounter 7 a second time)",
@@ -285,3 +285,15 @@ def _check_vote_party(ck, A, B, C, ta, tb, tc):
 
 
 CHECKS["vote_party_only"] = _check_vote_party
+
+
+# The playtest's exact case (02:56): party Kris + Ralsei (Susie not in the story here), the host (Susie) WATCHES;
+# Kris's player (guest) ACTs on the Bloxer and commands Ralsei too (nobody plays Ralsei).
+SCENARIOS["bloxer_act_watching"] = dict(
+    seconds=160,
+    A=_A_S.replace("party:1:2:3;", "party:1:3:0;") + "wait:30;battle:19;until:myfight:3;wait:12;press:c;wait:6;dump:B0;until:flag:659:1;wait:40;dump:B1;wait:900",
+    B=_B_K + "until:battle;until:charturn:0;wait:30;press:r;wait:8;press:z;wait:10;press:z;wait:10;press:r;wait:8;press:z;"
+             "until:charturn:1;wait:30;press:z;wait:10;press:z;"
+             "until:myfight:3;wait:45;dump:B0;" + "press:c;wait:9;" * 10 + "wait:10;flag:659:1;wait:30;dump:B1;wait:900",
+)
+CHECKS["bloxer_act_watching"] = _check_bloxer

@@ -2,7 +2,7 @@
 
 Three layers. All integers little-endian.
 
-## 1. Peer protocol v12 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
+## 1. Peer protocol v13 (sidecar ⇄ sidecar; `src/sidecar/Protocol`, `Session`)
 
 v6 = DeltaCoop 0.7.0, v7 = 0.7.1 (new game messages), v8 = 0.8.0-dev (doors by object + position, replay 50),
 v9 = 0.9.0-dev (game heartbeats and messages 51–59: a 0.8 game sends no heartbeat and would look frozen to a
@@ -10,7 +10,9 @@ v9 = 0.9.0-dev (game heartbeats and messages 51–59: a 0.8 game sends no heartb
 v11 = 0.11.0-dev (messages 65–67: a 0.10 game would not mirror stores, not take battle-text skips or the host's
 song; the two bytes added to BT-START / BT-GO in milestone 36 were already in the 0.10.0-dev package),
 v12 = 0.11.1 (message 52 gains the action "win": only the host's glow puzzle wins a round; a 0.11.0 game would still
-win rounds by its own count). Different versions refuse each other.
+win rounds by its own count), v13 = 0.12.0-dev (BT-START 31 / BT-GO 32 end with the enemy's key; messages 68–71: the
+host releases each enemy attack, the host's overworld enemies, ACT keys and ACT state - a 0.11.1 game would misread
+START/GO and start attacks / move enemies on its own). Different versions refuse each other.
 
 Datagram header (9 bytes): `'D' 'C'`, `u16 version`, `u8 type`, `u8 flags`, `u8 senderPid`, `u16 seq`.
 A packet with another version is dropped; the peer is told once (`Reject: VersionMismatch`) and the
@@ -105,8 +107,8 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 25 | BT-SYNC | host→all | `u16 battle, u16 turn, 3 × f32 enemyHp, 3 × f32 mercy` |
 | 26 | BT-GRAZE | any→all | `u16 battle, u16 turn, f32 tpGained` |
 | 30 | DLG-END | owner→all | `str key` |
-| 31 | BT-START | player→host | `s16 encounter, u16 room, s32 touchedInstance, s16 itsObject, u8 backdrop, u8 specialbattle` (the object as noted at the touch; backdrop 0/1 and global.specialbattle of the starter's battle, 255 = not known yet; the two bytes since 0.10 continued) |
-| 32 | BT-GO | host→all/one | `u16 battle, s16 encounter, u32 seed, u16 room, s32 touchedInstance, s16 itsObject, u8 backdrop, u8 specialbattle` (a game joining without the enemy creates the backdrop and takes the battle mode) |
+| 31 | BT-START | player→host | `s16 encounter, u16 room, s32 touchedInstance, s16 itsObject, u8 backdrop, u8 specialbattle, string enemyKey` (the object as noted at the touch; backdrop 0/1 and global.specialbattle of the starter's battle, 255 = not known yet; the two bytes since 0.10 continued; the key since v13: object name + creation place + twin counter, the same in every game - "" = no enemy) |
+| 32 | BT-GO | host→all/one | `u16 battle, s16 encounter, u32 seed, u16 room, s32 touchedInstance, s16 itsObject, u8 backdrop, u8 specialbattle, string enemyKey` (a game joins through ITS enemy with that key - instance ids of run-time enemies differ between games; without one it creates the backdrop and takes the battle mode). The host refuses a second START from a key that already started a battle in this room visit (v13) |
 | 34 | BT-REPLAY | host→returning player | `u8 originalFrom, u8 originalType, original payload` (catch-up log) |
 | 35 | BT-JOINED | any→all | `u16 battle` |
 | 36 | TOAST | host→one | `str text` |
@@ -140,6 +142,10 @@ First byte = type. Values are `u8 kind (0 f64, 1 string)` + data; numbers always
 | 65 | SHOP-IN | shopper→host→all | `u8 origin, u16 number, u8 frame gap, u16 keys (bit = input index), u16 room` — the shopper's presses in a store room, replayed into every other game's store (milestone 40; the host takes them only from the shopper and sends them on) |
 | 66 | BT-SKIP | player→host (op 0), host→all (op 1) | `u8 op, u16 battle, u16 turn, string writer key, u8 page` — battle text that is typing: a request to skip a page / the host's grant (once per page and turn; milestone 44) |
 | 67 | MUSIC | host→all | `u16 number, u16 room, string song file ("" none, "?" unknown), f32 volume, f32 pitch` — the host's song, on change and every 5 s (milestone 42) |
+| 68 | BT-ACTKEY | actor→all | `u16 battle, u16 turn, u16 ACT frame, u8 keys (1 = C)` — during an ACT (myfight 3) only the player commanding Kris presses C; the others replay it at the same ACT frame (0.12; others' C is dropped, also from a hand-made message) |
+| 69 | BT-ATTACK | player→host (op 0), host→all (op 1) | `u8 op, u16 battle, u16 turn` — the enemies' talk phase: a fighter's Z asks the host to end it / the host's release (each game ends the bubbles and starts the attack once for that battle and turn; early releases wait for their turn, older ones do nothing; 0.12) |
+| 70 | EN-STATE | host→all (unreliable) | `u16 room, u16 sequence, u8 n, n × (string key, f32 x, f32 y, s16 sprite, f32 image, u8 facing, f32 walk_index, u8 con, u8 draw_eye)` — the host's overworld enemies in its room (chapter 1's chase enemies and Ponmen), ~15 Hz while something moves, 1 Hz otherwise; a guest in that room shows them there and removes copies not listed; an older sequence (16-bit, wrapping) never overwrites a newer one (0.12) |
+| 71 | BT-ACTSTATE | actor→all | `u16 battle, u16 turn, u8 n, n × (u8 enemy slot, u8 m, m × (string variable, u8 kind 0 number / 1 array, f64 value or u8 length + f64 values))` — during an ACT the actor's game sends every enemy variable that changed since the ACT began (3 frames after each C, twice a second); the others apply it to the enemy in the same battle slot (0.12) |
 
 Tracked state (`mp_world_init`; names missing in a chapter are skipped): scalars `plot gold xp lv maxtension
 lweapon larmor lxp llv lgold lhp lmaxhp lat ldf lwstrength ladef boltspeed grazeamt grazesize truename

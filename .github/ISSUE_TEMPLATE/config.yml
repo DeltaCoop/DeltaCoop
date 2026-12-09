@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/DeltaCoop/DeltaCoop/security/advisories/new
+    about: Please report security problems privately, not as a public issue.
+  - name: How to install DeltaCoop
+    url: https://github.com/DeltaCoop/DeltaCoop#installing-with-the-launcher
+    about: Download the launcher and follow its INSTALL screen.

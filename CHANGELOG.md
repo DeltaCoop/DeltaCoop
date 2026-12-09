@@ -5,6 +5,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### 2026-12-09 — Public distribution: launcher 0.4.0, mod 0.11.1 on GitHub Releases
+- The **DeltaCoop Launcher** (`launcher/`) is now the way to install DeltaCoop: it reads the signed update
+  manifest `release/manifest.json`, downloads the selected version from GitHub Releases, verifies it and
+  installs it into its own copy of the game. Release process: `docs/RELEASING.md`.
+- **0.11.1** is the first mod version published as a release (`mod-v0.11.1`). It is the build that was played
+  between two PCs on 2026-11-22. Everything between 0.7.1 and 0.11.1 (shared battles and puzzles, stores,
+  host-led fights, followers, the F3 overlay, the 0.11.1 glow-puzzle fix) is described in `ROADMAP.md`,
+  `docs/DEV_PROGRESS.md` and the playtest reports `docs/PLAYTEST_*.md`.
+- GitHub Actions: CI for pull requests (headless checks, package build), draft releases for `mod-v*` and
+  `launcher-v*` tags.
+
 ### 2026-11-18 — Fixes from the first two-PC Steam playtest (v0.7.1)
 Analysis, screenshots and root causes: `docs/PLAYTEST_2026-11-17.md`.
 - **Empty text boxes** (mirror box drawn over its own text and portrait) fixed.

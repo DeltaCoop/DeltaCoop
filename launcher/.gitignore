@@ -1,0 +1,21 @@
+# build output
+/app/target/
+/core/target/
+/out/
+# local test runs (contain a TEST-KEY build: never publish), screenshots, website reference captures
+/test_runs/
+/docs/screenshots/
+/docs/reference/
+# legacy UIs kept on the maintainer's PC only (Tauri 0.1 rollback, 0.2 and 0.3.0 UI snapshots); the history
+# of the public launcher starts with the GPUI version in app/ + core/
+/src/
+/src-tauri/
+/node_modules/
+/dist/
+/index.html
+/package.json
+/package-lock.json
+/tsconfig.json
+/vite.config.ts
+/app/src-0.2-snapshot/
+/app/src-0.3.0-snapshot/

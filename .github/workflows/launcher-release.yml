@@ -1,0 +1,94 @@
+# Builds DeltaCoopLauncher.exe for a tag `launcher-v<version>` and attaches it to a DRAFT release.
+#   launcher-v0.4.0          stable  -> marked as the repository's Latest release when published
+#   launcher-v0.5.0-beta.1   beta    -> pre-release (never Latest)
+# The asset is always named DeltaCoopLauncher.exe, so
+#   https://github.com/DeltaCoop/DeltaCoop/releases/latest/download/DeltaCoopLauncher.exe
+# always gives the newest stable launcher.
+# The exe gets the PUBLIC update key from the repository variable DELTACOOP_UPDATE_PUBKEY. The private
+# signing key is never on GitHub (manifests are signed offline: docs/RELEASING.md).
+name: Launcher release
+
+on:
+  push:
+    tags: ['launcher-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DELTACOOP_UPDATE_PUBKEY: ${{ vars.DELTACOOP_UPDATE_PUBKEY }}
+      DELTACOOP_UPDATE_URL: https://raw.githubusercontent.com/DeltaCoop/DeltaCoop/main/release/manifest.json
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag must match Cargo.toml
+        shell: bash
+        run: |
+          TAG="$GITHUB_REF_NAME"; VER="${TAG#launcher-v}"
+          APP=$(grep -m1 '^version' launcher/app/Cargo.toml | cut -d'"' -f2)
+          CORE=$(grep -m1 '^version' launcher/core/Cargo.toml | cut -d'"' -f2)
+          if [ "$VER" != "$APP" ] || [ "$VER" != "$CORE" ]; then
+            echo "::error::tag $TAG says $VER, but launcher/app is $APP and launcher/core is $CORE"; exit 1
+          fi
+          if ! [[ "$DELTACOOP_UPDATE_PUBKEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Set the repository variable DELTACOOP_UPDATE_PUBKEY (64 hex characters, the PUBLIC key) first."; exit 1
+          fi
+          case "$VER" in *-*) PRE=true ;; *) PRE=false ;; esac
+          { echo "VERSION=$VER"; echo "PRERELEASE=$PRE"; } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            launcher/core
+            launcher/app
+
+      - name: Backend tests
+        working-directory: launcher/core
+        run: cargo test --locked
+
+      - name: Build the launcher
+        working-directory: launcher/app
+        run: cargo build --release --locked
+
+      - name: Check the exe and write checksums
+        shell: bash
+        run: |
+          EXE=launcher/app/target/release/DeltaCoopLauncher.exe
+          grep -q -a "$DELTACOOP_UPDATE_PUBKEY" "$EXE" || { echo "::error::the update key is not in the exe"; exit 1; }
+          grep -q -a "$DELTACOOP_UPDATE_URL" "$EXE" || { echo "::error::the manifest address is not in the exe"; exit 1; }
+          mkdir -p out && cp "$EXE" out/DeltaCoopLauncher.exe
+          cd out && sha256sum DeltaCoopLauncher.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeltaCoopLauncher-${{ env.VERSION }}
+          path: out/*
+          if-no-files-found: error
+
+      - name: Create the draft release
+        shell: bash
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::A release for $TAG already exists; nothing was changed. The built files are in this run's artifacts."
+            exit 0
+          fi
+          NOTES="release/notes/$TAG.md"
+          if [ ! -f "$NOTES" ]; then NOTES=release/notes/launcher-default.md; fi
+          sed "s/{VERSION}/$VERSION/g" "$NOTES" > out/notes.md
+          ARGS=(--draft --verify-tag --title "DeltaCoop Launcher $VERSION" --notes-file out/notes.md)
+          if [ "$PRERELEASE" = true ]; then ARGS+=(--prerelease --latest=false); else ARGS+=(--latest); fi
+          gh release create "$TAG" "${ARGS[@]}" out/DeltaCoopLauncher.exe out/SHA256SUMS.txt
+          echo "::notice::Draft created. Next: add the exe to release/manifest.json, sign offline, commit, then publish the draft."

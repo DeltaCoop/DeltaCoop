@@ -124,6 +124,7 @@ function mp_bta_step(my, mn)
                 if (b.atk_wait_t == 0) b.atk_wait_t = current_time;
                 var waited = current_time - b.atk_wait_t;
                 if (b.atk_host_rel >= b.turn) go = true;
+                else if (mp_bt_catching_up()) go = true;             // replaying turns the others already lived
                 else if (!ds_map_exists(b.parts, 1) && waited > 1500)
                 {
                     // the host's game is not in this battle (cannot release it): our own timer decides
@@ -186,6 +187,7 @@ function mp_bta_send(op, bid, turn, target)
     buffer_write(m, buffer_u16, bid);
     buffer_write(m, buffer_u16, turn);
     mp_msg_send(1, target);
+    if (op == 1) mp_bt_log_own(69);                              // a returning player's catch-up replays it
 }
 
 function mp_bta_on(from, buf)

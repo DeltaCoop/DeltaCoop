@@ -1,0 +1,45 @@
+name: Mod build dependencies
+description: >
+  Downloads the two third-party files the mod package needs and checks them against pinned SHA-256 hashes:
+  UndertaleModLib.dll + Underanalyzer.dll (UndertaleModTool 0.9.2.0, GPL-3.0 / MPL-2.0) into ./UndertaleModTool,
+  and Valve's steam_api64.dll redistributable (from the Steamworks.NET 2024.8.0 release) next to the sidecar build.
+  Nothing else is downloaded, and no DELTARUNE file is ever needed.
+runs:
+  using: composite
+  steps:
+    - name: Download and verify
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        function Get-Verified($url, $sha, $out) {
+          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+          $h = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $sha) { throw "SHA-256 mismatch for $url`n  got  $h`n  want $sha" }
+          Write-Host "verified $url"
+        }
+        function Expand-One($zip, $entry, $dest, $sha) {
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $e = $z.Entries | Where-Object { $_.FullName -eq $entry } | Select-Object -First 1
+            if (-not $e) { throw "$entry not found in $zip" }
+            New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $dest, $true)
+          } finally { $z.Dispose() }
+          $h = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $sha) { throw "SHA-256 mismatch for $entry`n  got  $h`n  want $sha" }
+          Write-Host "extracted $entry -> $dest"
+        }
+        $tmp = Join-Path $env:RUNNER_TEMP 'mod-deps'
+        New-Item -ItemType Directory -Force $tmp | Out-Null
+
+        # UndertaleModTool 0.9.2.0 (CLI build): the same two DLLs the tested packages were built with
+        $umt = Join-Path $tmp 'umt.zip'
+        Get-Verified 'https://github.com/UnderminersTeam/UndertaleModTool/releases/download/0.9.2.0/UTMT_CLI_v0.9.2.0-Windows.zip' 'e7573e45d107be34f81f955c6e4afc3c7c8f2628e5a6f307a871e3825b3dfb40' $umt
+        Expand-One $umt 'UndertaleModLib.dll' 'UndertaleModTool/UndertaleModLib.dll' 'bb12b0e22b46be6a8e6e498767ca61e8974e5acac6df46e66000afe1dd35fbf5'
+        Expand-One $umt 'Underanalyzer.dll'  'UndertaleModTool/Underanalyzer.dll'  '13866effb6db10aa0c7fea1b9f017bb362e8b9e1266295896bebcd920c3571fa'
+
+        # Valve's steam_api64.dll redistributable, as shipped with Steamworks.NET 2024.8.0 (the version the sidecar uses)
+        $sw = Join-Path $tmp 'steamworks.zip'
+        Get-Verified 'https://github.com/rlabrecque/Steamworks.NET/releases/download/2024.8.0/Steamworks.NET-Standalone_2024.8.0.zip' '08094d1372c6d793d6b5b87c59f1362a10fe8580acb1db6bfaf081a511f6758c' $sw
+        Expand-One $sw 'Windows-x64/steam_api64.dll' 'src/sidecar/bin/Release/net10.0/steam_api64.dll' '1add7f151fa644870a735ae86e68d1f019f296130d8e7c0a7ed3ecc7482dccbc'

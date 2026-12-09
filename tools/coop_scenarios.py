@@ -89,7 +89,7 @@ NEW_SCENARIOS = {
         B=Q_B.replace("pick:2;until:char:2:2;", "pick:1;until:char:2:1;") + "arr:flag:10:1;until:hasmirror;wait:5;hold:c:450;wait:20;dump:K1;until:nodlg;wait:30;dump:K2;wait:600",
     ),
     # Votes with two players (playtest 2026-11-18, item 2).
-    # A watching guest (Susie not in the party) must be able to move the cursor and vote.
+    # A watching guest (Susie not in the party): until 0.11 it voted; since 0.12 only players in the party vote.
     "vote_watcher": dict(
         seconds=90,
         A=Q_A.replace("party:1:2:0", "party:1:0:0") + "setopt:3;wait:90;ask:1;until:dlg;wait:70;press:z;until:choice;wait:40;press:l;wait:5;press:z;until:nochoice;wait:30;dump:V1;wait:600",
@@ -272,9 +272,11 @@ def check_skip(ck, A, B, C, ta, tb, tc, kris="A"):
 
 
 def check_vote_watcher(ck, A, B, C, ta, tb, tc):
+    # Until 0.11 a watching player's vote counted (playtest 2026-11-18). 0.12 (playtest 2026-11-22, on request):
+    # only players whose character is in the party vote - the watcher is told so and the host counts Kris alone.
     ck("the guest was watching (Susie not in the party)", _f(B.get("V0"), "spec") == "1")
-    ck("the watching guest's vote reached the host", "vote: P2 -> option 1" in ta)
-    ck("Kris voted too; tie -> Kris decides: option 0", "vote: P1 -> option 0" in ta and "vote closed: option 0" in ta)
+    ck("the watching guest's vote does not count (0.12): told it is watching, nothing counted", "Only players in the party vote" in tb and "vote: P2 -> option" not in ta)
+    ck("Kris's vote alone decides: option 0", "vote: P1 -> option 0" in ta and "vote closed: option 0" in ta)
     ck("the result was applied in both games", _f(A.get("V1"), "choice") == "0" and _f(B.get("V1"), "choice") == "0")
     ck("no choice box left open", _f(A.get("V1"), "choicers") == "0" and _f(B.get("V1"), "choicers") == "0")
 
